@@ -1,0 +1,78 @@
+# Fork releases and the update feed
+
+This fork (`ulysse-gen/openbot-team`) is a customized OpenBot. Upstream is
+`nightly-labs/openbot`. This document describes how the two stay in sync and how
+fork releases reach the desktop app.
+
+## Branch model
+
+- `main` — a pure mirror of upstream `main`. Fast-forward only, no fork-only
+  commits, ever. Sync with `git fetch upstream main && git merge --ff-only upstream/main`.
+- Feature branches (`feat/…`) — branch off `main`, one feature each. These carry
+  the pull requests to upstream. Keep features independent of each other so
+  upstream can merge them in any order.
+- `fork/main` — the integration branch: upstream `main` plus fork-only changes
+  (the update feed, the release script, fork docs). Sync it with upstream by
+  **merge** (`git merge upstream/main`), never rebase or force-push. When
+  upstream merges one of our features, the next upstream sync brings the same
+  changes in and the histories converge.
+
+Upstream pull requests branch off `main` and never contain fork infrastructure.
+
+## Update feed
+
+A fork build checks for updates from **this repository's GitHub releases**, not
+upstream's: `electron-builder.yml` sets `publish` to `ulysse-gen/openbot-team`
+with `releaseType: release` (draft releases are invisible to electron-updater).
+Everything else about the updater is upstream behavior: it checks about an hour
+after launch and then hourly, downloads a newer release automatically, and
+installs it (replacing the AppImage file in place) when the user clicks install.
+
+Consequence: because the feed is ours, an upstream release can never overwrite
+a fork install. It only changes what we merge into `fork/main`.
+
+## Versioning
+
+Fork releases use **stable semver** (`X.Y.Z`), never prereleases: the desktop
+updater sets `allowPrerelease = false`, so a `X.Y.Z-fork.1` tag would never be
+offered. Pick the next patch above the upstream release the build must be newer
+than (upstream `0.82.0` → fork `0.82.1`; after upstream ships `0.82.1`, the next
+fork release is `0.82.2`). The version lives in the tag; the release script
+stamps it into the build.
+
+## Cutting a release
+
+Releases are built **locally** (no GitHub Actions runners) and published with
+the `gh` CLI token:
+
+```bash
+cd <fork-main worktree>
+scripts/fork-release.sh 0.82.1
+```
+
+The script validates the version, stamps `package.json`, installs and builds
+(`bun run dist:linux:fork` — the upstream Linux chain with `--publish always`),
+checks `dist/latest-linux.yml`, tags `v<version>`, and pushes the branch and tag.
+electron-builder publishes the AppImage, the blockmap, and the updater manifest
+to the GitHub release. Verify:
+
+```bash
+gh api repos/ulysse-gen/openbot-team/releases/latest -q '.tag_name, (.assets[].name)'
+```
+
+A plain local build that publishes nothing: `bun run dist:linux` (upstream script).
+
+## Installing a fork build
+
+Download the AppImage from the fork's releases, keep it at a stable path (the
+updater overwrites that file in place when installing), and point the desktop
+entry's `Exec=` at it. A fork build shares the user profile with the official
+app (same app id); the profile database migrates forward, so do not go back to
+an older official build on the same profile afterwards.
+
+## Fork-only changes so far
+
+- `electron-builder.yml` — publish feed points at the fork (see above).
+- `dist:linux:fork` — the Linux build chain with `--publish always`.
+- `scripts/fork-release.sh` — one-command local release.
+- `docs/fork-release.md` — this document.

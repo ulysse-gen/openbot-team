@@ -18,10 +18,13 @@ electronFuses:
   onlyLoadAppFromAsar: true
   loadBrowserProcessSpecificV8Snapshot: false
   grantFileProtocolExtraPrivileges: false
+# Fork builds check for updates from the fork's own releases, not nightly-labs/openbot.
+# releaseType `release` publishes immediately: a draft release is invisible to electron-updater.
 publish:
   provider: github
-  owner: nightly-labs
-  repo: openbot
+  owner: ulysse-gen
+  repo: openbot-team
+  releaseType: release
 files:
   - out/**/*
   - package.json
