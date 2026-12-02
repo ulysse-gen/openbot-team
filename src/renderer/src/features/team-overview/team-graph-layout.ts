@@ -100,8 +100,13 @@ export function teamGraphLayout(
       }
     }
     for (const id of project.channelIds) add("channel", id, labels.channel(id), 1, root);
-    for (const preset of project.presets) add("preset", preset.id, preset.name, 1, root);
-    for (const { presetId } of project.globalPresets) add("preset", presetId, labels.preset(presetId), 1, root);
+    function addPreset(id: string, label: string, managerId: string | null): void {
+      const parent = nodes.find((node) => node.kind === "agent" && node.sourceId === managerId) ?? root;
+      add("preset", id, label, (parent.x - root.x) / COLUMN + 1, parent);
+    }
+    for (const preset of project.presets) addPreset(preset.id, preset.name, preset.reportsTo);
+    for (const { presetId, reportsTo } of project.globalPresets)
+      addPreset(presetId, labels.preset(presetId), reportsTo);
     const height = INSET * 2 + TEAM_NODE_HEIGHT + ROW * (Math.max(1, ...rows.values()) - 1);
     lanes.push({ project, nodes, edges, top, height, folder: labels.folder?.(project.id) });
     top += height + PROJECT_GAP;

@@ -16,12 +16,14 @@ import { useAuth } from "../account/account-context";
 import { useServers } from "../servers/servers-context";
 import { useSidebar } from "../sidebar/sidebar-context";
 import { type TeamPageTarget, useWindowPage } from "../window/window-page-context";
+import { PresetManagerSelect } from "./PresetManagerSelect";
 import { TeamPresetEditor } from "./TeamPresetEditor";
 import { TeamProjectChannels } from "./TeamProjectChannels";
 import { TeamProjectMembers } from "./TeamProjectMembers";
 import { canNestProject, projectTree } from "./team-project-hierarchy";
 import {
   type AgentPreset,
+  type PresetAssignment,
   readTeamSetup,
   type TeamProject,
   type TeamSetup,
@@ -101,7 +103,7 @@ function TeamSetupWorkspace(props: {
     try {
       const next = update(readTeamSetup(props.storageKey));
       writeTeamSetup(props.storageKey, next);
-      setSetup(next);
+      setSetup(readTeamSetup(props.storageKey));
       setError(false);
       return true;
     } catch {
@@ -282,8 +284,9 @@ function upsertPreset(presets: AgentPreset[], preset: AgentPreset): AgentPreset[
 function PresetList(props: {
   title: string;
   openNew?: boolean;
-  presets: AgentPreset[];
-  save: (preset: AgentPreset) => boolean;
+  presets: (AgentPreset & { reportsTo?: string | null })[];
+  members?: TeamProject["members"];
+  save: (preset: AgentPreset, reportsTo: string | null) => boolean;
 }) {
   const { t } = useText();
   const [editing, setEditing] = createSignal<string | true | undefined>(() => (props.openNew ? true : undefined));
@@ -319,6 +322,7 @@ function PresetList(props: {
         {(id) => (
           <TeamPresetEditor
             {...(id === true ? {} : { preset: props.presets.find((preset) => preset.id === id) })}
+            members={props.members}
             save={props.save}
             close={() => setEditing(undefined)}
           />
@@ -350,7 +354,13 @@ function ProjectPresets(props: {
       props.save((project) =>
         project.globalPresets.some((entry) => entry.presetId === id)
           ? project
-          : { ...project, globalPresets: [...project.globalPresets, { presetId: id, instructions: "" }] },
+          : {
+              ...project,
+              globalPresets: [
+                ...project.globalPresets,
+                { presetId: id, instructions: "", capacity: 1, reportsTo: null },
+              ],
+            },
       )
     )
       setPresetId(undefined);
@@ -372,7 +382,19 @@ function ProjectPresets(props: {
       <PresetList
         title={t("app.team.setup.projectPresets")}
         presets={props.project()?.presets ?? []}
-        save={(preset) => props.save((project) => ({ ...project, presets: upsertPreset(project.presets, preset) }))}
+        members={props.project()?.members ?? []}
+        save={(preset, reportsTo) =>
+          props.save((project) => ({
+            ...project,
+            presets: upsertPreset(project.presets, preset).map((value) => ({
+              ...value,
+              reportsTo:
+                value.id === preset.id
+                  ? reportsTo
+                  : (project.presets.find(({ id }) => id === value.id)?.reportsTo ?? null),
+            })),
+          }))
+        }
       />
       <h3>{t("app.team.setup.enabledPresets")}</h3>
       <Show when={available().length > 0}>
@@ -401,18 +423,20 @@ function ProjectPresets(props: {
         {(id) => (
           <ProjectInstructions
             name={presetName(id)}
-            value={props.project()?.globalPresets.find((entry) => entry.presetId === id)?.instructions ?? ""}
+            assignment={props.project()?.globalPresets.find((entry) => entry.presetId === id)}
+            max={props.globalPresets.find((preset) => preset.id === id)?.capacity ?? 1}
+            members={props.project()?.members ?? []}
             remove={() =>
               props.save((project) => ({
                 ...project,
                 globalPresets: project.globalPresets.filter((entry) => entry.presetId !== id),
               }))
             }
-            save={(instructions) =>
+            save={(changes) =>
               props.save((project) => ({
                 ...project,
                 globalPresets: project.globalPresets.map((current) =>
-                  current.presetId === id ? { ...current, instructions } : current,
+                  current.presetId === id ? { ...current, ...changes } : current,
                 ),
               }))
             }
@@ -576,47 +600,97 @@ function ProjectDetails(props: {
 
 function ProjectInstructions(props: {
   name: string;
-  value: string;
-  save: (value: string) => boolean;
+  assignment: PresetAssignment | undefined;
+  max: number;
+  members: TeamProject["members"];
+  save: (value: Omit<PresetAssignment, "presetId">) => boolean;
   remove: () => boolean;
 }) {
   const { t } = useText();
-  const [draft, setDraft] = createSignal<string>();
+  const [draft, setDraft] = createStore<Partial<Omit<PresetAssignment, "presetId">>>({});
   const [confirmRemoval, setConfirmRemoval] = createSignal(false);
+  const manager = () => (draft.reportsTo === undefined ? (props.assignment?.reportsTo ?? null) : draft.reportsTo);
+  const capacity = () => draft.capacity ?? props.assignment?.capacity ?? 1;
   return (
-    <form
-      class="team-setup-form"
-      onSubmit={(event) => {
-        event.preventDefault();
-        const value = draft();
-        if (value !== undefined && props.save(value)) setDraft(undefined);
-      }}
-    >
-      <label>
-        <strong>{props.name}</strong>
-        {t("app.team.setup.projectInstructions")}
-        <Textarea rows={3} value={draft() ?? props.value} onInput={(event) => setDraft(event.currentTarget.value)} />
-      </label>
-      <div class="team-setup-actions">
-        <Button type="submit" size="sm" disabled={draft() === undefined}>
-          {t("app.team.setup.save")}
-        </Button>
-        <Show
-          when={confirmRemoval()}
-          fallback={
-            <Button type="button" size="sm" variant="ghost" onClick={() => setConfirmRemoval(true)}>
-              {t("app.team.setup.removePreset")}
-            </Button>
+    <details>
+      <summary>
+        {props.name} · ×{props.assignment?.capacity ?? 1}
+      </summary>
+      <form
+        class="team-setup-form"
+        onSubmit={(event) => {
+          event.preventDefault();
+          const limit = capacity();
+          if (!Number.isSafeInteger(limit) || limit < 1 || limit > props.max) return;
+          if (
+            props.save({
+              capacity: limit,
+              reportsTo: manager(),
+              instructions: draft.instructions ?? props.assignment?.instructions ?? "",
+            })
+          )
+            setDraft((next) => {
+              delete next.capacity;
+              delete next.reportsTo;
+              delete next.instructions;
+            });
+        }}
+      >
+        <SettingsField label={t("app.team.setup.projectInstructions")}>
+          <Textarea
+            rows={3}
+            value={draft.instructions ?? props.assignment?.instructions ?? ""}
+            onInput={(event) =>
+              setDraft((next) => {
+                next.instructions = event.currentTarget.value;
+              })
+            }
+          />
+        </SettingsField>
+        <SettingsField label={t("app.team.setup.capacity")}>
+          <Input
+            required
+            type="number"
+            min={1}
+            max={props.max}
+            value={String(capacity())}
+            onInput={(event) =>
+              setDraft((next) => {
+                next.capacity = event.currentTarget.valueAsNumber;
+              })
+            }
+          />
+        </SettingsField>
+        <PresetManagerSelect
+          members={props.members}
+          value={manager()}
+          change={(id) =>
+            setDraft((next) => {
+              next.reportsTo = id;
+            })
           }
-        >
-          <Button type="button" size="sm" variant="outline" onClick={props.remove}>
-            {t("app.team.setup.confirmRemoval")}
+        />
+        <div class="team-setup-actions">
+          <Button type="submit" size="sm">
+            {t("app.team.setup.save")}
           </Button>
-          <Button type="button" size="sm" variant="ghost" onClick={() => setConfirmRemoval(false)}>
-            {t("app.team.setup.cancel")}
-          </Button>
-        </Show>
-      </div>
-    </form>
+          <Show
+            when={confirmRemoval()}
+            fallback={
+              <Button type="button" size="sm" variant="ghost" onClick={() => setConfirmRemoval(true)}>
+                {t("app.team.setup.removePreset")}
+              </Button>
+            }
+          >
+            <Button type="button" size="sm" variant="outline" onClick={props.remove}>
+              {t("app.team.setup.confirmRemoval")}
+            </Button>
+            <Button type="button" size="sm" variant="ghost" onClick={() => setConfirmRemoval(false)}>
+              {t("app.team.setup.cancel")}
+            </Button>
+          </Show>
+        </div>
+      </form>
+    </details>
   );
 }

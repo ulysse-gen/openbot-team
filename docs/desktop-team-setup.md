@@ -33,3 +33,7 @@ Use **+ → Create team** to make a team. Projects and teams can contain other p
 teams. Set a parent in the editor or in the block's context menu. Select a branch with
 **Focus branch** to see it and its descendants. Within each project or team, agents
 can report through multiple levels. OpenBot prevents cycles in both kinds of hierarchy.
+
+Expand an assigned global preset to edit its project instructions, capacity, and
+reporting line. Its project capacity starts at one and cannot exceed its global
+capacity. A preset created in a project can also report to an agent in that project.
