@@ -44,8 +44,12 @@ grep -Fq "version: $version" dist/latest-linux.yml
 grep -Fq ".AppImage" dist/latest-linux.yml
 
 git checkout -- package.json
-git tag "v$version"
-git push origin fork/main "v$version"
+git tag -f "v$version"
+git push origin fork/main
+# electron-builder's publisher creates the release with the default branch head as
+# target_commitish, so it also creates the remote tag pointing there. Force our local
+# tag — the exact release commit — over it.
+git push origin "v$version" --force
 
 echo "Published. Verify the feed:"
 echo "  gh api repos/$repo/releases/latest -q '.tag_name + \" \" + (.assets[].name)'"

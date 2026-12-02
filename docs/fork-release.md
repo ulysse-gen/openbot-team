@@ -52,9 +52,11 @@ scripts/fork-release.sh 0.82.1
 
 The script validates the version, stamps `package.json`, installs and builds
 (`bun run dist:linux:fork` — the upstream Linux chain with `--publish always`),
-checks `dist/latest-linux.yml`, tags `v<version>`, and pushes the branch and tag.
-electron-builder publishes the AppImage, the blockmap, and the updater manifest
-to the GitHub release. Verify:
+checks `dist/latest-linux.yml`, and pushes the branch and tag. electron-builder
+publishes the AppImage, the blockmap, and the updater manifest to the GitHub
+release; the script then force-pushes the tag, because the publisher first
+creates it pointing at the default branch head instead of the release commit.
+Verify:
 
 ```bash
 gh api repos/ulysse-gen/openbot-team/releases/latest -q '.tag_name, (.assets[].name)'
