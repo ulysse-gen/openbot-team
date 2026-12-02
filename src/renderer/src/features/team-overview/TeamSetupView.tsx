@@ -1,6 +1,6 @@
 import { Button, Input, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, Textarea } from "@openbot/ui";
 import { useText } from "@openbot/ui/text";
-import { createMemo, createSignal, For, onSettled, Show } from "solid-js";
+import { createMemo, createSignal, createStore, For, onSettled, Show } from "solid-js";
 import { useAuth } from "../account/account-context";
 import { useServers } from "../servers/servers-context";
 import { TeamPresetEditor } from "./TeamPresetEditor";
@@ -72,6 +72,8 @@ function TeamSetupWorkspace(props: { storageKey: string; serverId: string }) {
       id: crypto.randomUUID(),
       serverId: props.serverId,
       name,
+      repository: "",
+      instructions: "",
       presets: [],
       members: [],
       globalPresets: [],
@@ -229,6 +231,7 @@ function ProjectPresets(props: {
 
   return (
     <div class="team-setup-project">
+      <Show when={props.project()}>{(project) => <ProjectDetails project={project()} save={props.save} />}</Show>
       <TeamProjectMembers
         members={props.project()?.members ?? []}
         save={(update) => props.save((project) => ({ ...project, members: update(project.members) }))}
@@ -284,6 +287,86 @@ function ProjectPresets(props: {
         )}
       </For>
     </div>
+  );
+}
+
+function ProjectDetails(props: {
+  project: TeamProject;
+  save: (update: (project: TeamProject) => TeamProject) => boolean;
+}) {
+  const { t } = useText();
+  type Details = Pick<TeamProject, "name" | "repository" | "instructions">;
+  const [draft, setDraft] = createStore<Partial<Details>>({});
+  const field = (key: keyof Details) => draft[key] ?? props.project[key];
+
+  function submit(event: SubmitEvent): void {
+    event.preventDefault();
+    const name = field("name").trim();
+    if (!name) return;
+    if (
+      props.save((project) => ({
+        ...project,
+        ...(draft.name === undefined ? {} : { name }),
+        ...(draft.repository === undefined ? {} : { repository: draft.repository.trim() }),
+        ...(draft.instructions === undefined ? {} : { instructions: draft.instructions }),
+      }))
+    ) {
+      setDraft((next) => {
+        delete next.name;
+        delete next.repository;
+        delete next.instructions;
+      });
+    }
+  }
+
+  return (
+    <form class="team-setup-form" onSubmit={submit}>
+      <h3>{t("app.team.setup.projectDetails")}</h3>
+      <label>
+        {t("app.team.setup.projectName")}
+        <Input
+          required
+          value={field("name")}
+          onInput={(event) =>
+            setDraft((next) => {
+              next.name = event.currentTarget.value;
+            })
+          }
+        />
+      </label>
+      <label>
+        {t("app.team.setup.repository")}
+        <Input
+          value={field("repository")}
+          onInput={(event) =>
+            setDraft((next) => {
+              next.repository = event.currentTarget.value;
+            })
+          }
+        />
+      </label>
+      <label>
+        {t("app.team.setup.projectBrief")}
+        <Textarea
+          rows={3}
+          value={field("instructions")}
+          onInput={(event) =>
+            setDraft((next) => {
+              next.instructions = event.currentTarget.value;
+            })
+          }
+        />
+      </label>
+      <div class="team-setup-actions">
+        <Button
+          type="submit"
+          size="sm"
+          disabled={draft.name === undefined && draft.repository === undefined && draft.instructions === undefined}
+        >
+          {t("app.team.setup.save")}
+        </Button>
+      </div>
+    </form>
   );
 }
 
