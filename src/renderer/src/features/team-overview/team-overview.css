@@ -360,6 +360,12 @@
   border-block-end: 1px solid var(--openbot-border);
 }
 
+.team-graph-toolbar .team-graph-select {
+  width: auto;
+  min-width: min(9rem, 100%);
+  max-width: min(16rem, 100%);
+}
+
 .team-graph-zoom {
   margin-inline-start: auto;
 }

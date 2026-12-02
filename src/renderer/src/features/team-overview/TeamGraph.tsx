@@ -181,7 +181,7 @@ export function TeamGraph(props: {
             }}
             itemComponent={(item) => <SelectItem item={item.item}>{focusLabel(item.item.rawValue)}</SelectItem>}
           >
-            <SelectTrigger size="sm" aria-label={t("app.team.graph.focus")}>
+            <SelectTrigger class="team-graph-select" size="sm" aria-label={t("app.team.graph.focus")}>
               <SelectValue<string>>{(selection) => focusLabel(selection.selectedOption())}</SelectValue>
             </SelectTrigger>
             <SelectContent />
@@ -195,7 +195,7 @@ export function TeamGraph(props: {
           }}
           itemComponent={(item) => <SelectItem item={item.item}>{t(SORT_LABELS[item.item.rawValue])}</SelectItem>}
         >
-          <SelectTrigger size="sm" aria-label={t("app.team.graph.order")}>
+          <SelectTrigger class="team-graph-select" size="sm" aria-label={t("app.team.graph.order")}>
             <SelectValue<TeamSetup["graphOrder"]>>
               {(selection) => t(SORT_LABELS[selection.selectedOption()])}
             </SelectValue>
@@ -308,6 +308,7 @@ export function TeamGraph(props: {
                             type="button"
                             class="team-graph-node"
                             data-kind={node.kind}
+                            title={node.label}
                             aria-label={`${node.label}, ${t(NODE_LABELS[node.kind])}`}
                             style={{
                               left: `${node.x}px`,
