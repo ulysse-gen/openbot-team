@@ -7,8 +7,7 @@ import type { SidebarAgentState } from "@openbot/ui/features/sidebar/sidebar-typ
 
 export interface TeamOverviewColumn<Agent extends { id: string }> {
   id: string;
-  /** Section name; null for the unassigned column, which the view labels. */
-  name: string | null;
+  sectionName: string | null;
   agents: Agent[];
 }
 
@@ -20,11 +19,6 @@ export interface TeamOverviewCounts {
   openTasks: number;
 }
 
-/**
- * Groups agents into one column per sidebar section, in the user's section order.
- * Agents without a known section go to a final unassigned column. Within a column,
- * agents follow the manual agent order, then the incoming list order.
- */
 export function teamOverviewColumns<Agent extends { id: string }>(
   agents: readonly Agent[],
   layout: SidebarLayoutSnapshot,
@@ -45,8 +39,8 @@ export function teamOverviewColumns<Agent extends { id: string }>(
   }
   const sorted = (list: Agent[]) => [...list].sort((left, right) => rankOf(left.id) - rankOf(right.id));
   return [
-    ...sectionIds.map((id) => ({ id, name: names.get(id) ?? id, agents: sorted(bySection.get(id) ?? []) })),
-    { id: SIDEBAR_UNASSIGNED_SECTION_ID, name: null, agents: sorted(unassigned) },
+    ...sectionIds.map((id) => ({ id, sectionName: names.get(id) ?? id, agents: sorted(bySection.get(id) ?? []) })),
+    { id: SIDEBAR_UNASSIGNED_SECTION_ID, sectionName: null, agents: sorted(unassigned) },
   ];
 }
 

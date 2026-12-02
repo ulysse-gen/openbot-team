@@ -204,9 +204,7 @@ function TeamActivity() {
           agents.map(({ id }) => id),
         ),
       });
-    } catch {
-      // Keep the last known status when a server cannot answer a refresh.
-    }
+    } catch {}
   }
 
   async function refreshChannels(serverId: string): Promise<void> {
@@ -432,9 +430,9 @@ function TeamOverviewBoard(props: TeamOverviewBoardProps) {
     <div class="team-overview-board">
       <For each={props.columns()}>
         {(column) => (
-          <section class="team-overview-column" aria-label={column.name ?? t("sidebar.section.unassigned")}>
+          <section class="team-overview-column" aria-label={column.sectionName ?? t("sidebar.section.unassigned")}>
             <header class="team-overview-column-header">
-              <h2>{column.name ?? t("sidebar.section.unassigned")}</h2>
+              <h2>{column.sectionName ?? t("sidebar.section.unassigned")}</h2>
               <span class="team-overview-column-count">{column.agents.length}</span>
             </header>
             <ul class="team-overview-agents">

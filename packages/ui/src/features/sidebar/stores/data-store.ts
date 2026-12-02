@@ -388,8 +388,6 @@ export function createSidebarDataStore(deps: {
     const byId = new Map(projects.map((project) => [project.id, project]));
     for (const root of projects.filter((project) => project.parentId === null)) {
       const folderId = root.folderId && customSectionById().has(root.folderId) ? root.folderId : null;
-      // Root project groups without a folder are rendered in the sidebar's root area,
-      // outside the Unassigned section. Keep that section's count aligned with its rows.
       if (!folderId) continue;
       const sectionId = folderId;
       const ids = new Set(result.get(sectionId) ?? []);

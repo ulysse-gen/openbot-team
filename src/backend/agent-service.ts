@@ -8412,8 +8412,6 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
             );
             if (Result.isSuccess(recovered)) continue;
 
-            // A crash may leave an agent attached but not activated. Keep its chat for
-            // the normal review window if its reporting setup can no longer be resumed.
             const completedAt = new Date().toISOString();
             const deleteAfter = new Date(Date.now() + TEAM_WORKER_REVIEW_COOLDOWN_MS).toISOString();
             const retained = yield* Effect.result(
