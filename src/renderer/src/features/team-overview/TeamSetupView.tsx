@@ -502,7 +502,8 @@ function ProjectDetails(props: {
   const pickedFolder = () => (draft.folderId === undefined ? props.project.folderId : draft.folderId);
   return (
     <form class="team-setup-form" onSubmit={submit}>
-      <h3>{t("app.team.setup.projectDetails")}</h3>
+      <h3>{t(props.project.kind === "team" ? "app.team.setup.teamDetails" : "app.team.setup.projectDetails")}</h3>
+      <p>{t(props.project.kind === "team" ? "app.team.setup.teamPurpose" : "app.team.setup.projectPurpose")}</p>
       <SettingsField label={t("app.team.setup.projectName")}>
         <Input
           required
@@ -514,16 +515,18 @@ function ProjectDetails(props: {
           }
         />
       </SettingsField>
-      <SettingsField label={t("app.team.setup.repository")}>
-        <Input
-          value={field("repository")}
-          onInput={(event) =>
-            setDraft((next) => {
-              next.repository = event.currentTarget.value;
-            })
-          }
-        />
-      </SettingsField>
+      <Show when={props.project.kind === "project" || Boolean(props.project.repository)}>
+        <SettingsField label={t("app.team.setup.repository")}>
+          <Input
+            value={field("repository")}
+            onInput={(event) =>
+              setDraft((next) => {
+                next.repository = event.currentTarget.value;
+              })
+            }
+          />
+        </SettingsField>
+      </Show>
       <SettingsField label={t("app.team.setup.projectBrief")}>
         <Textarea
           rows={3}

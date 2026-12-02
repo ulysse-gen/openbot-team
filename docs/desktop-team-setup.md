@@ -37,3 +37,6 @@ can report through multiple levels. OpenBot prevents cycles in both kinds of hie
 Expand an assigned global preset to edit its project instructions, capacity, and
 reporting line. Its project capacity starts at one and cannot exceed its global
 capacity. A preset created in a project can also report to an agent in that project.
+
+Use teams for standing groups of agents, shared presets, and reporting. Use projects
+for initiatives with their own repository and work instructions.
