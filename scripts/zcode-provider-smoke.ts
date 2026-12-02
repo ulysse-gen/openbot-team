@@ -205,7 +205,7 @@ try {
   } finally {
     globalThis.fetch = networkFetch;
   }
-  const relay = { rejectSubscription: false, closed: false };
+  const relay = { rejectSubscription: false, closed: false, sends: 0 };
   const regular = new ZCodeAgentClient(cli, {
     requestTimeoutMs: 20000,
     env: { HOME: state, ZCODE_DATA_BASE_DIR: state, ZCODE_PERSONAL_PROVIDER_CONFIG_FILE: configPath },
@@ -238,6 +238,32 @@ try {
         .pipe(Effect.timeout("20 seconds")),
     );
     checks.push("fast native compaction completed with idle snapshots");
+    const savedThreadId = String(regularId);
+    await Effect.runPromise(regular.releaseThread(savedThreadId));
+    const unavailableModel = "GLM-5.4";
+    const unavailableError = (error: unknown) =>
+      isDynamicRecord(error) &&
+      error.cause instanceof Error &&
+      error.cause.message === `ZCode does not have a usable provider for ${unavailableModel}.`;
+    await assert.rejects(
+      regularRpc("thread/resume", { cwd: workspace, threadId: savedThreadId, model: unavailableModel }),
+      unavailableError,
+    );
+    await regularRpc("thread/resume", { cwd: workspace, threadId: savedThreadId, model: ref.modelId });
+    const resumeRequests = requests.length;
+    const resumeSends = relay.sends;
+    const rejectedPrompt = {
+      threadId: savedThreadId,
+      model: unavailableModel,
+      input: [{ type: "text", text: "This prompt must not be sent." }],
+    };
+    for (const method of ["turn/start", "turn/steer"]) {
+      await assert.rejects(regularRpc(method, rejectedPrompt), unavailableError);
+      assert.equal(regular.imageInput(savedThreadId), false);
+    }
+    assert.equal(requests.length, resumeRequests);
+    assert.equal(relay.sends, resumeSends);
+    checks.push("unavailable image model rejected on resume and open turns without prompt or local model change");
     relay.rejectSubscription = true;
     await assert.rejects(regularRpc("thread/start", { cwd: workspace, model: ref.modelId }));
     assert.equal(relay.closed, true);
@@ -268,9 +294,15 @@ process.stdout.write(`${checks.join("\n")}\n`);
 
 function bufferFastCompaction(
   options: Parameters<ProcessLaunch>[0],
-  relay: { rejectSubscription: boolean; closed: boolean },
+  relay: { rejectSubscription: boolean; closed: boolean; sends: number },
 ): ReturnType<ProcessLaunch> {
   const child = spawn(options.command, options.args, { env: options.env, stdio: ["pipe", "pipe", "pipe"] });
+  const input = new PassThrough();
+  input.on("data", (chunk: Buffer) => {
+    const message = decodeRecordResponse(JSON.parse(chunk.toString("utf8")));
+    if (message.method === "session/send") relay.sends += 1;
+  });
+  input.pipe(child.stdin);
   const lines = createInterface({ input: child.stdout });
   const output = new PassThrough();
   let compactReply: ReturnType<typeof decodeRecordResponse> | null = null;
@@ -311,7 +343,7 @@ function bufferFastCompaction(
       compactReply = null;
     }
   });
-  return Object.assign(child, { stdout: output });
+  return Object.assign(child, { stdin: input, stdout: output });
 }
 
 async function verifyPlanCatalog(plan: "start" | "coding"): Promise<void> {

@@ -551,7 +551,7 @@ export class ZCodeAgentClient extends EventEmitter<ClientEvents> implements Agen
               options: { reasoningLevel: actualEffort },
             }
           : null;
-      if (model && !selectedModel && !resume)
+      if (model && !selectedModel)
         return yield* providerFailure(new Error(`ZCode does not have a usable provider for ${model}.`));
       if (selectedModel && !resume) {
         const current = getObject(getObject(response, "session"), "model");
@@ -674,7 +674,8 @@ export class ZCodeAgentClient extends EventEmitter<ClientEvents> implements Agen
     const effort = entry ? zcodeThoughtLevel(entry, getString(params, "effort") ?? entry.defaultLevel) : null;
     const modelSelection =
       model && providerId && effort ? { providerId, modelId: model, options: { reasoningLevel: effort } } : undefined;
-    if (model && model !== thread.model) thread.model = model;
+    if (requestedModel !== null && !modelSelection)
+      return yield* providerFailure(new Error(`ZCode does not have a usable provider for ${requestedModel}.`));
     if (!modelSelection && effort)
       yield* providerCall(() =>
         this.#call("session/setThoughtLevel", {
@@ -684,7 +685,7 @@ export class ZCodeAgentClient extends EventEmitter<ClientEvents> implements Agen
         }),
       );
     const { text, images } = promptParts(params);
-    if (images.length > 0 && !this.#model(thread.model)?.inputs?.includes("image"))
+    if (images.length > 0 && !entry?.inputs?.includes("image"))
       return yield* providerFailure(new Error("This ZCode model does not accept images."));
     if (!text.trim()) return yield* providerFailure(new Error("The ZCode prompt is empty."));
     this.#turnContext.noteStop(thread.id, params);
@@ -713,6 +714,7 @@ export class ZCodeAgentClient extends EventEmitter<ClientEvents> implements Agen
           }),
         ),
       );
+      if (modelSelection) thread.model = modelSelection.modelId;
       return { turn: { id: turn?.id ?? randomUUID(), status: "inProgress" } };
     }
     const started = Deferred.makeUnsafe<string>();
@@ -770,6 +772,7 @@ export class ZCodeAgentClient extends EventEmitter<ClientEvents> implements Agen
         }),
       ),
     );
+    if (modelSelection) thread.model = modelSelection.modelId;
     const turnId = yield* Deferred.await(started).pipe(
       Effect.timeoutOrElse({
         duration: ZCODE_TURN_START_TIMEOUT_MS,
