@@ -11,6 +11,7 @@ import { useUsage } from "../usage/usage-context";
 
 export type WindowPage =
   | "agents"
+  | "team"
   | "tasks"
   | "schedule"
   | "workflows"
@@ -59,6 +60,7 @@ const context = createSimpleContext({
       }),
     );
     const [settingsMounts, setSettingsMounts] = createSignal<SettingsPagePlacement | undefined>();
+    const [teamOpen, setTeamOpen] = createSignal(false);
     const [serverSettingsQuery, setServerSettingsQuery] = createSignal("");
     const [openFirstServerSectionRequest, setOpenFirstServerSectionRequest] = createSignal(0);
 
@@ -91,6 +93,7 @@ const context = createSimpleContext({
       if (serverSettings.serverSettingsOpen()) return "server-settings";
       if (settings.appSettingsOpen()) return "settings";
       if (settings.skillsMarketplaceOpen()) return "marketplace";
+      if (teamOpen() && !usage.state.serverId) return "team";
       return usage.state.serverId ? usage.state.view : "agents";
     });
     const page = createMemo<WindowPage>(() => {
@@ -100,6 +103,18 @@ const context = createSimpleContext({
 
     createEffect(basePage, (_next, previous) => {
       if (previous !== undefined) leavePricing();
+    });
+    createEffect(
+      () => usage.state.serverId,
+      (serverId) => {
+        if (serverId && untrack(teamOpen)) setTeamOpen(false);
+      },
+    );
+    createEffect(settings.appSettingsOpen, (open) => {
+      if (open && untrack(teamOpen)) setTeamOpen(false);
+    });
+    createEffect(serverSettings.serverSettingsOpen, (open) => {
+      if (open && untrack(teamOpen)) setTeamOpen(false);
     });
 
     createEffect(settings.appSettingsOpenRequest, (request, previous) => {
@@ -200,10 +215,20 @@ const context = createSimpleContext({
       showAgents() {
         leavePricing();
         closeCredits();
+        setTeamOpen(false);
         settings.setAppSettingsOpen(false);
         serverSettings.setServerSettingsOpen(false);
         settings.setSkillsMarketplaceOpen(false);
         usage.dismissUsage();
+      },
+      openTeam() {
+        leavePricing();
+        closeCredits();
+        settings.setAppSettingsOpen(false);
+        serverSettings.setServerSettingsOpen(false);
+        settings.setSkillsMarketplaceOpen(false);
+        usage.dismissUsage();
+        setTeamOpen(true);
       },
       openTasks(source: HTMLElement | null) {
         leavePricing();

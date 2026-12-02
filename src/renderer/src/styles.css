@@ -53,6 +53,7 @@
 @import "@openbot/ui/features/conversation/conversation.css";
 @import "@openbot/ui/features/channels/channel-avatar.css";
 @import "./features/channels/channels.css";
+@import "./features/team-overview/team-overview.css";
 @import "@openbot/ui/features/channels/channel-activity.css";
 @import "@openbot/ui/features/channels/channel-context-actions.css";
 @import "@openbot/ui/features/workflows/workflow-nodes.css";
