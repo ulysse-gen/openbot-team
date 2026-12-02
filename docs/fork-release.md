@@ -6,18 +6,35 @@ fork releases reach the desktop app.
 
 ## Branch model
 
-- `main` — a pure mirror of upstream `main`. Fast-forward only, no fork-only
-  commits, ever. Sync with `git fetch upstream main && git merge --ff-only upstream/main`.
-- Feature branches (`feat/…`) — branch off `main`, one feature each. These carry
-  the pull requests to upstream. Keep features independent of each other so
-  upstream can merge them in any order.
-- `fork/main` — the integration branch: upstream `main` plus fork-only changes
-  (the update feed, the release script, fork docs). Sync it with upstream by
-  **merge** (`git merge upstream/main`), never rebase or force-push. When
-  upstream merges one of our features, the next upstream sync brings the same
-  changes in and the histories converge.
+- `main` — pins the latest upstream **release** (the commit its tag points to),
+  not upstream's working `main`. It moves only when upstream publishes the next
+  release, and always by fast-forward: upstream release tags always point at
+  commits on upstream `main` (their release workflow enforces this). Until the
+  first pin move it stays at the upstream `main` tip, so the first pin lands as
+  a clean fast-forward.
+- Upstream pull-request branches — branch off upstream `main` (or rebase onto
+  it just before opening), one feature each, independent of each other.
+  Upstream reviews and runs CI against their working `main`, so these track it.
+  They never contain fork infrastructure.
+- Fork-feature branches — branch off `fork/main` and integrate through a pull
+  request into `fork/main` after a self-review says they are ready.
+- `fork/main` — the integration branch: pinned `main` plus fork-only changes
+  (the update feed, the release script, fork docs) and approved fork features.
+  Sync it by **merge**, never rebase or force-push.
 
-Upstream pull requests branch off `main` and never contain fork infrastructure.
+Urgent upstream fixes that cannot wait for the next release are cherry-picked
+into `fork/main` case by case, with Ulysse's approval.
+
+## Syncing a new upstream release
+
+When upstream publishes release `vX.Y.Z`:
+
+1. `git fetch upstream --tags`.
+2. In a worktree holding `main`: confirm the tag is a descendant
+   (`git merge-base --is-ancestor main vX.Y.Z`), then
+   `git merge --ff-only vX.Y.Z` and push `origin main`.
+3. In the fork-main worktree: `git merge main`.
+4. Cut the release: `scripts/fork-release.sh X.Y.Z-fork.1`.
 
 ## Update feed
 
