@@ -7,8 +7,31 @@ import { sortByLayoutOrder } from "./sidebar-agent-order";
 import { useSidebarScope } from "./sidebar-scope";
 import type { SidebarProjectSummary } from "./sidebar-types";
 
+/**
+ * A descendant owns its duplicate rows in the grouped view. Membership remains
+ * visible in every project's own tab and in the graph.
+ */
+export function sidebarProjectChatOwners(projects: readonly SidebarProjectSummary[]): Map<string, string> {
+  const byId = new Map(projects.map((project) => [project.id, project]));
+  const owners = new Map<string, { id: string; depth: number }>();
+  for (const project of projects) {
+    const seen = new Set([project.id]);
+    let cursor = project.parentId;
+    while (cursor !== null && !seen.has(cursor) && byId.has(cursor)) {
+      seen.add(cursor);
+      cursor = byId.get(cursor)?.parentId ?? null;
+    }
+    const depth = seen.size - 1;
+    for (const id of project.chatIds) {
+      if ((owners.get(id)?.depth ?? -1) < depth) owners.set(id, { id: project.id, depth });
+    }
+  }
+  return new Map([...owners].map(([id, owner]) => [id, owner.id]));
+}
+
 export function SidebarProjectGroups(props: { folderId: string | null; depth?: number }) {
   const sidebar = useSidebarScope();
+  const owners = createMemo(() => sidebarProjectChatOwners(sidebar.props.projectMenu?.projects() ?? []));
   const roots = createMemo(() => {
     if (!sidebar.props.projectMenu?.grouped() || sidebar.listFiltered()) return [];
     const folders = sidebar.customSectionById();
@@ -24,14 +47,19 @@ export function SidebarProjectGroups(props: { folderId: string | null; depth?: n
     <For each={roots().map(({ id }) => id)}>
       {(id) => (
         <Show when={roots().find((project) => project.id === id)}>
-          {(root) => <SidebarProjectGroup project={root()} depth={props.depth ?? 0} parents={[]} />}
+          {(root) => <SidebarProjectGroup project={root()} depth={props.depth ?? 0} parents={[]} owners={owners} />}
         </Show>
       )}
     </For>
   );
 }
 
-function SidebarProjectGroup(props: { project: SidebarProjectSummary; depth: number; parents: string[] }) {
+function SidebarProjectGroup(props: {
+  project: SidebarProjectSummary;
+  depth: number;
+  parents: string[];
+  owners: () => Map<string, string>;
+}) {
   const sidebar = useSidebarScope();
   const { t } = useText();
   const [expanded, setExpanded] = createSignal(false);
@@ -43,7 +71,8 @@ function SidebarProjectGroup(props: { project: SidebarProjectSummary; depth: num
   );
   const chats = createMemo(() => {
     const ids = new Set(props.project.chatIds);
-    const visible = sidebar.filteredChats().filter(({ id }) => ids.has(id));
+    const owners = props.owners();
+    const visible = sidebar.filteredChats().filter(({ id }) => ids.has(id) && owners.get(id) === props.project.id);
     return (sidebar.props.chatOrder ?? "manual") === "manual"
       ? sortByLayoutOrder(visible, props.project.chatIds)
       : visible;
@@ -60,6 +89,7 @@ function SidebarProjectGroup(props: { project: SidebarProjectSummary; depth: num
             as="button"
             type="button"
             class={buttonVariants({ variant: "ghost", class: "sidebar-section-toggle" })}
+            title={props.project.name}
             aria-controls={bodyId}
             aria-expanded={expanded() ? "true" : "false"}
             onClick={() => setExpanded(!expanded())}
@@ -115,6 +145,7 @@ function SidebarProjectGroup(props: { project: SidebarProjectSummary; depth: num
                       project={child()}
                       depth={props.depth + 1}
                       parents={[...props.parents, props.project.id]}
+                      owners={props.owners}
                     />
                   )}
                 </Show>
