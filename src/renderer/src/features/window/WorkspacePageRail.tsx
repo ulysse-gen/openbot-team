@@ -1,4 +1,5 @@
 import { isUpdateActivePhase } from "@openbot/contracts/ipc";
+import { TEAM_ORGANIZATION_CAPABILITY } from "@openbot/contracts/team-organization";
 import { AGENT_TASKS_CAPABILITY } from "@openbot/contracts/team-protocol/agent-tasks-v1";
 import { CRM_CAPABILITY } from "@openbot/contracts/team-protocol/crm-v1";
 import { creditsRailWallet } from "@openbot/ui/features/credits/credits-store";
@@ -128,7 +129,9 @@ export function WorkspacePageRail(props: { hidden: boolean }) {
         setSkillsMarketplaceOpen(true);
       }}
       onAgents={() => windowPage.showAgents()}
-      onTeam={() => windowPage.openTeam()}
+      onTeam={
+        serverSupportsCapability(activeServer(), TEAM_ORGANIZATION_CAPABILITY) ? () => windowPage.openTeam() : undefined
+      }
       onWorkflows={() => windowPage.openWorkflows(null)}
       onPreloadWorkflows={() => void WorkflowsPage.preload()}
       onSchedule={windowPage.openSchedule}

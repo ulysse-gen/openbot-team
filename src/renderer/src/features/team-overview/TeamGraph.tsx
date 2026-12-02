@@ -105,7 +105,7 @@ export function TeamGraph(props: {
   function save(update: (setup: TeamSetup) => TeamSetup): void {
     try {
       const storageKey = key();
-      writeTeamSetup(storageKey, update(readTeamSetup(storageKey)));
+      writeTeamSetup(storageKey, update(readTeamSetup(storageKey)), serverId());
       setSaveError(false);
     } catch {
       setSaveError(true);
@@ -290,6 +290,21 @@ export function TeamGraph(props: {
                   <For each={lane.nodes}>
                     {(node) => {
                       const Icon = NODE_ICONS[node.kind];
+                      const reportsToId =
+                        node.kind === "agent"
+                          ? lane.project.members.find(({ agentId }) => agentId === node.sourceId)?.reportsTo
+                          : node.kind === "preset"
+                            ? (lane.project.presets.find(({ id }) => id === node.sourceId)?.reportsTo ??
+                              lane.project.globalPresets.find(({ presetId }) => presetId === node.sourceId)?.reportsTo)
+                            : null;
+                      const managerName = reportsToId
+                        ? (agentNames().get(reportsToId) ??
+                          lane.project.presets.find(({ id }) => id === reportsToId)?.name ??
+                          preset(reportsToId))
+                        : null;
+                      const reportingText = reportsToId
+                        ? t("app.team.graph.reportsToNamed", { name: managerName ?? reportsToId })
+                        : t("app.team.graph.reportsToProject");
                       const open = () => {
                         if (isGroup(node.kind)) props.openProject(node.sourceId);
                         else if (node.kind === "agent" && agentNames().has(node.sourceId))
@@ -309,7 +324,7 @@ export function TeamGraph(props: {
                             class="team-graph-node"
                             data-kind={node.kind}
                             title={node.label}
-                            aria-label={`${node.label}, ${t(NODE_LABELS[node.kind])}`}
+                            aria-label={`${node.label}, ${t(NODE_LABELS[node.kind])}${node.kind === "agent" || node.kind === "preset" ? `, ${reportingText}` : ""}`}
                             style={{
                               left: `${node.x}px`,
                               top: `${node.y}px`,

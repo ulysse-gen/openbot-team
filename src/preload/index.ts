@@ -121,6 +121,7 @@ import {
   decodeWebhookTestResult,
 } from "@openbot/contracts/ipc-events";
 import { decodeAcceptedOwnerTransfer, decodeOwnerTransfer } from "@openbot/contracts/owner-transfer";
+import { decodeTeamOrganizationSnapshot } from "@openbot/contracts/team-organization";
 import { decodeChannelCompactAvailability } from "@openbot/contracts/team-protocol/channel-compact-availability-v1";
 import { contextBridge, ipcRenderer, webUtils } from "electron";
 import {
@@ -659,6 +660,9 @@ const agentGroup = bridgeGroup(IPC_ENDPOINTS.agent, {
   channelCompactAvailability: decodeChannelCompactAvailability,
   getSidebarLayout: decodeSidebarLayout,
   mutateSidebarLayout: decodeSidebarLayout,
+  getTeamOrganization: decodeTeamOrganizationSnapshot,
+  mutateTeamOrganization: decodeTeamOrganizationSnapshot,
+  teamOrganizationChanged: decodeTeamOrganizationSnapshot,
   getSidebarPins: decodeSidebarPinsFromMain,
   setSidebarPins: decodeSidebarPinsFromMain,
   seedSidebarPins: decodeSidebarPinsFromMain,

@@ -5,12 +5,20 @@ import { createEffect, createSignal } from "solid-js";
 import { useAuth } from "../account/account-context";
 import { useServers } from "../servers/servers-context";
 import { moveProjectMember, removeProjectMember } from "./team-project-members";
-import { readTeamSetup, type TeamSetup, teamSetupKey, watchTeamSetup, writeTeamSetup } from "./team-setup-storage";
+import {
+  initializeTeamSetup,
+  readTeamSetup,
+  type TeamSetup,
+  teamSetupKey,
+  watchTeamSetup,
+  writeTeamSetup,
+} from "./team-setup-storage";
 
 export function createLocalTeamSetup() {
+  const { t } = useText();
   const { signedInAccount } = useAuth();
   const { activeServerId } = useServers();
-  const key = () => teamSetupKey(signedInAccount()?.id ?? "signed-out");
+  const key = () => teamSetupKey(signedInAccount()?.id ?? "signed-out", activeServerId());
   const [data, setData] = createSignal<TeamSetup>();
   createEffect(key, (storageKey) => {
     const refresh = () => {
@@ -21,7 +29,8 @@ export function createLocalTeamSetup() {
       }
     };
     refresh();
-    return watchTeamSetup(storageKey, refresh);
+    void initializeTeamSetup(storageKey, activeServerId());
+    return watchTeamSetup(storageKey, refresh, () => toast.error(t("app.team.setup.storageError")));
   });
   return { key, data, serverId: activeServerId };
 }
@@ -37,12 +46,16 @@ export function createProjectMenu(open: (projectId: string) => void): SidebarPro
     try {
       const storageKey = key();
       const setup = readTeamSetup(storageKey);
-      writeTeamSetup(storageKey, {
-        ...setup,
-        projects: setup.projects.map((project) =>
-          project.id === projectId && project.serverId === serverId() ? update(project) : project,
-        ),
-      });
+      writeTeamSetup(
+        storageKey,
+        {
+          ...setup,
+          projects: setup.projects.map((project) =>
+            project.id === projectId && project.serverId === serverId() ? update(project) : project,
+          ),
+        },
+        serverId(),
+      );
     } catch {
       toast.error(t("app.team.setup.storageError"));
     }
@@ -61,7 +74,7 @@ export function createProjectMenu(open: (projectId: string) => void): SidebarPro
     setGrouped: (grouped) => {
       try {
         const storageKey = key();
-        writeTeamSetup(storageKey, { ...readTeamSetup(storageKey), groupSidebar: grouped });
+        writeTeamSetup(storageKey, { ...readTeamSetup(storageKey), groupSidebar: grouped }, serverId());
       } catch {
         toast.error(t("app.team.setup.storageError"));
       }

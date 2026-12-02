@@ -545,6 +545,7 @@ import {
   STORAGE_USER_FILES_ROUTES,
 } from "@openbot/contracts/team-protocol/storage-user-files-v1";
 import { STORAGE_ROUTES } from "@openbot/contracts/team-protocol/storage-v1";
+import { TEAM_ORGANIZATION_CAPABILITY } from "@openbot/contracts/team-protocol/team-organization-v1";
 import {
   THREAD_MESSAGE_SEARCH_CAPABILITY,
   THREAD_MESSAGE_SEARCH_ROUTES,
@@ -630,6 +631,7 @@ import { canConfineProcesses } from "../src/backend/process-confinement";
 import { RoutineResultError } from "../src/backend/routine-results/routine-results";
 import type { OwnedRoutineRecord } from "../src/backend/routine-store";
 import { TeamChatStore } from "../src/backend/team-chat-store";
+import { TEAM_ORGANIZATION_FILE, TeamOrganizationStore } from "../src/backend/team-organization-store";
 import { resolveSharedFile as resolveSharedFileOnDisk } from "../src/backend/workspace-paths";
 import { HostAccountActivity } from "../src/main/account-activity-reporter";
 import type { AgentAccessState } from "../src/main/agent-access-store";
@@ -2940,12 +2942,14 @@ const machine = new MachineAlertMonitor({
   onError: (message) => logged.push(message),
 });
 const database = new OpenBotDatabase(join(root, "user-data"));
+const teamOrganization = new TeamOrganizationStore(join(root, "user-data", TEAM_ORGANIZATION_FILE));
 let server: TeamApiServer | null = null;
 let channelHost: TeamApiServer | null = null;
 let channelService: ChannelService | null = null;
 
 try {
   await runCauseEffect(store.initialize());
+  await runCauseEffect(teamOrganization.initialize());
   const OWNER_PASSWORD = "owner-password-e2e";
   await runCauseEffect(store.configure("E2E Server", "owner", OWNER_PASSWORD));
   await runCauseEffect(database.initialize());
@@ -3072,6 +3076,7 @@ try {
     onMemberUse: (memberId, client) => reportMemberUse(memberId, client),
     onClientMessage: (client) => reportClientMessage(client),
     agentImport,
+    teamOrganization,
     libraryFolders,
     store,
     agents: fakeAgents,
@@ -3848,6 +3853,198 @@ try {
       "identity answers without a token and names this server",
       identity.status === 200 && field(identity.body, "serverId") === serverId,
       summary(identity),
+    );
+  }
+
+  {
+    const options = {
+      token: owner.sessionToken,
+      protocol: TEAM_PROTOCOL_V10,
+      capabilities: [TEAM_ORGANIZATION_CAPABILITY],
+    };
+    const unsupported = await call("GET", TEAM_API_ROUTES.teamOrganization.state, {
+      ...options,
+      capabilities: [],
+    });
+    const initial = await call("GET", TEAM_API_ROUTES.teamOrganization.state, options);
+    check(
+      "team organization routes require their capability and return a persisted empty snapshot",
+      unsupported.status === 400 &&
+        errorIs(unsupported, 400, sourceText("error.team.teamOrganizationUnsupported")) &&
+        initial.status === 200 &&
+        field(initial.body, "revision") === 0 &&
+        list(field(initial.body, "setup", "projects")).length === 0,
+      { unsupported: summary(unsupported), initial: summary(initial) },
+    );
+
+    const teamId = "team-organization-e2e-team";
+    const projectId = "team-organization-e2e-project";
+    const siblingId = "team-organization-e2e-sibling";
+    const team = {
+      id: teamId,
+      serverId,
+      name: "E2E Team",
+      repository: "",
+      instructions: "",
+      globalPresets: [],
+      presets: [],
+      kind: "team",
+      parentId: null,
+      folderId: null,
+      channelIds: [],
+      members: [],
+      instances: [],
+    };
+    const createdTeam = await call("POST", TEAM_API_ROUTES.teamOrganization.actions, {
+      ...options,
+      json: { expectedRevision: 0, action: { type: "project:create", project: team } },
+    });
+    const project = {
+      ...team,
+      id: projectId,
+      name: "E2E Project",
+      kind: "project",
+      parentId: teamId,
+    };
+    const createdProject = await call("POST", TEAM_API_ROUTES.teamOrganization.actions, {
+      ...options,
+      json: { expectedRevision: 1, action: { type: "project:create", project } },
+    });
+    const sibling = { ...project, id: siblingId, name: "E2E Sibling" };
+    const createdSibling = await call("POST", TEAM_API_ROUTES.teamOrganization.actions, {
+      ...options,
+      json: { expectedRevision: 2, action: { type: "project:create", project: sibling } },
+    });
+    const cycle = await call("POST", TEAM_API_ROUTES.teamOrganization.actions, {
+      ...options,
+      json: {
+        expectedRevision: 3,
+        action: { type: "project:update", projectId: teamId, patch: { parentId: projectId } },
+      },
+    });
+    const move = await call("POST", TEAM_API_ROUTES.teamOrganization.actions, {
+      ...options,
+      json: { expectedRevision: 3, action: { type: "project:move", projectId: siblingId, direction: -1 } },
+    });
+    check(
+      "team API preserves remote scope, nests projects, blocks cycles, and saves manual sibling order",
+      createdTeam.status === 200 &&
+        field(createdTeam.body, "setup", "projects", 0, "serverId") === serverId &&
+        createdProject.status === 200 &&
+        field(createdProject.body, "setup", "projects", 1, "parentId") === teamId &&
+        createdSibling.status === 200 &&
+        cycle.status === 400 &&
+        String(field(cycle.body, "error")).includes("cannot contain themselves or form a loop") &&
+        move.status === 200 &&
+        field(move.body, "setup", "projects", 1, "id") === siblingId,
+      {
+        createdTeam: summary(createdTeam),
+        createdProject: summary(createdProject),
+        createdSibling: summary(createdSibling),
+        cycle: summary(cycle),
+        move: summary(move),
+      },
+    );
+
+    const assigned = await call("POST", TEAM_API_ROUTES.teamOrganization.actions, {
+      ...options,
+      json: {
+        expectedRevision: 4,
+        action: {
+          type: "batch",
+          actions: [
+            {
+              type: "preset:save-global",
+              preset: { id: "team-organization-e2e-qa", name: "QA", instructions: "Check the work.", capacity: 2 },
+            },
+            {
+              type: "preset:save-local",
+              projectId,
+              preset: {
+                id: "team-organization-e2e-manager",
+                name: "Project manager",
+                instructions: "Coordinate the project.",
+                capacity: 1,
+                reportsTo: null,
+              },
+            },
+            {
+              type: "preset:assign-global",
+              projectId,
+              assignment: {
+                presetId: "team-organization-e2e-qa",
+                instructions: "Use the project test plan.",
+                capacity: 2,
+                reportsTo: "team-organization-e2e-manager",
+              },
+            },
+          ],
+        },
+      },
+    });
+    const overCapacity = await call("POST", TEAM_API_ROUTES.teamOrganization.actions, {
+      ...options,
+      json: {
+        expectedRevision: 5,
+        action: {
+          type: "preset:assign-global",
+          projectId,
+          assignment: {
+            presetId: "team-organization-e2e-qa",
+            instructions: "",
+            capacity: 3,
+            reportsTo: null,
+          },
+        },
+      },
+    });
+    const projectSnapshot = list(field(assigned.body, "setup", "projects")).find(
+      (entry) => field(entry, "id") === projectId,
+    );
+    const reportCycle = await call("POST", TEAM_API_ROUTES.teamOrganization.actions, {
+      ...options,
+      json: {
+        expectedRevision: 5,
+        action: {
+          type: "preset:save-local",
+          projectId,
+          preset: {
+            id: "team-organization-e2e-manager",
+            name: "Project manager",
+            instructions: "Coordinate the project.",
+            capacity: 1,
+            reportsTo: "team-organization-e2e-qa",
+          },
+        },
+      },
+    });
+    const duplicateSetup = structuredClone(field(assigned.body, "setup"));
+    if (!isDynamicRecord(duplicateSetup) || !Array.isArray(duplicateSetup.projects)) {
+      throw new Error("Expected a team organization with project records.");
+    }
+    const duplicateProjects = duplicateSetup.projects;
+    const duplicateProject = duplicateProjects[2];
+    if (!isDynamicRecord(duplicateProject)) throw new Error("Expected the nested project record.");
+    duplicateProjects[2] = { ...duplicateProject, id: teamId };
+    const duplicate = await call("POST", TEAM_API_ROUTES.teamOrganization.actions, {
+      ...options,
+      json: { expectedRevision: 5, action: { type: "replace", setup: duplicateSetup } },
+    });
+    check(
+      "team API stores project preset instructions, reporting targets and local capacity under the global limit",
+      assigned.status === 200 &&
+        field(projectSnapshot, "globalPresets", 0, "capacity") === 2 &&
+        field(projectSnapshot, "globalPresets", 0, "reportsTo") === "team-organization-e2e-manager" &&
+        field(projectSnapshot, "globalPresets", 0, "instructions") === "Use the project test plan." &&
+        errorIs(overCapacity, 400, "The project limit must be between 1 and the global preset limit.") &&
+        String(field(reportCycle.body, "error")).includes("Reporting lines cannot contain a loop") &&
+        String(field(duplicate.body, "error")).includes("Project ids must be unique"),
+      {
+        assigned: summary(assigned),
+        overCapacity: summary(overCapacity),
+        reportCycle: summary(reportCycle),
+        duplicate: summary(duplicate),
+      },
     );
   }
 

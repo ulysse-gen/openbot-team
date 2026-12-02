@@ -21,13 +21,15 @@ Choose a manager in **Project team** to change the reporting lines.
 
 In **Team → Global presets**, create a preset to reuse its base instructions across
 projects. To enable it in a project, choose it under **Global presets in this project**
-and click **Add to project**. You can add instructions specific to that project.
-Use **Project presets** to create a preset for one project. Concurrent capacity starts
-at one. A global preset's capacity is shared across the projects that use it.
+and click **Add to project**. You can add instructions specific to that project and set
+its concurrent-agent limit up to the preset's global limit. Use **Project presets** to
+create a preset whose base instructions belong to one project. Its limit starts at one.
 
-The desktop saves this setup in the current app profile for your account. Projects are
-scoped by server. The graph shows the configuration. Agent tools, queues, and instance
-creation do not use these settings yet.
+The desktop host saves this setup for the current app profile and shares it with its
+local agents. Projects are scoped by server. The graph shows membership and reporting;
+the Agents list can group project and team members beside ordinary folders. Each
+assignment has one configured limit; it does not reserve a running agent until one is
+requested.
 
 Use **+ → Create team** to make a team. Projects and teams can contain other projects or
 teams. Set a parent in the editor or in the block's context menu. Select a branch with
@@ -36,7 +38,32 @@ can report through multiple levels. OpenBot prevents cycles in both kinds of hie
 
 Expand an assigned global preset to edit its project instructions, capacity, and
 reporting line. Its project capacity starts at one and cannot exceed its global
-capacity. A preset created in a project can also report to an agent in that project.
+capacity. A preset created in a project can also report to an agent or another preset
+in that project. Start a manager preset first when its workers should report to a live
+temporary manager.
 
 Use teams for standing groups of agents, shared presets, and reporting. Use projects
 for initiatives with their own repository and work instructions.
+
+## Agent tools
+
+Agents can read the structure with `openbot.list_team_organization` and change it with
+`openbot.manage_team_organization`. The change tool creates, edits, nests and removes
+projects and teams; manages global and project presets; sets preset instructions,
+capacity and reporting; assigns agents and channels; and changes the display settings.
+Read the current structure first and reuse its ids. Nesting cannot cross servers or
+form loops. Reporting lines cannot form loops either. A project or team with children
+must be emptied before it is deleted.
+
+Global presets are templates: adding one to a project/team makes it available there.
+The per-project limit cannot exceed the global preset limit. The limit constrains how
+many temporary agents can be active from that preset in that project/team. Use
+`openbot.request_project_agent` with a concrete task to start one. The new agent gets
+the project repository and instructions, preset instructions, project-specific preset
+instructions, and its reporting target. It inherits the requester's model and access
+limits. For repository work, agents use regular shell Git commands.
+
+The temporary agent sends its result to the configured manager (or its requester when
+no manager is set), then calls `openbot.complete_project_agent`. OpenBot removes it
+after its current turn ends. `openbot.list_team_organization` shows active and
+completing assignments, so agents can avoid exceeding configured capacity.

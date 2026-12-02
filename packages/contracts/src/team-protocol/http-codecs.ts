@@ -1,4 +1,6 @@
+import { type DynamicRecord, isDynamicRecord } from "../runtime-values";
 import { TEAM_API_ROUTES } from "../team-api-routes";
+import { decodeTeamOrganizationMutation, decodeTeamOrganizationSnapshot } from "../team-organization";
 import { decodeAgentCreateOperation } from "./agent-create-operation-v1";
 import { isAgentCreateRoute } from "./current";
 import {
@@ -75,14 +77,16 @@ type DecodedRequest =
   | ReturnType<typeof decodeTeamProtocolV5CurrentHttpRequest>
   | ReturnType<typeof decodeTeamProtocolV6CurrentHttpRequest>
   | ReturnType<typeof decodeTeamProtocolV7CurrentHttpRequest>
-  | ReturnType<typeof decodeTeamProtocolV8CurrentHttpRequest>;
+  | ReturnType<typeof decodeTeamProtocolV8CurrentHttpRequest>
+  | DynamicRecord;
 type DecodedResponse =
   | ReturnType<typeof decodeTeamProtocolV1CurrentHttpResponse>
   | ReturnType<typeof decodeTeamProtocolV4CurrentHttpResponse>
   | ReturnType<typeof decodeTeamProtocolV5CurrentHttpResponse>
   | ReturnType<typeof decodeTeamProtocolV6CurrentHttpResponse>
   | ReturnType<typeof decodeTeamProtocolV7CurrentHttpResponse>
-  | ReturnType<typeof decodeTeamProtocolV8CurrentHttpResponse>;
+  | ReturnType<typeof decodeTeamProtocolV8CurrentHttpResponse>
+  | DynamicRecord;
 
 export interface TeamHttpCodec {
   encodeRequest(method: string, path: string, value: unknown, options: TeamHttpCodecOptions): string;
@@ -158,15 +162,50 @@ const V9_CODEC: TeamHttpCodec = {
 
 const V10_CODEC: TeamHttpCodec = {
   ...V9_CODEC,
+  encodeRequest: (method, path, value, options) =>
+    isTeamOrganizationRoute(method, path)
+      ? JSON.stringify(value)
+      : V9_CODEC.encodeRequest(method, path, value, options),
+  decodeRequest: (method, path, value, options) =>
+    isTeamOrganizationRoute(method, path)
+      ? decodeTeamOrganizationRequest(method, value)
+      : V9_CODEC.decodeRequest(method, path, value, options),
   encodeResponse: (method, path, status, value, options) =>
-    isCompatibilityRead(method, path, status)
-      ? JSON.stringify(decodeTeamProtocolSupportV10(value))
-      : V9_CODEC.encodeResponse(method, path, status, value, options),
+    isTeamOrganizationRoute(method, path)
+      ? JSON.stringify(value)
+      : isCompatibilityRead(method, path, status)
+        ? JSON.stringify(decodeTeamProtocolSupportV10(value))
+        : V9_CODEC.encodeResponse(method, path, status, value, options),
   decodeResponse: (method, path, status, value) =>
-    isCompatibilityRead(method, path, status)
-      ? { ...decodeTeamProtocolSupportV10(value) }
-      : V9_CODEC.decodeResponse(method, path, status, value),
+    isTeamOrganizationRoute(method, path)
+      ? decodeTeamOrganizationResponse(status, value)
+      : isCompatibilityRead(method, path, status)
+        ? { ...decodeTeamProtocolSupportV10(value) }
+        : V9_CODEC.decodeResponse(method, path, status, value),
 };
+
+function isTeamOrganizationRoute(method: string, path: string): boolean {
+  const pathname = new URL(path, "http://openbot.invalid").pathname;
+  return (
+    (method === "GET" && pathname === TEAM_API_ROUTES.teamOrganization.state) ||
+    (method === "POST" && pathname === TEAM_API_ROUTES.teamOrganization.actions)
+  );
+}
+
+function decodeTeamOrganizationRequest(method: string, value: unknown): DynamicRecord {
+  if (!isDynamicRecord(value)) throw new Error("Invalid team organization request.");
+  if (method === "POST") decodeTeamOrganizationMutation(value);
+  else if (Object.keys(value).length > 0) throw new Error("Invalid team organization read request.");
+  return value;
+}
+
+function decodeTeamOrganizationResponse(status: number, value: unknown): DynamicRecord {
+  if (!isDynamicRecord(value)) throw new Error("Invalid team organization response.");
+  if (status >= 400) {
+    if (typeof value.error !== "string") throw new Error("Invalid team organization error response.");
+  } else decodeTeamOrganizationSnapshot(value);
+  return value;
+}
 
 function isCompatibilityRead(method: string, path: string, status: number): boolean {
   return (

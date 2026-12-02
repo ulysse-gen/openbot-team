@@ -90,6 +90,8 @@ export const messages = defineMessages("error.team", {
   "error.team.providerModelSourceUnsupported": "This connection cannot show where the models of a provider come from.",
   "error.team.routineFlowStopUnsupported": "This connection cannot stop a routine run.",
   "error.team.sidebarFoldersUnsupported": "Folders in folders are not supported by this connection.",
+  "error.team.teamOrganizationUnsupported":
+    "Projects and teams are not supported by this server yet. Update the server to use this feature.",
   "error.team.libraryFoldersUnsupported": "Library folders are not supported by this connection.",
   "error.team.workflowFoldersUnsupported": "Workflow folders are not supported by this connection.",
   "error.team.agentNotificationLevelsUnsupported":

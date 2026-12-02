@@ -192,6 +192,7 @@ import {
   workspaceAccessEnforced,
 } from "@openbot/contracts/ipc";
 import type { DynamicRecord } from "@openbot/contracts/runtime-values";
+import type { TeamOrganizationAction, TeamOrganizationSnapshot } from "@openbot/contracts/team-organization";
 import { AGENT_THREAD_READS_LIMIT } from "@openbot/contracts/team-protocol/agent-thread-reads-v1";
 import { browserPermissionRequests } from "@openbot/contracts/team-protocol/browser-permissions-v1";
 import { CLAUDE_API_KEY_ACCOUNT_ID } from "@openbot/contracts/team-protocol/claude-api-key-v1";
@@ -408,6 +409,7 @@ import { type RoutineDueSource, RoutineTimer } from "./routine-timer";
 import type { SidebarLayoutStore } from "./sidebar-layout-store";
 import { shortenDiagnostic } from "./stderr-diagnostics";
 import { extractJsonObject } from "./structured-output";
+import type { TeamOrganizationStore } from "./team-organization-store";
 import type { UserBrowsingLog } from "./user-browsing-log";
 import type { VaultItems } from "./vault-items";
 import { type CreditMediaGateway, CreditMediaWorkflows } from "./workflows/credit-media";
@@ -451,6 +453,7 @@ interface AgentServiceEvents {
   workflowRun: [end: WorkflowRunEnd];
   creditMedia: [report: CreditMediaReport];
   liveVoice: [event: VoiceLiveEvent, memberId: string | null];
+  teamOrganizationChanged: [snapshot: TeamOrganizationSnapshot];
 }
 
 export interface AgentServiceOptions {
@@ -499,6 +502,7 @@ export interface AgentServiceOptions {
   personCanAdminister?: ((personId: string) => boolean) | undefined;
   mcpServerOwners?: McpServerOwnerHooks | undefined;
   sidebarLayout?: AgentSidebar | null;
+  teamOrganization?: TeamOrganizationStore | null;
   libraryFolders?: AgentLibraryFolders | null;
   credentials?: ProviderClientContext;
   offProviders?: readonly AgentProvider[];
@@ -657,6 +661,9 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
   readonly #removal: AgentRemoval;
   readonly #tools: OpenBotToolRouter;
   readonly #sidebarLayout: AgentSidebar | null;
+  readonly #teamOrganization: TeamOrganizationStore | null;
+  readonly #removeTeamOrganizationListener: (() => void) | null;
+  readonly #teamCleanupQueued = new Set<string>();
   readonly #libraryFolders: AgentLibraryFolders | null;
   readonly #localSkillTools: (() => LocalSkillTools) | undefined;
   readonly #routineFlowTools: (() => RoutineFlowTools) | undefined;
@@ -696,6 +703,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       prepareAgentWorkspace = () => Effect.void,
       hostedSites = null,
       sidebarLayout = null,
+      teamOrganization = null,
       libraryFolders = null,
       credentials = NO_PROVIDER_CREDENTIALS,
       localSkillTools,
@@ -740,6 +748,9 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         })
       : null;
     this.#sidebarLayout = sidebarLayout;
+    this.#teamOrganization = teamOrganization;
+    this.#removeTeamOrganizationListener =
+      teamOrganization?.onChanged((snapshot) => this.emit("teamOrganizationChanged", snapshot)) ?? null;
     this.#libraryFolders = libraryFolders;
     this.#profileSave = new ProfileSave(store, {
       create: (input, configure, sender) =>
@@ -2253,6 +2264,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       drain: this.#drain,
       tables: this.#tables,
       sidebarLayout: this.#sidebarLayout,
+      teamOrganization: this.#teamOrganization,
       libraryFolders: this.#libraryFolders,
       ...(this.#localSkillTools === undefined ? {} : { localSkillTools: this.#localSkillTools }),
       ...(this.#routineFlowTools === undefined ? {} : { routineFlowTools: this.#routineFlowTools }),
@@ -2467,6 +2479,29 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
 
   listAgents(): AgentSummary[] {
     return this.#duplication.visibleAgents(this.#store.list());
+  }
+
+  getTeamOrganization(): TeamOrganizationSnapshot {
+    if (!this.#teamOrganization) throw new Error("Team organization is unavailable.");
+    return this.#teamOrganization.getSnapshot();
+  }
+
+  mutateTeamOrganization(action: TeamOrganizationAction, expectedRevision?: number) {
+    if (!this.#teamOrganization) {
+      return Effect.fail(
+        new AgentLifecycleFailed({
+          operation: "update team organization",
+          cause: new Error("Team organization is unavailable."),
+        }),
+      );
+    }
+    return this.#teamOrganization
+      .mutate(action, expectedRevision)
+      .pipe(
+        Effect.mapError(
+          (failure) => new AgentLifecycleFailed({ operation: "update team organization", cause: failure.cause }),
+        ),
+      );
   }
 
   get sharedRoot(): string {
@@ -5576,6 +5611,21 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
   deleteAgent(agentId: string): Effect.Effect<void, AgentLifecycleFailed> {
     return Effect.sync(() => this.#planContinuation.cancel(agentId)).pipe(
       Effect.andThen(this.#removal.delete(agentId)),
+      Effect.andThen(() => {
+        const organization = this.#teamOrganization;
+        if (!organization) return Effect.void;
+        const snapshot = organization.getSnapshot();
+        return organization.mutate({ type: "agent:deleted", agentId }, snapshot.revision).pipe(
+          Effect.catch((failure) =>
+            Effect.sync(() =>
+              logger.warn("Could not remove a deleted agent from its team assignments.", {
+                agentId,
+                error: failure.cause,
+              }),
+            ),
+          ),
+        );
+      }),
       Effect.mapError((failure) => new AgentLifecycleFailed({ operation: "deleteAgent", cause: failure.cause })),
     );
   }
@@ -6413,6 +6463,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
 
   readonly stop = Effect.fn("AgentService.stop")(function* (this: AgentService) {
     this.#stopping = true;
+    this.#removeTeamOrganizationListener?.();
     yield* this.#memoryReview.dispose();
     const channelStop = yield* Effect.forkChild(
       this.channels
@@ -8094,9 +8145,45 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     if (event.type === "usage-changed") for (const provider of AGENT_PROVIDERS) this.#refreshPoolInUse(provider);
     this.#liveVoice?.observe(event);
     if (event.type === "turn-started") this.#steerAfterTurnStart(event.agentId, event.threadId);
+    if (event.type === "turn-completed" || event.type === "queue-changed") {
+      const agentId = event.type === "turn-completed" ? event.agentId : event.snapshot.agentId;
+      if (event.type === "queue-changed" || (event.status === "completed" && event.continues !== true)) {
+        this.#scheduleCompletedTeamWorkerCleanup(agentId);
+      }
+    }
     if (this.channels?.event(event) || this.messaging?.event(event, this.#scope) || this.#tasks?.event(event)) return;
     this.emit("event", event, memberId);
     if (event.type === "status") this.#providerStatusChanged(event.status);
+  }
+
+  #scheduleCompletedTeamWorkerCleanup(agentId: string): void {
+    const organization = this.#teamOrganization;
+    if (!organization || this.#teamCleanupQueued.has(agentId)) return;
+    if (
+      !organization
+        .getSnapshot()
+        .setup.projects.some((project) =>
+          project.instances.some((instance) => instance.agentId === agentId && instance.status === "completed"),
+        )
+    )
+      return;
+    this.#teamCleanupQueued.add(agentId);
+    const cleanup = Effect.gen({ self: this }, function* () {
+      for (let attempt = 0; attempt < 8; attempt += 1) {
+        yield* Effect.sleep("500 millis");
+        const current = this.#teamOrganization?.getSnapshot();
+        if (
+          !current?.setup.projects.some((project) =>
+            project.instances.some((instance) => instance.agentId === agentId && instance.status === "completed"),
+          )
+        )
+          return;
+        const deleted = yield* Effect.result(this.#deleteAgentAndPlaces(agentId));
+        if (Result.isSuccess(deleted)) return;
+        logger.warn("Could not clean up a completed project agent yet.", { agentId, attempt: attempt + 1 });
+      }
+    }).pipe(Effect.ensuring(Effect.sync(() => this.#teamCleanupQueued.delete(agentId))));
+    Effect.runFork(cleanup.pipe(Effect.forkIn(this.#scope, { startImmediately: true })));
   }
 
   readonly #forgetExecutionThread = Effect.fn("AgentService.forgetExecutionThread")(function* (

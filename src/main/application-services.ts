@@ -125,6 +125,7 @@ import {
 import { SidebarLayoutStore } from "../backend/sidebar-layout-store";
 import { StorageUsageScanner, StorageUsageService } from "../backend/storage-usage";
 import { TeamChatStore } from "../backend/team-chat-store";
+import { TEAM_ORGANIZATION_FILE, TeamOrganizationStore } from "../backend/team-organization-store";
 import { UserBrowsingLog } from "../backend/user-browsing-log";
 import { UserFilesBytes } from "../backend/user-files-bytes";
 import { setWindowsProcessTreeLauncher } from "../backend/windows-process-tree";
@@ -1426,6 +1427,8 @@ export async function createApplicationServices({
   });
   const sidebarLayout = new SidebarLayoutStore(join(app.getPath("userData"), SIDEBAR_LAYOUT_FILE));
   await runCauseEffect(sidebarLayout.initialize());
+  const teamOrganization = new TeamOrganizationStore(join(app.getPath("userData"), TEAM_ORGANIZATION_FILE));
+  await runCauseEffect(teamOrganization.initialize());
   const libraryFolders = new LibraryFoldersStore(join(app.getPath("userData"), LIBRARY_FOLDERS_FILE));
   await runCauseEffect(libraryFolders.initialize());
   const workflowFolders = new WorkflowFoldersStore(join(app.getPath("userData"), WORKFLOW_FOLDERS_FILE));
@@ -2381,6 +2384,7 @@ export async function createApplicationServices({
       delete: (siteId) => hostedSites.delete(siteId).pipe(toHostedSiteOperationFailed),
     },
     sidebarLayout,
+    teamOrganization,
     libraryFolders: libraryFoldersService.forAgents(),
     preferredModel: setupState.preferredModel,
     developmentDefaults: appVariant === "dev",
@@ -3508,6 +3512,7 @@ export async function createApplicationServices({
     events,
     skills,
     sidebarLayout,
+    teamOrganization,
     mailbox,
     attachmentPreviews,
     browser,

@@ -55,7 +55,6 @@ export function projectTree(sorted: readonly TeamProject[], focusId?: string): T
 
   visit();
   if (!focus) {
-    // Keep imported data visible if it contains a missing root or a loop.
     for (const project of sorted) {
       if (visited.has(project.id)) continue;
       stack.push({ project, depth: 0, parentId: null });

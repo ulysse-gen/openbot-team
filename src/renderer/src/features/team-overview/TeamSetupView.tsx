@@ -13,16 +13,20 @@ import { SettingsField } from "@openbot/ui/components/SettingsPanel";
 import { useText } from "@openbot/ui/text";
 import { createEffect, createMemo, createSignal, createStore, For, onSettled, Show } from "solid-js";
 import { useAuth } from "../account/account-context";
+import { useAgents } from "../agents/agents-context";
 import { useServers } from "../servers/servers-context";
 import { useSidebar } from "../sidebar/sidebar-context";
 import { type TeamPageTarget, useWindowPage } from "../window/window-page-context";
+import type { PresetManagerOption } from "./PresetManagerSelect";
 import { PresetManagerSelect } from "./PresetManagerSelect";
 import { TeamPresetEditor } from "./TeamPresetEditor";
 import { TeamProjectChannels } from "./TeamProjectChannels";
 import { TeamProjectMembers } from "./TeamProjectMembers";
 import { canNestProject, projectTree } from "./team-project-hierarchy";
+import type { ProjectMember } from "./team-project-members";
 import {
   type AgentPreset,
+  initializeTeamSetup,
   type PresetAssignment,
   readTeamSetup,
   type TeamProject,
@@ -36,7 +40,7 @@ export function TeamSetupView(props: { section: "projects" | "presets" }) {
   const { signedInAccount } = useAuth();
   const { activeServerId } = useServers();
   const { teamTarget } = useWindowPage();
-  const key = () => teamSetupKey(signedInAccount()?.id ?? "signed-out");
+  const key = () => teamSetupKey(signedInAccount()?.id ?? "signed-out", activeServerId());
   return (
     <Show keyed when={key()}>
       {(storageKey) => (
@@ -93,16 +97,17 @@ function TeamSetupWorkspace(props: {
 
   onSettled(() => {
     load();
+    void initializeTeamSetup(props.storageKey, props.serverId);
     if (props.section === "projects" && (props.target?.kind === "new" || props.target?.kind === "new-team")) {
       requestAnimationFrame(() => createInput?.focus());
     }
-    return watchTeamSetup(props.storageKey, load);
+    return watchTeamSetup(props.storageKey, load, () => setError(true));
   });
 
   function save(update: (current: TeamSetup) => TeamSetup): boolean {
     try {
       const next = update(readTeamSetup(props.storageKey));
-      writeTeamSetup(props.storageKey, next);
+      writeTeamSetup(props.storageKey, next, props.serverId);
       setSetup(readTeamSetup(props.storageKey));
       setError(false);
       return true;
@@ -124,6 +129,7 @@ function TeamSetupWorkspace(props: {
       instructions: "",
       presets: [],
       members: [],
+      instances: [],
       channelIds: [],
       folderId: null,
       parentId: null,
@@ -178,7 +184,7 @@ function TeamSetupWorkspace(props: {
                     {t(kind() === "team" ? "app.team.setup.createTeam" : "app.team.setup.createProject")}
                   </Button>
                 </form>
-                <div class="team-project-list">
+                <nav class="team-project-list" aria-label={t("app.team.setup.projects")}>
                   <For each={projectTree(projects())}>
                     {({ project, depth }) => (
                       <Button
@@ -189,7 +195,7 @@ function TeamSetupWorkspace(props: {
                         style={{
                           "padding-inline-start": `calc(var(--openbot-space-2) + ${Math.min(depth, 9)} * var(--openbot-space-2))`,
                         }}
-                        aria-current={currentProject()?.id === project.id ? "true" : "false"}
+                        aria-current={currentProject()?.id === project.id ? "true" : undefined}
                         onClick={() => selectProject(project.id)}
                       >
                         <span>{project.name}</span>
@@ -197,7 +203,7 @@ function TeamSetupWorkspace(props: {
                       </Button>
                     )}
                   </For>
-                </div>
+                </nav>
               </section>
               <div class="team-project-content">
                 <Show when={currentProject()?.id} keyed fallback={<p>{t("app.team.setup.chooseProject")}</p>}>
@@ -243,6 +249,12 @@ function TeamSetupWorkspace(props: {
               save={(preset) =>
                 save((current) => ({ ...current, globalPresets: upsertPreset(current.globalPresets, preset) }))
               }
+              remove={(presetId) =>
+                save((current) => ({
+                  ...current,
+                  globalPresets: current.globalPresets.filter(({ id }) => id !== presetId),
+                }))
+              }
             />
           </div>
         </Show>
@@ -281,12 +293,40 @@ function upsertPreset(presets: AgentPreset[], preset: AgentPreset): AgentPreset[
     : [...presets, preset];
 }
 
+function projectPresetManagers(
+  project: TeamProject,
+  globalPresets: AgentPreset[],
+  agents: { id: string; name: string }[],
+): PresetManagerOption[] {
+  const globalNames = new Map(globalPresets.map(({ id, name }) => [id, name]));
+  const agentNames = new Map(agents.map(({ id, name }) => [id, name]));
+  const candidates = [
+    ...project.members.map(({ agentId }) => ({ id: agentId, name: agentNames.get(agentId) ?? agentId })),
+    ...project.presets.map(({ id, name }) => ({ id, name })),
+    ...project.globalPresets.flatMap(({ presetId }) => {
+      const name = globalNames.get(presetId);
+      return name ? [{ id: presetId, name }] : [];
+    }),
+  ];
+  return [...new Map(candidates.map((candidate) => [candidate.id, candidate])).values()];
+}
+
+function projectReportingLinks(project: TeamProject): ProjectMember[] {
+  return [
+    ...project.members.map(({ agentId, reportsTo }) => ({ agentId, reportsTo })),
+    ...project.presets.map(({ id, reportsTo }) => ({ agentId: id, reportsTo })),
+    ...project.globalPresets.map(({ presetId, reportsTo }) => ({ agentId: presetId, reportsTo })),
+  ];
+}
+
 function PresetList(props: {
   title: string;
   openNew?: boolean;
   presets: (AgentPreset & { reportsTo?: string | null })[];
-  members?: TeamProject["members"];
+  managers?: PresetManagerOption[];
+  relationships?: ProjectMember[];
   save: (preset: AgentPreset, reportsTo: string | null) => boolean;
+  remove?: ((presetId: string) => boolean) | undefined;
 }) {
   const { t } = useText();
   const [editing, setEditing] = createSignal<string | true | undefined>(() => (props.openNew ? true : undefined));
@@ -309,7 +349,8 @@ function PresetList(props: {
                 type="button"
                 variant="ghost"
                 size="sm"
-                aria-pressed={editing() === preset.id ? "true" : "false"}
+                aria-label={t("app.team.setup.editPreset", { name: preset.name })}
+                aria-pressed={editing() === preset.id ? "true" : undefined}
                 onClick={() => setEditing(preset.id)}
               >
                 {t("app.team.setup.edit")}
@@ -322,8 +363,10 @@ function PresetList(props: {
         {(id) => (
           <TeamPresetEditor
             {...(id === true ? {} : { preset: props.presets.find((preset) => preset.id === id) })}
-            members={props.members}
+            managers={props.managers}
+            relationships={props.relationships}
             save={props.save}
+            remove={id === true ? undefined : () => props.remove?.(id) ?? false}
             close={() => setEditing(undefined)}
           />
         )}
@@ -339,6 +382,7 @@ function ProjectPresets(props: {
   save: (update: (project: TeamProject) => TeamProject) => boolean;
 }) {
   const { t } = useText();
+  const { agentList } = useAgents();
   const [presetId, setPresetId] = createSignal<string>();
   const available = createMemo(() =>
     props.globalPresets.filter(
@@ -346,6 +390,14 @@ function ProjectPresets(props: {
     ),
   );
   const presetName = (id: string) => props.globalPresets.find((preset) => preset.id === id)?.name ?? id;
+  const managers = createMemo(() => {
+    const project = props.project();
+    return project ? projectPresetManagers(project, props.globalPresets, agentList()) : [];
+  });
+  const relationships = createMemo(() => {
+    const project = props.project();
+    return project ? projectReportingLinks(project) : [];
+  });
 
   function addPreset(): void {
     const id = presetId();
@@ -382,7 +434,8 @@ function ProjectPresets(props: {
       <PresetList
         title={t("app.team.setup.projectPresets")}
         presets={props.project()?.presets ?? []}
-        members={props.project()?.members ?? []}
+        managers={managers()}
+        relationships={relationships()}
         save={(preset, reportsTo) =>
           props.save((project) => ({
             ...project,
@@ -393,6 +446,12 @@ function ProjectPresets(props: {
                   ? reportsTo
                   : (project.presets.find(({ id }) => id === value.id)?.reportsTo ?? null),
             })),
+          }))
+        }
+        remove={(presetId) =>
+          props.save((project) => ({
+            ...project,
+            presets: project.presets.filter(({ id }) => id !== presetId),
           }))
         }
       />
@@ -425,7 +484,8 @@ function ProjectPresets(props: {
             name={presetName(id)}
             assignment={props.project()?.globalPresets.find((entry) => entry.presetId === id)}
             max={props.globalPresets.find((preset) => preset.id === id)?.capacity ?? 1}
-            members={props.project()?.members ?? []}
+            managers={managers()}
+            relationships={relationships()}
             remove={() =>
               props.save((project) => ({
                 ...project,
@@ -605,15 +665,16 @@ function ProjectInstructions(props: {
   name: string;
   assignment: PresetAssignment | undefined;
   max: number;
-  members: TeamProject["members"];
+  managers: PresetManagerOption[];
+  relationships: ProjectMember[];
   save: (value: Omit<PresetAssignment, "presetId">) => boolean;
   remove: () => boolean;
 }) {
   const { t } = useText();
-  const [draft, setDraft] = createStore<Partial<Omit<PresetAssignment, "presetId">>>({});
+  const [draft, setDraft] = createStore<Partial<Omit<PresetAssignment, "presetId" | "capacity">>>({});
+  const [capacityDraft, setCapacityDraft] = createSignal(String(props.assignment?.capacity ?? 1));
   const [confirmRemoval, setConfirmRemoval] = createSignal(false);
   const manager = () => (draft.reportsTo === undefined ? (props.assignment?.reportsTo ?? null) : draft.reportsTo);
-  const capacity = () => draft.capacity ?? props.assignment?.capacity ?? 1;
   return (
     <details>
       <summary>
@@ -623,7 +684,7 @@ function ProjectInstructions(props: {
         class="team-setup-form"
         onSubmit={(event) => {
           event.preventDefault();
-          const limit = capacity();
+          const limit = Number(capacityDraft());
           if (!Number.isSafeInteger(limit) || limit < 1 || limit > props.max) return;
           if (
             props.save({
@@ -633,7 +694,6 @@ function ProjectInstructions(props: {
             })
           )
             setDraft((next) => {
-              delete next.capacity;
               delete next.reportsTo;
               delete next.instructions;
             });
@@ -656,17 +716,17 @@ function ProjectInstructions(props: {
             type="number"
             min={1}
             max={props.max}
-            value={String(capacity())}
-            onInput={(event) =>
-              setDraft((next) => {
-                next.capacity = event.currentTarget.valueAsNumber;
-              })
-            }
+            step={1}
+            value={capacityDraft()}
+            onInput={(event) => setCapacityDraft(event.currentTarget.value)}
           />
         </SettingsField>
         <PresetManagerSelect
-          members={props.members}
+          managers={props.managers}
+          relationships={props.relationships}
+          sourceId={props.assignment?.presetId}
           value={manager()}
+          label={t("app.team.setup.reportsTo", { name: props.name })}
           change={(id) =>
             setDraft((next) => {
               next.reportsTo = id;

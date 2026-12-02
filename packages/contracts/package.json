@@ -414,6 +414,7 @@
     "./team-protocol/v9-webrtc-adapter": "./src/team-protocol/v9-webrtc-adapter.ts",
     "./team-protocol/v10": "./src/team-protocol/v10.ts",
     "./team-protocol/v10-webrtc-adapter": "./src/team-protocol/v10-webrtc-adapter.ts",
+    "./team-protocol/team-organization-v1": "./src/team-protocol/team-organization-v1.ts",
     "./watch-protocol": "./src/watch-protocol.ts",
     "./signal-protocol/watch-relay": "./src/signal-protocol/watch-relay.ts",
     "./team-protocol/watch-relay-v1": "./src/team-protocol/watch-relay-v1.ts"

@@ -83,6 +83,10 @@ export const TEAM_API_ROUTES = {
     state: "/v1/sidebar-layout",
     actions: "/v1/sidebar-layout/actions",
   },
+  teamOrganization: {
+    state: "/v1/team-organization",
+    actions: "/v1/team-organization/actions",
+  },
   respond: {
     prompt: "/v1/prompts/respond",
     approval: "/v1/approvals/respond",

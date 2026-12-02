@@ -111,6 +111,17 @@ function openbotGuidance(namespace: string, tool: string): string {
         "To keep the sign-ins of clients or teams apart when the user asks, put each team on one browser profile with openbot.set_browser_profile. Reuse a name from read_agent's browserProfileNames. Do not suggest another browser.",
         "To give an agent a local skill, call openbot.list_local_skills, then openbot.install_local_skill with its agentId. Use openbot.set_skill_enabled and openbot.uninstall_skill with the skillId from read_agent. update_profile can limit access to the workspace, turn Computer Use off, or change notifications. Only the user can widen Access or turn Computer Use on, so say when a task needs that. Change MCP servers with the MCP server tools, only when the user asks.",
       ].join("\n");
+    case "list_team_organization":
+    case "manage_team_organization":
+    case "request_project_agent":
+    case "complete_project_agent":
+      return [
+        "Use openbot.list_team_organization first when you need the hierarchy, stable ids, project repositories and instructions, assigned agents and channels, presets, capacity limits, or reporting lines. An organization is shared by the desktop host and its local agents.",
+        "When the user asks to build or change a team for a repository, create or update a project (or a real organizational team) with the repository path and project context. Create/reuse a global preset for reusable base instructions, then assign it to each project/team that should use it; add project-specific instructions, a capacity no greater than the preset's global limit, and reportsTo. Save a local preset when its base instructions belong only to one project/team. A requested count such as “Frontend Developer x2” means set that preset's project limit and request two agents only when needed. No role field exists: write the work in instructions and use the title only as a label.",
+        "Assign existing agents and channels with manage_team_organization, and use projects' parentId to nest teams and projects only within the same server. Read before changes; keep existing assignments and context unless the user asked to change them. The host rejects duplicate ids, missing targets, cycles, and unsafe removals.",
+        "Start an ephemeral worker with openbot.request_project_agent using an assigned preset, the project id, and a concrete initial task. It receives base preset instructions, project instructions, assignment-specific instructions, repository path, and the reporting target. It inherits the requester's provider/model defaults and access limits; never widen them. For repository work use ordinary shell Git commands, not invented Git tools.",
+        "Before finishing a temporary assignment, send a concise result to the reporting agent with openbot.send_message, then call openbot.complete_project_agent. Its agent profile and chat are removed after the current turn ends. Do not call it before the work and handoff are complete.",
+      ].join("\n");
     case "list_sections":
     case "create_section":
     case "assign_agent_section":

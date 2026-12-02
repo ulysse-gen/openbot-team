@@ -51,6 +51,11 @@ import {
   renameSectionToolSchema,
 } from "./agent/sidebar-tools";
 import { LOCAL_SKILL_TOOL_DEFINITIONS } from "./agent/skill-tools";
+import {
+  completeProjectAgentToolSchema,
+  manageTeamOrganizationToolSchema,
+  requestProjectAgentToolSchema,
+} from "./agent/team-organization-tools";
 import { readVideoToolShape } from "./agent/video-reader";
 import { CREATE_WEBHOOK_ROUTINE_TOOL, UPDATE_WEBHOOK_ROUTINE_TOOL } from "./agent/webhook-routine-tool";
 import {
@@ -455,6 +460,30 @@ export const OPENBOT_TOOL_DEFINITIONS: readonly OpenBotToolDefinition[] = [
     description:
       "List local OpenBot agents: name, title, description (300 characters; read_agent has all), status (working, queued or ready), queuedMessages, turnStartedAt, waitingFor (approval, answer, browser) while working, lastActivityAt, openWaits. Changed files are not tracked.",
     shape: {},
+  },
+  {
+    name: "list_team_organization",
+    description:
+      "Read the local team organization: projects and teams, parent/child links, repositories, instructions, assigned agents and channels, global and project presets, per-project limits, reporting lines, and temporary agent instances. Use it before changing the organization or requesting a preset agent. It also returns local agent names and titles for resolving ids.",
+    shape: {},
+  },
+  {
+    name: "manage_team_organization",
+    description:
+      "Create, update, nest, manually move or delete a project or team; save or remove global and project presets; assign a global preset to a project/team with project-specific instructions, a limit no higher than its global limit, and a reporting target; assign, reorder or remove agents/channels; or change organization display preferences. Read list_team_organization first. Global presets are available only after assignment to a project/team. Teams are organizational containers; projects hold project context and can be nested under projects or teams. Reporting targets are ids of agents or presets assigned to that project/team. No role field exists: instructions define each agent's work. The host rejects cycles, cross-server parents, duplicate ids, missing targets, and unsafe removals.",
+    shape: { action: manageTeamOrganizationToolSchema },
+  },
+  {
+    name: "request_project_agent",
+    description:
+      "Start a temporary agent from a preset assigned to a local project or team. It receives the preset's base instructions, the project/team instructions, project-specific preset instructions, repository path, and reporting target. The assigned project limit and global preset limit are enforced. Use ordinary shell git commands for repository work; there are no Git-specific tools. The new agent is removed after it reports completion and its turn ends.",
+    shape: requestProjectAgentToolSchema.shape,
+  },
+  {
+    name: "complete_project_agent",
+    description:
+      "Finish a temporary project agent after it has sent its result to its requester or reporting manager. It is removed when its active turn ends. Use the instanceId from request_project_agent/list_team_organization, or its agentId.",
+    shape: completeProjectAgentToolSchema.shape,
   },
   {
     name: "list_models",

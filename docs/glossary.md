@@ -19,6 +19,9 @@ table, IPC channel or product string, or when a term in the code disagrees with 
   Team setup. A project may sit inside a team or another project.
 - **team** (Team graph): a named organizational unit with its own agents and reporting lines. It
   can contain projects or teams. Server membership and access use the existing Team API concepts.
+- **temporary project agent**: an agent created from a preset assigned to a project or team for
+  one requested task (`request_project_agent`, `complete_project_agent`). It inherits the
+  requester's runtime limits and is removed after it completes its current turn.
 - **browser profile**: a named, persistent browser session on the computer that runs the agents
   (`browser_profiles`, `BrowserProfileSummary`, `AgentBrowserProfile`, `agent:admin:*-browser-profile*`,
   `persist:openbot-browser-profile-<id>`). The built-in choices "Shared" and "Only this agent" (shown

@@ -1,13 +1,16 @@
 import { Button, Input, Textarea } from "@openbot/ui";
 import { useText } from "@openbot/ui/text";
-import { createStore, Show } from "solid-js";
-import { PresetManagerSelect } from "./PresetManagerSelect";
-import { type AgentPreset, DEFAULT_PRESET_CAPACITY, type TeamProject } from "./team-setup-storage";
+import { createSignal, createStore, Show } from "solid-js";
+import { type PresetManagerOption, PresetManagerSelect } from "./PresetManagerSelect";
+import type { ProjectMember } from "./team-project-members";
+import { type AgentPreset, DEFAULT_PRESET_CAPACITY } from "./team-setup-storage";
 
 export function TeamPresetEditor(props: {
   preset?: AgentPreset & { reportsTo?: string | null };
-  members?: TeamProject["members"] | undefined;
+  managers?: PresetManagerOption[] | undefined;
+  relationships?: ProjectMember[] | undefined;
   save: (preset: AgentPreset, reportsTo: string | null) => boolean;
+  remove?: (() => boolean) | undefined;
   close: () => void;
 }) {
   const { t } = useText();
@@ -17,6 +20,7 @@ export function TeamPresetEditor(props: {
     reportsTo: props.preset?.reportsTo ?? null,
     capacity: String(props.preset?.capacity ?? DEFAULT_PRESET_CAPACITY),
   });
+  const [confirmRemoval, setConfirmRemoval] = createSignal(false);
 
   function submit(event: SubmitEvent): void {
     event.preventDefault();
@@ -76,11 +80,14 @@ export function TeamPresetEditor(props: {
           }
         />
       </label>
-      <Show when={props.members}>
-        {(members) => (
+      <Show when={props.managers}>
+        {(managers) => (
           <PresetManagerSelect
-            members={members()}
+            managers={managers()}
+            relationships={props.relationships ?? []}
+            sourceId={props.preset?.id}
             value={draft.reportsTo}
+            label={t("app.team.setup.reportsTo", { name: props.preset?.name ?? draft.name })}
             change={(id) =>
               setDraft((next) => {
                 next.reportsTo = id;
@@ -93,6 +100,30 @@ export function TeamPresetEditor(props: {
         <Button type="submit" size="sm">
           {t("app.team.setup.save")}
         </Button>
+        <Show when={props.remove}>
+          <Show
+            when={confirmRemoval()}
+            fallback={
+              <Button type="button" variant="ghost" size="sm" onClick={() => setConfirmRemoval(true)}>
+                {t("app.team.setup.removePreset")}
+              </Button>
+            }
+          >
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                if (props.remove?.()) props.close();
+              }}
+            >
+              {t("app.team.setup.confirmPresetDeletion")}
+            </Button>
+            <Button type="button" variant="ghost" size="sm" onClick={() => setConfirmRemoval(false)}>
+              {t("app.team.setup.cancel")}
+            </Button>
+          </Show>
+        </Show>
         <Button type="button" variant="ghost" size="sm" onClick={props.close}>
           {t("app.team.setup.cancel")}
         </Button>

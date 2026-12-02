@@ -39,7 +39,7 @@ export function TeamOverview() {
   const { t } = useText();
   const windowPage = useWindowPage();
   const frame = createPageHeaderFrame();
-  const { activeServer } = useServers();
+  const { activeServer, activeServerSupportsCapability } = useServers();
   const { selectAgent } = useNavigation();
   const channels = useChannels();
   const [section, setSection] = createSignal<TeamSection>(() => {
@@ -51,66 +51,71 @@ export function TeamOverview() {
     setSection("projects");
   }
   return (
-    <section class="team-page" aria-labelledby="team-page-title">
-      <PageHeader
-        title={t("app.team.title")}
-        headingId="team-page-title"
-        hostName={activeServer()?.name}
-        onBack={windowPage.showAgents}
-        frame={frame()}
-      />
-      <SlidingTabs.Root
-        class="team-page-body"
-        value={section()}
-        onChange={(value) => {
-          if (value === "graph" || value === "projects" || value === "presets" || value === "activity")
-            setSection(value);
-        }}
-      >
-        <div class="team-page-toolbar">
-          <SlidingTabs.List aria-label={t("app.team.title")}>
-            <SlidingTabs.Trigger value="graph">{t("app.team.graph.title")}</SlidingTabs.Trigger>
-            <SlidingTabs.Trigger value="projects">{t("app.team.setup.projects")}</SlidingTabs.Trigger>
-            <SlidingTabs.Trigger value="presets">{t("app.team.setup.globalPresets")}</SlidingTabs.Trigger>
-            <SlidingTabs.Trigger value="activity">{t("app.team.activity")}</SlidingTabs.Trigger>
-          </SlidingTabs.List>
-        </div>
-        <SlidingTabs.ContentSlot class="team-page-panels">
-          <SlidingTabs.Content value="graph" class="team-page-panel">
-            <Show when={section() === "graph"}>
-              <TeamGraph
-                openProject={(projectId) => {
-                  windowPage.openTeam({ kind: "project", projectId });
-                  setSection("projects");
-                }}
-                openAgent={(id) => void selectAgent(id)}
-                openChannel={(id) => {
-                  windowPage.showAgents();
-                  void channels.open(id);
-                }}
-                openPresets={() => setSection("presets")}
-                newProject={newProject}
-              />
-            </Show>
-          </SlidingTabs.Content>
-          <SlidingTabs.Content value="projects" class="team-page-panel">
-            <Show when={section() === "projects"}>
-              <TeamSetupView section="projects" />
-            </Show>
-          </SlidingTabs.Content>
-          <SlidingTabs.Content value="presets" class="team-page-panel">
-            <Show when={section() === "presets"}>
-              <TeamSetupView section="presets" />
-            </Show>
-          </SlidingTabs.Content>
-          <SlidingTabs.Content value="activity" class="team-page-panel">
-            <Show when={section() === "activity"}>
-              <TeamActivity />
-            </Show>
-          </SlidingTabs.Content>
-        </SlidingTabs.ContentSlot>
-      </SlidingTabs.Root>
-    </section>
+    <Show
+      when={activeServerSupportsCapability("team-organization-v1")}
+      fallback={<p role="status">{t("error.team.teamOrganizationUnsupported")}</p>}
+    >
+      <section class="team-page" aria-labelledby="team-page-title">
+        <PageHeader
+          title={t("app.team.title")}
+          headingId="team-page-title"
+          hostName={activeServer()?.name}
+          onBack={windowPage.showAgents}
+          frame={frame()}
+        />
+        <SlidingTabs.Root
+          class="team-page-body"
+          value={section()}
+          onChange={(value) => {
+            if (value === "graph" || value === "projects" || value === "presets" || value === "activity")
+              setSection(value);
+          }}
+        >
+          <div class="team-page-toolbar">
+            <SlidingTabs.List aria-label={t("app.team.title")}>
+              <SlidingTabs.Trigger value="graph">{t("app.team.graph.title")}</SlidingTabs.Trigger>
+              <SlidingTabs.Trigger value="projects">{t("app.team.setup.projects")}</SlidingTabs.Trigger>
+              <SlidingTabs.Trigger value="presets">{t("app.team.setup.globalPresets")}</SlidingTabs.Trigger>
+              <SlidingTabs.Trigger value="activity">{t("app.team.activity")}</SlidingTabs.Trigger>
+            </SlidingTabs.List>
+          </div>
+          <SlidingTabs.ContentSlot class="team-page-panels">
+            <SlidingTabs.Content value="graph" class="team-page-panel">
+              <Show when={section() === "graph"}>
+                <TeamGraph
+                  openProject={(projectId) => {
+                    windowPage.openTeam({ kind: "project", projectId });
+                    setSection("projects");
+                  }}
+                  openAgent={(id) => void selectAgent(id)}
+                  openChannel={(id) => {
+                    windowPage.showAgents();
+                    void channels.open(id);
+                  }}
+                  openPresets={() => setSection("presets")}
+                  newProject={newProject}
+                />
+              </Show>
+            </SlidingTabs.Content>
+            <SlidingTabs.Content value="projects" class="team-page-panel">
+              <Show when={section() === "projects"}>
+                <TeamSetupView section="projects" />
+              </Show>
+            </SlidingTabs.Content>
+            <SlidingTabs.Content value="presets" class="team-page-panel">
+              <Show when={section() === "presets"}>
+                <TeamSetupView section="presets" />
+              </Show>
+            </SlidingTabs.Content>
+            <SlidingTabs.Content value="activity" class="team-page-panel">
+              <Show when={section() === "activity"}>
+                <TeamActivity />
+              </Show>
+            </SlidingTabs.Content>
+          </SlidingTabs.ContentSlot>
+        </SlidingTabs.Root>
+      </section>
+    </Show>
   );
 }
 
