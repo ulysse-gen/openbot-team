@@ -274,6 +274,7 @@ export function WorkspaceSidebar(props: { peopleEnabled: boolean }) {
         })()}
         topbarDetail={<DevWorktreeLabel />}
         onCreateProject={platform.landingPreview ? undefined : () => windowPage.openTeam({ kind: "new" })}
+        onCreateTeam={platform.landingPreview ? undefined : () => windowPage.openTeam({ kind: "new-team" })}
         onCreateProjectPreset={platform.landingPreview ? undefined : () => windowPage.openTeam({ kind: "preset" })}
         projectMenu={platform.landingPreview ? undefined : projectMenu}
         serverMenu={

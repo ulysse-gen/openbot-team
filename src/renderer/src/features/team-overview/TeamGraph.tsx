@@ -16,6 +16,7 @@ import {
   SelectItem,
   SelectTrigger,
   SelectValue,
+  UsersRound,
 } from "@openbot/ui";
 import { useText } from "@openbot/ui/text";
 import { createMemo, createSignal, createUniqueId, For, Show } from "solid-js";
@@ -23,13 +24,15 @@ import { useAgents } from "../agents/agents-context";
 import { useChannels } from "../channels/channels-context";
 import { useSidebar } from "../sidebar/sidebar-context";
 import { TEAM_NODE_HEIGHT, TEAM_NODE_WIDTH, teamEdgePath, teamGraphLayout } from "./team-graph-layout";
+import { canNestProject, projectTree } from "./team-project-hierarchy";
 import { canReportTo } from "./team-project-members";
 import { createLocalTeamSetup } from "./team-project-menu";
 import { readTeamSetup, type TeamSetup, writeTeamSetup } from "./team-setup-storage";
 
-const NODE_ICONS = { project: Folder, agent: Bot, channel: Hash, preset: CopyPlus };
+const NODE_ICONS = { project: Folder, team: UsersRound, agent: Bot, channel: Hash, preset: CopyPlus };
 const NODE_LABELS = {
   project: "app.team.graph.project",
+  team: "app.team.graph.team",
   agent: "app.team.graph.agent",
   channel: "app.team.graph.channel",
   preset: "app.team.graph.preset",
@@ -54,6 +57,7 @@ export function TeamGraph(props: {
   const channels = useChannels();
   const { sidebarLayout } = useSidebar();
   const [scale, setScale] = createSignal(1);
+  const [focus, setFocus] = createSignal("team-graph-all");
   const [saveError, setSaveError] = createSignal(false);
   const arrowId = createUniqueId();
   let viewport: HTMLDivElement | undefined;
@@ -90,7 +94,7 @@ export function TeamGraph(props: {
     return list;
   });
   const graph = createMemo(() =>
-    teamGraphLayout(projects(), {
+    teamGraphLayout(projectTree(projects(), focus()), {
       agent: agents,
       channel,
       preset,
@@ -111,7 +115,11 @@ export function TeamGraph(props: {
   function move(id: string, direction: -1 | 1): void {
     save((setup) => {
       const list = [...setup.projects];
-      const sameServer = list.flatMap((project, index) => (project.serverId === serverId() ? [index] : []));
+      const selected = list.find((project) => project.id === id);
+      if (!selected) return setup;
+      const sameServer = list.flatMap((project, index) =>
+        project.serverId === serverId() && project.parentId === selected.parentId ? [index] : [],
+      );
       const at = sameServer.findIndex((index) => list[index]?.id === id);
       const from = sameServer[at];
       const to = sameServer[at + direction];
@@ -122,6 +130,17 @@ export function TeamGraph(props: {
       list[from] = replaced;
       list[to] = moved;
       return { ...setup, projects: list };
+    });
+  }
+
+  function setParent(projectId: string, parentId: string | null): void {
+    save((setup) => {
+      const available = setup.projects.filter((project) => project.serverId === serverId());
+      if (parentId !== null && !canNestProject(available, projectId, parentId)) return setup;
+      return {
+        ...setup,
+        projects: setup.projects.map((project) => (project.id === projectId ? { ...project, parentId } : project)),
+      };
     });
   }
 
@@ -147,9 +166,27 @@ export function TeamGraph(props: {
     viewport.scrollTo({ left: 0, top: 0 });
   }
 
+  const focusLabel = (id: string) =>
+    projects().find((project) => project.id === id)?.name ?? t("app.team.setup.allProjects");
+  const isGroup = (kind: string) => kind === "project" || kind === "team";
   return (
-    <section class="team-graph" aria-label={t("app.team.graph.title")}>
+    <section class="team-graph wfn-canvas-theme" aria-label={t("app.team.graph.title")}>
       <div class="team-graph-toolbar">
+        <Show when={projects().length > 1}>
+          <Select<string>
+            options={["team-graph-all", ...projects().map(({ id }) => id)]}
+            value={projects().some(({ id }) => id === focus()) ? focus() : "team-graph-all"}
+            onChange={(value) => {
+              if (value) setFocus(value);
+            }}
+            itemComponent={(item) => <SelectItem item={item.item}>{focusLabel(item.item.rawValue)}</SelectItem>}
+          >
+            <SelectTrigger size="sm" aria-label={t("app.team.graph.focus")}>
+              <SelectValue<string>>{(selection) => focusLabel(selection.selectedOption())}</SelectValue>
+            </SelectTrigger>
+            <SelectContent />
+          </Select>
+        </Show>
         <Select<TeamSetup["graphOrder"]>
           options={[...SORT_OPTIONS]}
           value={sort()}
@@ -168,6 +205,7 @@ export function TeamGraph(props: {
         <div class="team-graph-legend">
           <span>{t("app.team.graph.membership")}</span>
           <span>{t("app.team.graph.reporting")}</span>
+          <span>{t("app.team.graph.nesting")}</span>
         </div>
         <div class="team-graph-zoom">
           <IconButton
@@ -238,7 +276,7 @@ export function TeamGraph(props: {
               </For>
             </svg>
             <For each={graph().lanes}>
-              {(lane, index) => (
+              {(lane) => (
                 <>
                   <div
                     class="team-graph-lane"
@@ -253,7 +291,7 @@ export function TeamGraph(props: {
                     {(node) => {
                       const Icon = NODE_ICONS[node.kind];
                       const open = () => {
-                        if (node.kind === "project") props.openProject(node.sourceId);
+                        if (isGroup(node.kind)) props.openProject(node.sourceId);
                         else if (node.kind === "agent" && agentNames().has(node.sourceId))
                           props.openAgent(node.sourceId);
                         else if (node.kind === "channel" && channelNames().has(node.sourceId))
@@ -339,16 +377,47 @@ export function TeamGraph(props: {
                                   </ContextMenu.Portal>
                                 </ContextMenu.Sub>
                               </Show>
-                              <Show when={node.kind === "project" && sort() === "manual"}>
-                                <ContextMenu.Item disabled={index() === 0} onSelect={() => move(node.sourceId, -1)}>
-                                  {t("app.team.graph.moveUp")}
+                              <Show when={isGroup(node.kind)}>
+                                <ContextMenu.Item onSelectAfterClose={() => setFocus(node.sourceId)}>
+                                  {t("app.team.graph.focus")}
                                 </ContextMenu.Item>
-                                <ContextMenu.Item
-                                  disabled={index() === graph().lanes.length - 1}
-                                  onSelect={() => move(node.sourceId, 1)}
-                                >
-                                  {t("app.team.graph.moveDown")}
-                                </ContextMenu.Item>
+                                <ContextMenu.Sub>
+                                  <ContextMenu.SubTrigger>
+                                    <span>{t("app.team.setup.parentGroup")}</span>
+                                    <ChevronRight class="agent-context-submenu-chevron size-4" aria-hidden="true" />
+                                  </ContextMenu.SubTrigger>
+                                  <ContextMenu.Portal>
+                                    <ContextMenu.SubContent
+                                      class="ui-action-menu agent-context-menu agent-context-submenu"
+                                      aria-label={t("app.team.setup.parentGroup")}
+                                    >
+                                      <ContextMenu.Item onSelectAfterClose={() => setParent(node.sourceId, null)}>
+                                        {t("app.team.setup.topLevel")}
+                                      </ContextMenu.Item>
+                                      <For
+                                        each={projects().filter((entry) =>
+                                          canNestProject(projects(), node.sourceId, entry.id),
+                                        )}
+                                      >
+                                        {(parent) => (
+                                          <ContextMenu.Item
+                                            onSelectAfterClose={() => setParent(node.sourceId, parent.id)}
+                                          >
+                                            {parent.name}
+                                          </ContextMenu.Item>
+                                        )}
+                                      </For>
+                                    </ContextMenu.SubContent>
+                                  </ContextMenu.Portal>
+                                </ContextMenu.Sub>
+                                <Show when={sort() === "manual"}>
+                                  <ContextMenu.Item onSelect={() => move(node.sourceId, -1)}>
+                                    {t("app.team.graph.moveUp")}
+                                  </ContextMenu.Item>
+                                  <ContextMenu.Item onSelect={() => move(node.sourceId, 1)}>
+                                    {t("app.team.graph.moveDown")}
+                                  </ContextMenu.Item>
+                                </Show>
                               </Show>
                             </ContextMenu.Content>
                           </ContextMenu.Portal>

@@ -24,7 +24,11 @@ export type WindowPage =
   | "credits"
   | "pricing";
 
-export type TeamPageTarget = { kind: "new" } | { kind: "preset" } | { kind: "project"; projectId: string };
+export type TeamPageTarget =
+  | { kind: "new" }
+  | { kind: "new-team" }
+  | { kind: "preset" }
+  | { kind: "project"; projectId: string };
 
 export type WindowPageKind = "agents" | "settings" | "titled";
 

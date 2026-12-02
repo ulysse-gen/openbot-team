@@ -74,6 +74,7 @@ export interface SidebarProps {
   serverUpdate?: { version: string; running: boolean; onOpen: () => void } | undefined;
   topbarDetail?: JSX.Element | undefined;
   onCreateProject?: (() => void) | undefined;
+  onCreateTeam?: (() => void) | undefined;
   onCreateProjectPreset?: (() => void) | undefined;
   projectMenu?: SidebarProjectMenu | undefined;
   agents: AgentProfile[];

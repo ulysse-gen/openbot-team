@@ -382,6 +382,10 @@
   border-block-start: 2px solid currentColor;
 }
 
+.team-graph-legend span:last-child::before {
+  border-block-start-style: dotted;
+}
+
 .team-graph-legend span:first-child::before {
   border-block-start-style: dashed;
 }
@@ -390,7 +394,11 @@
   flex: 1;
   min-height: 0;
   overflow: auto;
-  background-image: radial-gradient(circle, var(--openbot-border) 1px, transparent 1px);
+  background-color: var(--openbot-bg-frame);
+  background-image: radial-gradient(
+    color-mix(in srgb, var(--openbot-text-primary) 9%, transparent) 1px,
+    transparent 1px
+  );
   background-size: var(--openbot-space-6) var(--openbot-space-6);
 }
 
@@ -431,6 +439,10 @@
   stroke-dasharray: 4 4;
 }
 
+.team-graph-edges > path[data-kind="nesting"] {
+  stroke-dasharray: 1 4;
+}
+
 .team-graph-node {
   position: absolute;
   z-index: 2;
@@ -439,8 +451,9 @@
   gap: var(--openbot-space-3);
   padding-inline: var(--openbot-space-3);
   border: 1px solid var(--openbot-border);
-  border-radius: var(--openbot-radius-card);
-  background: var(--openbot-bg-surface);
+  border-radius: var(--wfn-radius-card);
+  background: var(--wfn-card);
+  box-shadow: 0 0 0 1px var(--wfn-ring);
   color: var(--openbot-text-primary);
   text-align: start;
   cursor: pointer;
@@ -448,7 +461,7 @@
 
 .team-graph-node:hover,
 .team-graph-node:focus-visible,
-.team-graph-node[data-kind="project"] {
+.team-graph-node:is([data-kind="project"], [data-kind="team"]) {
   border-color: var(--openbot-border-strong);
 }
 

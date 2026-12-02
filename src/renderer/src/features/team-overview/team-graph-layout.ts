@@ -1,3 +1,4 @@
+import type { TeamProjectTreeEntry } from "./team-project-hierarchy";
 import { type ProjectChartNode, projectChart } from "./team-project-members";
 import type { TeamProject } from "./team-setup-storage";
 
@@ -12,7 +13,7 @@ export interface TeamGraphNode {
   id: string;
   sourceId: string;
   label: string;
-  kind: "project" | "agent" | "channel" | "preset";
+  kind: "project" | "team" | "agent" | "channel" | "preset";
   x: number;
   y: number;
 }
@@ -20,11 +21,11 @@ export interface TeamGraphNode {
 export interface TeamGraphEdge {
   from: TeamGraphNode;
   to: TeamGraphNode;
-  kind: "membership" | "reporting";
+  kind: "membership" | "reporting" | "nesting";
 }
 
 export function teamGraphLayout(
-  projects: TeamProject[],
+  entries: TeamProjectTreeEntry[],
   labels: {
     agent: (id: string) => string;
     channel: (id: string) => string;
@@ -42,7 +43,9 @@ export function teamGraphLayout(
   }[] = [];
   let top = INSET;
   let width = TEAM_NODE_WIDTH + INSET * 2;
-  for (const project of projects) {
+  const roots = new Map<string, TeamGraphNode>();
+  for (const { project, depth, parentId } of entries) {
+    const indent = depth * (INSET + 12);
     const nodes: TeamGraphNode[] = [];
     const edges: TeamGraphEdge[] = [];
     const rows = new Map<number, number>();
@@ -50,11 +53,15 @@ export function teamGraphLayout(
       id: project.id,
       sourceId: project.id,
       label: project.name,
-      kind: "project",
-      x: INSET,
+      kind: project.kind,
+      x: INSET + indent,
       y: top + INSET,
     };
     nodes.push(root);
+    roots.set(project.id, root);
+    width = Math.max(width, root.x + TEAM_NODE_WIDTH + INSET);
+    const parent = parentId ? roots.get(parentId) : undefined;
+    if (parent) edges.push({ from: parent, to: root, kind: "nesting" });
 
     function add(
       kind: TeamGraphNode["kind"],
@@ -70,7 +77,7 @@ export function teamGraphLayout(
         sourceId: id,
         label,
         kind,
-        x: INSET + depth * COLUMN,
+        x: INSET + indent + depth * COLUMN,
         y: top + INSET + row * ROW,
       };
       nodes.push(node);
@@ -79,12 +86,19 @@ export function teamGraphLayout(
       return node;
     }
 
-    function addMember(member: ProjectChartNode, depth: number, parent: TeamGraphNode): void {
+    const pending: { member: ProjectChartNode; depth: number; parent: TeamGraphNode }[] = projectChart(project.members)
+      .map((member) => ({ member, depth: 1, parent: root }))
+      .reverse();
+    while (pending.length) {
+      const current = pending.pop();
+      if (!current) break;
+      const { member, depth, parent } = current;
       const node = add("agent", member.agentId, labels.agent(member.agentId), depth, parent);
-      for (const child of member.children) addMember(child, depth + 1, node);
+      for (let index = member.children.length - 1; index >= 0; index--) {
+        const child = member.children[index];
+        if (child) pending.push({ member: child, depth: depth + 1, parent: node });
+      }
     }
-
-    for (const member of projectChart(project.members)) addMember(member, 1, root);
     for (const id of project.channelIds) add("channel", id, labels.channel(id), 1, root);
     for (const preset of project.presets) add("preset", preset.id, preset.name, 1, root);
     for (const { presetId } of project.globalPresets) add("preset", presetId, labels.preset(presetId), 1, root);
@@ -96,6 +110,12 @@ export function teamGraphLayout(
 }
 
 export function teamEdgePath(edge: TeamGraphEdge): string {
+  if (edge.kind === "nesting") {
+    const x = edge.from.x - 12;
+    const y1 = edge.from.y + TEAM_NODE_HEIGHT / 2;
+    const y2 = edge.to.y + TEAM_NODE_HEIGHT / 2;
+    return `M ${edge.from.x} ${y1} H ${x} V ${y2} H ${edge.to.x - 4}`;
+  }
   const x1 = edge.from.x + TEAM_NODE_WIDTH;
   const x2 = edge.to.x - 4;
   const y1 = edge.from.y + TEAM_NODE_HEIGHT / 2;

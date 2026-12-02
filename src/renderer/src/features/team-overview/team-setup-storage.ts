@@ -19,6 +19,8 @@ const projectSchema = z.object({
   instructions: z.string().default(""),
   globalPresets: z.array(z.object({ presetId: z.string(), instructions: z.string() })),
   presets: z.array(presetSchema),
+  kind: z.enum(["project", "team"]).default("project"),
+  parentId: z.string().nullable().default(null),
   folderId: z.string().nullable().default(null),
   channelIds: z.array(z.string()).default([]),
   members: z.array(z.object({ agentId: z.string(), reportsTo: z.string().nullable() })).default([]),

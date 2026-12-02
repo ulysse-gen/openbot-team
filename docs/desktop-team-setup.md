@@ -10,9 +10,9 @@ save the repository URL or path and any shared instructions. Choose an existing 
 folder to group it with other projects in the graph. Use **Sort projects** to sort by
 name or folder. In manual order, right-click a project block to move it up or down.
 
-Right-click an agent or channel in Agents and use **Assign to project** to add or remove
+Right-click an agent or channel in Agents and use **Assign to…** to add or remove
 its membership. This also works for chats that are already in a folder. To view a
-project's chats, choose it in the sidebar's **Filter → Projects** menu or add its tab
+project's chats, choose it in the sidebar's **Filter → Projects and teams** menu or add its tab
 from **Edit tabs**. The regular chat order applies. In a project's manual order,
 right-click an agent to move it up or down, or use the arrows in **Project team**.
 Choose a manager in **Project team** to change the reporting lines.
@@ -26,3 +26,8 @@ at one. A global preset's capacity is shared across the projects that use it.
 The desktop saves this setup in the current app profile for your account. Projects are
 scoped by server. The graph shows the configuration. Agent tools, queues, and instance
 creation do not use these settings yet.
+
+Use **+ → Create team** to make a team. Projects and teams can contain other projects or
+teams. Set a parent in the editor or in the block's context menu. Select a branch with
+**Focus branch** to see it and its descendants. Within each project or team, agents
+can report through multiple levels. OpenBot prevents cycles in both kinds of hierarchy.

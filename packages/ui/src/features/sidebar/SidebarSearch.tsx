@@ -1,4 +1,4 @@
-import { Bot, Button, CopyPlus, DropdownMenu, FolderInput, FolderPlus, Hash } from "@openbot/ui";
+import { Bot, Button, CopyPlus, DropdownMenu, FolderInput, FolderPlus, Hash, UsersRound } from "@openbot/ui";
 import { Show } from "solid-js";
 import { useText } from "../../text";
 import { SidebarFilterMenu } from "./SidebarFilterMenu";
@@ -67,6 +67,14 @@ export function SidebarSearch() {
                   <DropdownMenu.Item onSelectAfterClose={createProject()}>
                     <FolderInput aria-hidden="true" />
                     {t("app.team.setup.createProject")}
+                  </DropdownMenu.Item>
+                )}
+              </Show>
+              <Show when={props.onCreateTeam}>
+                {(createTeam) => (
+                  <DropdownMenu.Item onSelectAfterClose={createTeam()}>
+                    <UsersRound aria-hidden="true" />
+                    {t("app.team.setup.createTeam")}
                   </DropdownMenu.Item>
                 )}
               </Show>

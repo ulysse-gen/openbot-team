@@ -19,6 +19,7 @@ import { type TeamPageTarget, useWindowPage } from "../window/window-page-contex
 import { TeamPresetEditor } from "./TeamPresetEditor";
 import { TeamProjectChannels } from "./TeamProjectChannels";
 import { TeamProjectMembers } from "./TeamProjectMembers";
+import { canNestProject, projectTree } from "./team-project-hierarchy";
 import {
   type AgentPreset,
   readTeamSetup,
@@ -58,6 +59,11 @@ function TeamSetupWorkspace(props: {
   const [setup, setSetup] = createSignal<TeamSetup>();
   const [error, setError] = createSignal(false);
   const [projectName, setProjectName] = createSignal("");
+  const [kind, setKind] = createSignal<TeamProject["kind"]>(() =>
+    props.target?.kind === "new-team" ? "team" : "project",
+  );
+  const kindName = (value: TeamProject["kind"]) =>
+    t(value === "team" ? "app.team.graph.team" : "app.team.graph.project");
   const [selectedProject, selectProject] = createSignal(() =>
     props.target?.kind === "project" ? props.target.projectId : undefined,
   );
@@ -85,7 +91,7 @@ function TeamSetupWorkspace(props: {
 
   onSettled(() => {
     load();
-    if (props.section === "projects" && props.target?.kind === "new") {
+    if (props.section === "projects" && (props.target?.kind === "new" || props.target?.kind === "new-team")) {
       requestAnimationFrame(() => createInput?.focus());
     }
     return watchTeamSetup(props.storageKey, load);
@@ -118,6 +124,8 @@ function TeamSetupWorkspace(props: {
       members: [],
       channelIds: [],
       folderId: null,
+      parentId: null,
+      kind: kind(),
       globalPresets: [],
     };
     if (save((current) => ({ ...current, projects: [...current.projects, project] }))) {
@@ -139,32 +147,51 @@ function TeamSetupWorkspace(props: {
               <section class="team-project-index" aria-label={t("app.team.setup.projects")}>
                 <h3>{t("app.team.setup.projects")}</h3>
                 <form class="team-project-create" onSubmit={createProject}>
+                  <Select<TeamProject["kind"]>
+                    options={["project", "team"]}
+                    value={kind()}
+                    onChange={(value) => {
+                      if (value) setKind(value);
+                    }}
+                    itemComponent={(item) => <SelectItem item={item.item}>{kindName(item.item.rawValue)}</SelectItem>}
+                  >
+                    <SelectTrigger size="sm" aria-label={t("app.team.setup.groupType")}>
+                      <SelectValue<TeamProject["kind"]>>
+                        {(selection) => kindName(selection.selectedOption())}
+                      </SelectValue>
+                    </SelectTrigger>
+                    <SelectContent />
+                  </Select>
                   <Input
                     ref={(element) => {
                       createInput = element;
                     }}
                     required
-                    aria-label={t("app.team.setup.newProjectName")}
-                    placeholder={t("app.team.setup.newProjectName")}
+                    aria-label={t(kind() === "team" ? "app.team.setup.newTeamName" : "app.team.setup.newProjectName")}
+                    placeholder={t(kind() === "team" ? "app.team.setup.newTeamName" : "app.team.setup.newProjectName")}
                     value={projectName()}
                     onInput={(event) => setProjectName(event.currentTarget.value)}
                   />
                   <Button type="submit" size="sm">
-                    {t("app.team.setup.createProject")}
+                    {t(kind() === "team" ? "app.team.setup.createTeam" : "app.team.setup.createProject")}
                   </Button>
                 </form>
                 <div class="team-project-list">
-                  <For each={projects()}>
-                    {(project) => (
+                  <For each={projectTree(projects())}>
+                    {({ project, depth }) => (
                       <Button
                         type="button"
                         size="sm"
                         variant="ghost"
                         class="team-project-list-item"
+                        style={{
+                          "padding-inline-start": `calc(var(--openbot-space-2) + ${Math.min(depth, 9)} * var(--openbot-space-2))`,
+                        }}
                         aria-current={currentProject()?.id === project.id ? "true" : "false"}
                         onClick={() => selectProject(project.id)}
                       >
-                        {project.name}
+                        <span>{project.name}</span>
+                        <small class="team-setup-count">{kindName(project.kind)}</small>
                       </Button>
                     )}
                   </For>
@@ -187,6 +214,7 @@ function TeamSetupWorkspace(props: {
                       </header>
                       <ProjectPresets
                         project={() => currentProject()}
+                        projects={projects()}
                         globalPresets={setup()?.globalPresets ?? []}
                         save={(update) =>
                           save((current) => ({
@@ -226,7 +254,9 @@ function TeamSetupWorkspace(props: {
               if (
                 save((current) => ({
                   ...current,
-                  projects: current.projects.filter((entry) => entry.id !== project.id),
+                  projects: current.projects
+                    .filter((entry) => entry.id !== project.id)
+                    .map((entry) => (entry.parentId === project.id ? { ...entry, parentId: project.parentId } : entry)),
                 }))
               ) {
                 setPendingRemoval(undefined);
@@ -300,6 +330,7 @@ function PresetList(props: {
 
 function ProjectPresets(props: {
   project: () => TeamProject | undefined;
+  projects: TeamProject[];
   globalPresets: AgentPreset[];
   save: (update: (project: TeamProject) => TeamProject) => boolean;
 }) {
@@ -327,7 +358,9 @@ function ProjectPresets(props: {
 
   return (
     <div class="team-setup-project">
-      <Show when={props.project()}>{(project) => <ProjectDetails project={project()} save={props.save} />}</Show>
+      <Show when={props.project()}>
+        {(project) => <ProjectDetails project={project()} projects={props.projects} save={props.save} />}
+      </Show>
       <TeamProjectMembers
         members={props.project()?.members ?? []}
         save={(update) => props.save((project) => ({ ...project, members: update(project.members) }))}
@@ -392,6 +425,7 @@ function ProjectPresets(props: {
 
 function ProjectDetails(props: {
   project: TeamProject;
+  projects: TeamProject[];
   save: (update: (project: TeamProject) => TeamProject) => boolean;
 }) {
   const { t } = useText();
@@ -401,6 +435,15 @@ function ProjectDetails(props: {
     id === root
       ? t("app.team.graph.noFolder")
       : (sidebarLayout().sections.find((folder) => folder.id === id)?.name ?? t("app.team.graph.noFolder"));
+  const parentRoot = "team-root";
+  const parentOptions = () => [
+    parentRoot,
+    ...props.projects
+      .filter((project) => canNestProject(props.projects, props.project.id, project.id))
+      .map(({ id }) => id),
+  ];
+  const parentName = (id: string) =>
+    props.projects.find((project) => project.id === id)?.name ?? t("app.team.setup.topLevel");
   type Details = Pick<TeamProject, "name" | "repository" | "instructions">;
   const [draft, setDraft] = createStore<Partial<Details>>({});
   const field = (key: keyof Details) => draft[key] ?? props.project[key];
@@ -460,6 +503,28 @@ function ProjectDetails(props: {
           }
         />
       </SettingsField>
+      <Show when={parentOptions().length > 1}>
+        <div class="team-setup-actions">
+          <span>{t("app.team.setup.parentGroup")}</span>
+          <Select<string>
+            options={parentOptions()}
+            value={props.project.parentId ?? parentRoot}
+            onChange={(value) => {
+              if (value && parentOptions().includes(value))
+                props.save((project) => ({
+                  ...project,
+                  parentId: value === parentRoot ? null : value,
+                }));
+            }}
+            itemComponent={(item) => <SelectItem item={item.item}>{parentName(item.item.rawValue)}</SelectItem>}
+          >
+            <SelectTrigger size="sm" aria-label={t("app.team.setup.parentGroup")}>
+              <SelectValue<string>>{(selection) => parentName(selection.selectedOption())}</SelectValue>
+            </SelectTrigger>
+            <SelectContent />
+          </Select>
+        </div>
+      </Show>
       <Show when={sidebarLayout().sections.length > 0}>
         <div class="team-setup-actions">
           <span>{t("app.team.graph.folder")}</span>
