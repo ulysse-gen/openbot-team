@@ -178,3 +178,60 @@
 .team-overview-agent[data-status="waiting"] .team-overview-agent-state {
   color: var(--openbot-warning-text);
 }
+
+.team-setup,
+.team-setup-project,
+.team-setup-form,
+.team-setup-form label {
+  display: grid;
+  gap: var(--openbot-space-2);
+}
+
+.team-setup h2,
+.team-setup h3,
+.team-setup p {
+  margin: 0;
+}
+
+.team-setup p,
+.team-setup-count {
+  color: var(--openbot-text-muted);
+  font-size: var(--openbot-text-sm);
+}
+
+.team-setup-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
+  align-items: start;
+  gap: var(--openbot-space-3);
+}
+
+.team-setup-actions,
+.team-setup-heading {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--openbot-space-2);
+}
+
+.team-setup-heading {
+  justify-content: space-between;
+}
+
+.team-setup-heading [aria-pressed="true"],
+.team-setup-actions [aria-pressed="true"] {
+  outline: 1px solid currentColor;
+  outline-offset: -1px;
+}
+
+.team-setup-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
+.team-setup-project,
+.team-setup-form {
+  border-top: 1px solid var(--openbot-border);
+  padding-top: var(--openbot-space-3);
+}

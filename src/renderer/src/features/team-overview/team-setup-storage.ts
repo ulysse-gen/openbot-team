@@ -1,0 +1,40 @@
+import { z } from "zod";
+
+export const DEFAULT_PRESET_CAPACITY = 1;
+
+const presetSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  instructions: z.string(),
+  capacity: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
+});
+
+const projectSchema = z.object({
+  id: z.string(),
+  serverId: z.string(),
+  name: z.string(),
+  globalPresets: z.array(z.object({ presetId: z.string(), instructions: z.string() })),
+  presets: z.array(presetSchema),
+});
+
+const setupSchema = z.object({
+  globalPresets: z.array(presetSchema),
+  projects: z.array(projectSchema),
+});
+
+export type AgentPreset = z.infer<typeof presetSchema>;
+export type TeamProject = z.infer<typeof projectSchema>;
+export type TeamSetup = z.infer<typeof setupSchema>;
+
+export function teamSetupKey(accountId: string): string {
+  return `openbot:team-setup:v1:${accountId}`;
+}
+
+export function readTeamSetup(key: string): TeamSetup {
+  const saved = window.localStorage.getItem(key);
+  return saved ? setupSchema.parse(JSON.parse(saved)) : { globalPresets: [], projects: [] };
+}
+
+export function writeTeamSetup(key: string, setup: TeamSetup): void {
+  window.localStorage.setItem(key, JSON.stringify(setup));
+}

@@ -11,6 +11,7 @@ import { agentsPort } from "../agents/agents-port";
 import { useChannels } from "../channels/channels-context";
 import { useServers } from "../servers/servers-context";
 import { useSidebar } from "../sidebar/sidebar-context";
+import { TeamSetupView } from "./TeamSetupView";
 import {
   emptyTeamOverviewServerData,
   loadTeamOverviewServer,
@@ -270,6 +271,7 @@ export function TeamOverview() {
           <span class="team-overview-scope">{t("app.team.scope.allServers")}</span>
         </Show>
       </header>
+      <TeamSetupView />
       <dl class="team-overview-stats">
         <For each={stats()}>
           {(stat) => (
