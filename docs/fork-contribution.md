@@ -34,6 +34,13 @@ earlier briefing.
 - `changelog.d` files keep upstream's naming: named after the branch, with `-` for `/`
   (`changelog.d/fix-agent-list-duplicates.md`).
 
+## Worktree environment
+
+- After creating a worktree, run `bun install --frozen-lockfile` in it
+  immediately. The pre-commit hook (Biome), the typechecks, and the tests need
+  it, and commits must be verified before they are pushed. Never work around a
+  failing hook with `--no-verify` when the cause is a missing install.
+
 ## Branches
 
 - When a pull request is merged, confirm with Ulysse whether the branch is
