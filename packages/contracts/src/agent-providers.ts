@@ -23,6 +23,7 @@ export const AGENT_PROVIDERS = [
   "devin",
   "copilot",
   "mistral",
+  "zai",
 ] as const;
 export type AgentProviderId = (typeof AGENT_PROVIDERS)[number];
 
@@ -440,6 +441,29 @@ const AGENT_PROVIDER_DESCRIPTOR_TABLE = {
     approvalsInFullAccess: true,
     foldersInFullAccess: false,
   },
+  zai: {
+    id: "zai",
+    displayName: "Z.ai",
+    cliName: "Pi CLI",
+    onboardingDescription: "GLM models with a Z.ai API key",
+    signInMessage: "Add a Z.ai API key to continue.",
+    installGuideLink: null,
+    defaultModel: "glm-5.3",
+    legacyModelPrefix: null,
+    authKind: "zai",
+    pickerOrder: 17,
+    localCodeSignIn: null,
+    signInPageEnd: "callback",
+    skillFolders: [".agents/skills"],
+    homeSkills: "native",
+    workspaceInstructionFiles: ["AGENTS.md", "CLAUDE.md"],
+    workspaceEnforcement: "confined-process",
+    steer: "native",
+    concurrentTurns: true,
+    reportsUsage: false,
+    approvalsInFullAccess: true,
+    foldersInFullAccess: false,
+  },
   openrouter: {
     id: "openrouter",
     displayName: "OpenRouter",
@@ -588,6 +612,7 @@ export const LOCAL_ONLY_PROVIDERS = [
   "inception",
   "deepseek",
   "openrouter",
+  "zai",
   "hermes",
   "acp",
 ] as const satisfies readonly AgentProviderId[];
@@ -602,7 +627,12 @@ export function poolsProviderAccounts(provider: AgentProviderRef): boolean {
   return !isOneOf(UNPOOLED_ACCOUNT_PROVIDERS, provider);
 }
 
-export const KEY_ONLY_PROVIDERS = ["inception", "deepseek", "openrouter"] as const satisfies readonly AgentProviderId[];
+export const KEY_ONLY_PROVIDERS = [
+  "inception",
+  "deepseek",
+  "openrouter",
+  "zai",
+] as const satisfies readonly AgentProviderId[];
 export type KeyOnlyProviderId = (typeof KEY_ONLY_PROVIDERS)[number];
 
 export function isKeyOnlyProvider(provider: AgentProviderRef): provider is KeyOnlyProviderId {

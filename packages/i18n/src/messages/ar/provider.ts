@@ -234,6 +234,12 @@ export const messages = {
   "provider.openrouterKey.descriptionHost":
     "احفظ مفتاح OpenRouter API على المضيف لاستخدام النماذج التي يقدمها OpenRouter. يشغّلها OpenBot في Pi CLI الذي ينزّله.",
   "provider.openrouterKey.label": "مفتاح OpenRouter API",
+  "provider.zaiKey.title": "مفتاح API لـ Z.ai",
+  "provider.zaiKey.description":
+    "احفظ مفتاح Z.ai API على هذا الكمبيوتر لاستخدام نماذج GLM. يشغّلها OpenBot في Pi CLI الذي يُنزّله.",
+  "provider.zaiKey.descriptionHost":
+    "احفظ مفتاح Z.ai API على المضيف لاستخدام نماذج GLM. يشغّلها OpenBot في Pi CLI الذي يُنزّله.",
+  "provider.zaiKey.label": "مفتاح Z.ai API",
   "provider.openCodeKey.title": "تسجيل الدخول إلى OpenCode Go",
   "provider.openCodeKey.description": "لا تحتاج النماذج المجانية إلى حساب. يفتح المفتاح نماذج Go المدفوعة.",
   "provider.openCodeKey.unreadable": "المفتاح المحفوظ غير قابل للقراءة. الصقه مرة أخرى، أو أزله.",

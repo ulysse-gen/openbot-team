@@ -84,6 +84,38 @@ const KEY_EXTENSIONS = {
 }
 `,
   },
+  zai: {
+    variable: "OPENBOT_PI_ZAI_API_KEY",
+    // The standard pay-as-you-go endpoint. Pi's built-in zai provider uses the Coding Plan endpoint, which
+    // z.ai limits to officially supported tools, so this extension sets the endpoint and the models.
+    source: `export default function (pi) {${readKey("zai", "OPENBOT_PI_ZAI_API_KEY")}
+  const GLM_5_2 = { off: "none", minimal: "minimal", low: "low", medium: "medium", high: "high", xhigh: "xhigh", max: "max" };
+  const GLM_5_3 = { off: null, minimal: null, low: "low", medium: null, high: "high", xhigh: null, max: "max" };
+  const model = (id, name, contextWindow, input, thinkingLevelMap) => ({
+    id, name, reasoning: true, input, contextWindow, maxTokens: 131072,
+    cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+    ...(thinkingLevelMap ? { thinkingLevelMap } : {}),
+  });
+  pi.registerProvider("zai", {
+    baseUrl: "https://api.z.ai/api/paas/v4",
+    api: "openai-completions",
+    apiKey,
+    headers: { Authorization: "Bearer " + literal },
+    compat: { supportsStore: false, supportsDeveloperRole: false, supportsLongCacheRetention: false },
+    models: [
+      model("glm-5.3", "GLM-5.3", 1000000, ["text"], GLM_5_3),
+      model("glm-5.3-flash", "GLM-5.3 Flash", 1000000, ["text", "image"], GLM_5_3),
+      model("glm-5.3-flashx", "GLM-5.3 FlashX", 1000000, ["text", "image"], GLM_5_3),
+      model("glm-5.2", "GLM-5.2", 1000000, ["text"], GLM_5_2),
+      model("glm-5.1", "GLM-5.1", 200000, ["text"]),
+      model("glm-5", "GLM-5", 200000, ["text"]),
+      model("glm-4.7", "GLM-4.7", 200000, ["text"]),
+      model("glm-4.6", "GLM-4.6", 200000, ["text"]),
+    ],
+  });
+}
+`,
+  },
 } as const satisfies Record<KeyOnlyProviderId, { variable: string; source: string }>;
 
 export const createPiKeyExtension = Effect.fn("PiKeyProviders.createExtension")(function* (

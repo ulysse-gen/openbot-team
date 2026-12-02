@@ -215,6 +215,12 @@ export const messages = {
   "provider.openrouterKey.descriptionHost":
     "OpenRouter のモデルを使うには、ホストに OpenRouter API キーを保存します。OpenBot はダウンロードした Pi CLI でモデルを実行します。",
   "provider.openrouterKey.label": "OpenRouter API キー",
+  "provider.zaiKey.title": "Z.ai API キー",
+  "provider.zaiKey.description":
+    "GLM モデルを使うには、このコンピューターに Z.ai API キーを保存してください。OpenBot はダウンロードする Pi CLI でモデルを実行します。",
+  "provider.zaiKey.descriptionHost":
+    "GLM モデルを使うには、ホストに Z.ai API キーを保存してください。OpenBot はダウンロードする Pi CLI でモデルを実行します。",
+  "provider.zaiKey.label": "Z.ai API キー",
 
   "provider.openCodeKey.title": "OpenCode Go にサインイン",
   "provider.openCodeKey.description": "無料モデルにアカウントは不要です。キーがあると有料の Go モデルを使えます。",

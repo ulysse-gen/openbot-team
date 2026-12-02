@@ -86,6 +86,7 @@ export type ProviderLogoVariant =
   | "sunra"
   | "higgsfield"
   | "openbot"
+  | "zai"
   | "unknown";
 
 export interface ProviderLogoPath {
@@ -144,6 +145,8 @@ export function providerLogoShape(provider: ProviderLogoVariant): ProviderLogoSh
     case "pi":
     case "muse":
     case "inception":
+    // No Z.ai mark is bundled yet, so Z.ai shows the same neutral mark as the other Pi providers.
+    case "zai":
       return { viewBox: GRID_24, paths: [{ d: ACP_PROMPT_PATH }, { d: ACP_CURSOR_PATH }] };
     case "unknown":
       return { viewBox: GRID_24, paths: [{ d: UNKNOWN_PATH, evenOdd: true }] };

@@ -2063,6 +2063,21 @@ models, with bare ids such as `deepseek-v4-pro`. The Pi client loads no key exte
 the user's own `deepseek` models, for example from `DEEPSEEK_API_KEY` in Pi's environment.
 Peers see DeepSeek from v8, as Inception.
 
+## Z.ai
+
+Z.ai works as DeepSeek does: a key-only provider on Pi's managed CLI (`cliProvider: "pi"`), with the
+key as its only sign-in (`KEY_ONLY_PROVIDERS` in contracts). The key is stored as the `zai` API key.
+Pi has a built-in `zai` provider, but its endpoint is the GLM Coding Plan endpoint
+(`https://api.z.ai/api/coding/paas/v4`), which Z.ai limits to officially supported tools. So the
+extension from `pi-key-providers.ts` registers `zai` with the standard pay-as-you-go endpoint
+`https://api.z.ai/api/paas/v4` (OpenAI chat-completions compatible), the `Authorization` header (as
+for DeepSeek, so the saved key is the one sent), and its own model list: `glm-5.3`, `glm-5.3-flash`
+and `glm-5.3-flashx` (the two Flash models take images), `glm-5.2`, `glm-5.1`, `glm-5`, `glm-4.7` and
+`glm-4.6`. Costs are zero, as pricing is not read. The `thinkingLevelMap` is set only for GLM-5.2 and
+GLM-5.3, as the Z.ai docs describe; the other models get no levels. `PI_CATALOG_KEY_VARIABLES` has
+`zai: null`, so OpenBot does not refresh the Pi catalog with the key, as for Inception. Peers do not
+see Z.ai (`isKeyOnlyProvider`), as for Inception and DeepSeek.
+
 ## OpenRouter
 
 OpenRouter works as DeepSeek does: a key-only provider on Pi's managed CLI. The key is stored as the

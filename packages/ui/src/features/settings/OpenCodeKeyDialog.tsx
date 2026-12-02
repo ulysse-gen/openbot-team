@@ -75,6 +75,13 @@ const KEY_TEXT = {
     descriptionHost: "provider.openrouterKey.descriptionHost",
     label: "provider.openrouterKey.label",
   },
+  zai: {
+    name: "Z.ai",
+    title: "provider.zaiKey.title",
+    description: "provider.zaiKey.description",
+    descriptionHost: "provider.zaiKey.descriptionHost",
+    label: "provider.zaiKey.label",
+  },
 } as const satisfies Record<string, KeyDialogText>;
 
 export interface KeyDialogText {
