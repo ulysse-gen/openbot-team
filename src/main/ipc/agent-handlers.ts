@@ -55,7 +55,7 @@ import {
 import { isDynamicRecord } from "@openbot/contracts/runtime-values";
 import { TEAM_API_ROUTES } from "@openbot/contracts/team-api-routes";
 import {
-  decodeTeamOrganizationMutation,
+  decodeTeamOrganizationApiMutation,
   decodeTeamOrganizationSnapshot,
   TEAM_ORGANIZATION_CAPABILITY,
 } from "@openbot/contracts/team-organization";
@@ -825,7 +825,7 @@ export function agentIpcHandlers({
           );
         },
       }),
-      mutateTeamOrganization: scopedHandler(decodeTeamOrganizationMutation, {
+      mutateTeamOrganization: scopedHandler(decodeTeamOrganizationApiMutation, {
         local: (mutation) => runCauseEffect(service.mutateTeamOrganization(mutation.action, mutation.expectedRevision)),
         remote: (mutation, serverId) => {
           if (!remoteServers.supportsCapability(serverId, TEAM_ORGANIZATION_CAPABILITY))

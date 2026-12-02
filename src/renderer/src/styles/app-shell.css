@@ -2041,6 +2041,15 @@ textarea {
   color: var(--openbot-text-primary);
 }
 
+.sidebar-folder > header .sidebar-project-group-toggle {
+  width: auto;
+  flex: 1;
+}
+
+.sidebar-folder > header .sidebar-project-open {
+  flex: none;
+}
+
 .sidebar-folder > header .sidebar-section-toggle:hover,
 .sidebar-folder > header .sidebar-section-toggle:focus-visible {
   background: var(--openbot-bg-control);

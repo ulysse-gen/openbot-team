@@ -1,5 +1,12 @@
 # Set up a team on desktop
 
+Team setup is a desktop feature for server administrators. The web client does not yet expose
+team management, and the mobile app is unchanged. Temporary workers are created and cleaned up
+by the desktop host's agent runtime, so this workflow is intentionally desktop-only. A remote
+server must advertise `team-organization-v1` (Team API protocol 10); older servers keep the
+normal Agents view without team-management controls. Setup edits need a live connection to the
+selected server; the view retries reads while it is open after a disconnect.
+
 Open **Team** to see a graph of the active server's projects. Project blocks open the
 project editor. Agent and channel blocks open their chats. Dashed arrows show project
 membership. Solid arrows connect a manager to the agents that report to them. Right-click
@@ -30,6 +37,10 @@ local agents. Projects are scoped by server. The graph shows membership and repo
 the Agents list can group project and team members beside ordinary folders. Each
 assignment has one configured limit; it does not reserve a running agent until one is
 requested.
+
+Only a server administrator can read or change the shared team setup because it includes
+repository locations, project instructions, and preset instructions. The graph and project
+controls are available only when the selected server supports the Team organization feature.
 
 Use **+ → Create team** to make a team. Projects and teams can contain other projects or
 teams. Set a parent in the editor or in the block's context menu. Select a branch with
@@ -64,6 +75,11 @@ instructions, and its reporting target. It inherits the requester's model and ac
 limits. For repository work, agents use regular shell Git commands.
 
 The temporary agent sends its result to the configured manager (or its requester when
-no manager is set), then calls `openbot.complete_project_agent`. OpenBot removes it
-after its current turn ends. `openbot.list_team_organization` shows active and
-completing assignments, so agents can avoid exceeding configured capacity.
+no manager is set), then calls `openbot.complete_project_agent`. Its profile and chat
+remain for 24 hours so the requester can review the result. Automatic cleanup waits for
+queued work to finish before it removes the agent. The requester or a permanent project
+member can pass `removeNow: true` to remove it earlier after its current turn ends;
+queued messages are canceled as part of that early removal. A temporary project agent
+cannot complete or remove a sibling worker.
+`openbot.list_team_organization` shows active and completed assignments, so agents can
+avoid exceeding configured capacity and find work retained for review.

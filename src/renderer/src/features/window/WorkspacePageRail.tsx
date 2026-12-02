@@ -21,6 +21,7 @@ import { useServerActions } from "../servers/server-actions";
 import {
   activeServerHasProviderSettings,
   serverCanAdminister,
+  serverRoleCanAdminister,
   serverSupportsCapability,
 } from "../servers/server-capabilities";
 import { useServerSettings } from "../servers/server-settings";
@@ -130,7 +131,10 @@ export function WorkspacePageRail(props: { hidden: boolean }) {
       }}
       onAgents={() => windowPage.showAgents()}
       onTeam={
-        serverSupportsCapability(activeServer(), TEAM_ORGANIZATION_CAPABILITY) ? () => windowPage.openTeam() : undefined
+        serverRoleCanAdminister(activeServer()) &&
+        serverSupportsCapability(activeServer(), TEAM_ORGANIZATION_CAPABILITY)
+          ? () => windowPage.openTeam()
+          : undefined
       }
       onWorkflows={() => windowPage.openWorkflows(null)}
       onPreloadWorkflows={() => void WorkflowsPage.preload()}

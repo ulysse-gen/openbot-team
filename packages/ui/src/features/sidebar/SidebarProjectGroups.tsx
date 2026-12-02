@@ -1,4 +1,4 @@
-import { Badge, buttonVariants, ContextMenu, Folder, FolderOpen, Pencil, UsersRound } from "@openbot/ui";
+import { Badge, buttonVariants, ContextMenu, Folder, FolderOpen, IconButton, Pencil, UsersRound } from "@openbot/ui";
 import { createEffect, createMemo, createUniqueId, For, Match, Show, Switch } from "solid-js";
 import { useText } from "../../text";
 import { SidebarAgentRow } from "./SidebarAgentRow";
@@ -7,23 +7,39 @@ import { sortByLayoutOrder } from "./sidebar-agent-order";
 import { useSidebarScope } from "./sidebar-scope";
 import type { SidebarProjectSummary } from "./sidebar-types";
 
-export function sidebarProjectChatOwners(projects: readonly SidebarProjectSummary[]): Map<string, string> {
+export function sidebarProjectChatOwners(projects: readonly SidebarProjectSummary[]): Map<string, Set<string>> {
   const forest = sidebarProjectForest(projects);
   const byId = new Map(forest.map((project) => [project.id, project]));
-  const owners = new Map<string, { id: string; depth: number }>();
+  const parents = new Map(forest.map(({ id, parentId }) => [id, parentId]));
+  const memberships = new Map<string, Set<string>>();
   for (const project of forest) {
-    const seen = new Set([project.id]);
-    let cursor = project.parentId;
-    while (cursor !== null && !seen.has(cursor) && byId.has(cursor)) {
-      seen.add(cursor);
-      cursor = byId.get(cursor)?.parentId ?? null;
-    }
-    const depth = seen.size - 1;
     for (const id of project.chatIds) {
-      if ((owners.get(id)?.depth ?? -1) < depth) owners.set(id, { id: project.id, depth });
+      const membership = memberships.get(id) ?? new Set<string>();
+      membership.add(project.id);
+      memberships.set(id, membership);
     }
   }
-  return new Map([...owners].map(([id, owner]) => [id, owner.id]));
+  const owners = new Map<string, Set<string>>();
+  for (const [chatId, projectsWithChat] of memberships) {
+    const deepestMemberships = new Set(projectsWithChat);
+    for (const candidate of projectsWithChat) {
+      for (const other of projectsWithChat) {
+        if (candidate === other) continue;
+        const seen = new Set<string>();
+        let parentId = parents.get(other) ?? null;
+        while (parentId !== null && !seen.has(parentId) && byId.has(parentId)) {
+          if (parentId === candidate) {
+            deepestMemberships.delete(candidate);
+            break;
+          }
+          seen.add(parentId);
+          parentId = parents.get(parentId) ?? null;
+        }
+      }
+    }
+    owners.set(chatId, deepestMemberships);
+  }
+  return owners;
 }
 
 function sidebarProjectForest(projects: readonly SidebarProjectSummary[]): SidebarProjectSummary[] {
@@ -70,7 +86,9 @@ export function SidebarProjectGroups(props: { folderId: string | null; depth?: n
           }
         }
       }
-      return [...descendants].flatMap((id) => projects().find((project) => project.id === id)?.chatIds ?? []);
+      return [
+        ...new Set([...descendants].flatMap((id) => projects().find((project) => project.id === id)?.chatIds ?? [])),
+      ];
     };
     const unread = (root: SidebarProjectSummary) =>
       projectIds(root).reduce((count, id) => {
@@ -132,7 +150,7 @@ function SidebarProjectGroup(props: {
   projects: SidebarProjectSummary[];
   orderProjects: (projects: SidebarProjectSummary[]) => SidebarProjectSummary[];
   depth: number;
-  owners: () => Map<string, string>;
+  owners: () => Map<string, Set<string>>;
 }) {
   const sidebar = useSidebarScope();
   const { t } = useText();
@@ -170,15 +188,20 @@ function SidebarProjectGroup(props: {
   createEffect(
     () => {
       const activeChatId = sidebar.props.activeChannelId || sidebar.props.activeAgentId;
-      const owner = activeChatId ? props.owners().get(activeChatId) : undefined;
-      return { activeChatId, owner, inBranch: owner ? descendants().has(owner) : false, collapsed: collapsed() };
+      const owners = activeChatId ? props.owners().get(activeChatId) : undefined;
+      return {
+        activeChatId,
+        owners,
+        inBranch: owners ? [...owners].some((owner) => descendants().has(owner)) : false,
+        collapsed: collapsed(),
+      };
     },
     (state) => {
       if (!state.activeChatId) {
         lastActiveChatId = "";
         return;
       }
-      if (state.activeChatId === lastActiveChatId || !state.owner) return;
+      if (state.activeChatId === lastActiveChatId || !state.owners?.size) return;
       lastActiveChatId = state.activeChatId;
       if (state.inBranch && state.collapsed) sidebar.props.onToggleSection(collapseId());
     },
@@ -186,7 +209,7 @@ function SidebarProjectGroup(props: {
   const chats = createMemo(() => {
     const ids = new Set(props.project.chatIds);
     const owners = props.owners();
-    const visible = sidebar.filteredChats().filter(({ id }) => ids.has(id) && owners.get(id) === props.project.id);
+    const visible = sidebar.filteredChats().filter(({ id }) => ids.has(id) && owners.get(id)?.has(props.project.id));
     return (sidebar.props.chatOrder ?? "manual") === "manual"
       ? sortByLayoutOrder(visible, props.project.chatIds)
       : visible;
@@ -202,7 +225,7 @@ function SidebarProjectGroup(props: {
           <ContextMenu.Trigger
             as="button"
             type="button"
-            class={buttonVariants({ variant: "ghost", class: "sidebar-section-toggle" })}
+            class={buttonVariants({ variant: "ghost", class: "sidebar-section-toggle sidebar-project-group-toggle" })}
             title={props.project.name}
             aria-controls={bodyId}
             aria-expanded={collapsed() ? "false" : "true"}
@@ -243,6 +266,15 @@ function SidebarProjectGroup(props: {
             </ContextMenu.Content>
           </ContextMenu.Portal>
         </ContextMenu.Root>
+        <IconButton
+          class="sidebar-project-open"
+          variant="ghost"
+          size="icon-xs"
+          label={`${t("app.team.setup.openProject")}: ${props.project.name}`}
+          onClick={() => sidebar.props.projectMenu?.open(props.project.id)}
+        >
+          <Pencil aria-hidden="true" />
+        </IconButton>
       </header>
       <div
         class="sidebar-section-collapse"

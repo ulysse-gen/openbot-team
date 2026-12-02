@@ -104,6 +104,11 @@ import {
 } from "@openbot/contracts/ipc";
 import { type DynamicRecord, isDynamicRecord } from "@openbot/contracts/runtime-values";
 import { TEAM_API_ROUTES, WORKSPACE_FILE_EXACT_PATH_QUERY } from "@openbot/contracts/team-api-routes";
+import {
+  applyTeamOrganizationAction,
+  decodeTeamOrganizationSnapshot,
+  type TeamOrganizationAction,
+} from "@openbot/contracts/team-organization";
 import { TEAM_PROTOCOL_V1_WEBSOCKET } from "@openbot/contracts/team-protocol";
 import {
   AGENT_ACTIVE_QUEUE_DELIVERY_LIMIT,
@@ -612,6 +617,10 @@ import { runClientBrowserTool, withClientTabs } from "../src/backend/agent/clien
 import { compactsOnRequest } from "../src/backend/agent/context-compaction";
 import { ForbiddenAttentionAnswer, InactiveAttentionRequest } from "../src/backend/agent/inactive-attention-request";
 import { SteerUnsupportedError } from "../src/backend/agent/queue-controls";
+import {
+  manageTeamOrganizationToolSchema,
+  toTeamOrganizationAction,
+} from "../src/backend/agent/team-organization-tools";
 import { fixedContextCompaction } from "../src/backend/agent-client";
 import { AgentLifecycleFailed } from "../src/backend/agent-service";
 import { AgentThreadLimitError } from "../src/backend/agent-tasks/agent-tasks";
@@ -724,6 +733,7 @@ import { TeamStore } from "../src/main/team-store";
 import { VaultService } from "../src/main/vault-service";
 import { VaultStore } from "../src/main/vault-store";
 import { VoiceOperationError } from "../src/main/voice-model-service";
+import { teamSetupActions } from "../src/renderer/src/features/team-overview/team-setup-actions";
 import { emptyInstanceTransferService } from "./instance-transfer-e2e-fixture";
 
 const OUT = resolve(import.meta.dirname, "../.openbot-build/team-api-routes-e2e");
@@ -922,6 +932,14 @@ function field(value: Json | undefined, ...path: (string | number)[]): Json | un
     else current = typeof key === "string" ? current[key] : undefined;
   }
   return current;
+}
+
+function revisionOf(value: Json | undefined): number {
+  const revision = field(value, "revision");
+  if (typeof revision !== "number" || !Number.isSafeInteger(revision)) {
+    throw new Error("Expected a safe integer revision in the team organization response.");
+  }
+  return revision;
 }
 
 function list(value: Json | undefined): Json[] {
@@ -1659,6 +1677,7 @@ const fakeAgents: TeamApiAgents = {
     deleteFailure === null
       ? Effect.sync(() => record("deleteAgent", agentId))
       : Effect.fail(new AgentLifecycleFailed({ operation: "deleteAgent", cause: new Error(deleteFailure) })),
+  deleteChannel: () => Effect.void,
   getRuntimeSnapshot: () => ({
     agents: [],
     activeTurns: [],
@@ -3724,6 +3743,17 @@ try {
     return reply.status === status && field(reply.body, "error") === message;
   }
 
+  async function mutateTeamOrganizationStore(action: TeamOrganizationAction): Promise<Reply> {
+    try {
+      const snapshot = await runCauseEffect(teamOrganization.mutate(action, teamOrganization.getSnapshot().revision));
+      const body = parseJson(JSON.stringify(snapshot));
+      return { status: 200, body, text: JSON.stringify(body), headers: new Headers() };
+    } catch (failure) {
+      const body = { error: failure instanceof Error ? failure.message : "Team organization change failed." };
+      return { status: 400, body, text: JSON.stringify(body), headers: new Headers() };
+    }
+  }
+
   function summary(reply: Reply): ReplySummary {
     return { status: reply.status, body: reply.body ?? reply.text.slice(0, 200) };
   }
@@ -3867,19 +3897,41 @@ try {
       capabilities: [],
     });
     const initial = await call("GET", TEAM_API_ROUTES.teamOrganization.state, options);
+    const privateAction = await call("POST", TEAM_API_ROUTES.teamOrganization.actions, {
+      ...options,
+      json: {
+        expectedRevision: 0,
+        action: {
+          type: "instance:reserve",
+          projectId: "team-organization-e2e-team",
+          instance: {
+            id: "team-organization-e2e-private-instance",
+            presetId: "team-organization-e2e-private-preset",
+            requestedByAgentId: "agent-ada",
+            createdAt: new Date().toISOString(),
+          },
+        },
+      },
+    });
     check(
       "team organization routes require their capability and return a persisted empty snapshot",
       unsupported.status === 400 &&
         errorIs(unsupported, 400, sourceText("error.team.teamOrganizationUnsupported")) &&
         initial.status === 200 &&
         field(initial.body, "revision") === 0 &&
-        list(field(initial.body, "setup", "projects")).length === 0,
-      { unsupported: summary(unsupported), initial: summary(initial) },
+        list(field(initial.body, "setup", "projects")).length === 0 &&
+        privateAction.status === 400,
+      {
+        unsupported: summary(unsupported),
+        initial: summary(initial),
+        privateAction: summary(privateAction),
+      },
     );
 
     const teamId = "team-organization-e2e-team";
     const projectId = "team-organization-e2e-project";
     const siblingId = "team-organization-e2e-sibling";
+    const folderSiblingId = "team-organization-e2e-folder-sibling";
     const team = {
       id: teamId,
       serverId,
@@ -3894,6 +3946,7 @@ try {
       channelIds: [],
       members: [],
       instances: [],
+      futureInjectedField: "must not cross the v10 wire contract",
     };
     const createdTeam = await call("POST", TEAM_API_ROUTES.teamOrganization.actions, {
       ...options,
@@ -3926,30 +3979,118 @@ try {
       ...options,
       json: { expectedRevision: 3, action: { type: "project:move", projectId: siblingId, direction: -1 } },
     });
+    const duplicateName = await call("POST", TEAM_API_ROUTES.teamOrganization.actions, {
+      ...options,
+      json: {
+        expectedRevision: 4,
+        action: {
+          type: "project:create",
+          project: { ...project, id: "team-organization-e2e-duplicate", name: " e2e project " },
+        },
+      },
+    });
+    const folderSibling = await call("POST", TEAM_API_ROUTES.teamOrganization.actions, {
+      ...options,
+      json: {
+        expectedRevision: 4,
+        action: {
+          type: "project:create",
+          project: {
+            ...sibling,
+            id: folderSiblingId,
+            name: "Folder sibling",
+            folderId: "team-organization-e2e-folder",
+          },
+        },
+      },
+    });
+    const crossFolderMove = await call("POST", TEAM_API_ROUTES.teamOrganization.actions, {
+      ...options,
+      json: {
+        expectedRevision: 5,
+        action: { type: "project:move", projectId: folderSiblingId, direction: -1 },
+      },
+    });
+    const rootDuplicate = await call("POST", TEAM_API_ROUTES.teamOrganization.actions, {
+      ...options,
+      json: {
+        expectedRevision: revisionOf(crossFolderMove.body),
+        action: {
+          type: "project:create",
+          project: { ...project, id: "team-organization-e2e-root-duplicate", parentId: null },
+        },
+      },
+    });
+    const alternateTeamId = "team-organization-e2e-alternate-team";
+    const alternateTeam = await call("POST", TEAM_API_ROUTES.teamOrganization.actions, {
+      ...options,
+      json: {
+        expectedRevision: revisionOf(rootDuplicate.body),
+        action: {
+          type: "project:create",
+          project: { ...team, id: alternateTeamId, name: "E2E Alternate Team" },
+        },
+      },
+    });
+    const currentOrganization = decodeTeamOrganizationSnapshot(alternateTeam.body);
+    const movedOrganization = structuredClone(currentOrganization.setup);
+    const projectToMove = movedOrganization.projects.find((entry) => entry.id === projectId);
+    if (!projectToMove) throw new Error("Expected the nested project for the atomic move check.");
+    projectToMove.parentId = alternateTeamId;
+    const atomicMoveActions = teamSetupActions(currentOrganization.setup, movedOrganization);
+    const atomicMoveResult = atomicMoveActions.reduce(applyTeamOrganizationAction, currentOrganization.setup);
+    const atomicMove = await call("POST", TEAM_API_ROUTES.teamOrganization.actions, {
+      ...options,
+      json: {
+        expectedRevision: revisionOf(alternateTeam.body),
+        action: { type: "batch", actions: atomicMoveActions },
+      },
+    });
     check(
-      "team API preserves remote scope, nests projects, blocks cycles, and saves manual sibling order",
+      "team API nests projects, blocks hierarchy cycles and duplicate names, scopes folder order, and applies atomic moves",
       createdTeam.status === 200 &&
         field(createdTeam.body, "setup", "projects", 0, "serverId") === serverId &&
         createdProject.status === 200 &&
         field(createdProject.body, "setup", "projects", 1, "parentId") === teamId &&
+        field(createdProject.body, "setup", "projects", 1, "futureInjectedField") === undefined &&
         createdSibling.status === 200 &&
         cycle.status === 400 &&
-        String(field(cycle.body, "error")).includes("cannot contain themselves or form a loop") &&
+        field(cycle.body, "error") === sourceText("error.team.teamOrganizationActionRejected") &&
         move.status === 200 &&
-        field(move.body, "setup", "projects", 1, "id") === siblingId,
+        field(move.body, "setup", "projects", 1, "id") === siblingId &&
+        duplicateName.status === 400 &&
+        field(duplicateName.body, "error") === sourceText("error.team.teamOrganizationActionRejected") &&
+        folderSibling.status === 200 &&
+        crossFolderMove.status === 200 &&
+        field(crossFolderMove.body, "setup", "projects", 3, "id") === folderSiblingId &&
+        rootDuplicate.status === 200 &&
+        alternateTeam.status === 200 &&
+        atomicMoveActions.length === 1 &&
+        atomicMoveActions[0]?.type === "projects:update" &&
+        atomicMoveResult.projects.find((entry) => entry.id === projectId)?.parentId === alternateTeamId &&
+        atomicMove.status === 200 &&
+        list(field(atomicMove.body, "setup", "projects")).some(
+          (entry) => field(entry, "id") === projectId && field(entry, "parentId") === alternateTeamId,
+        ),
       {
         createdTeam: summary(createdTeam),
         createdProject: summary(createdProject),
         createdSibling: summary(createdSibling),
         cycle: summary(cycle),
         move: summary(move),
+        duplicateName: summary(duplicateName),
+        folderSibling: summary(folderSibling),
+        crossFolderMove: summary(crossFolderMove),
+        rootDuplicate: summary(rootDuplicate),
+        alternateTeam: summary(alternateTeam),
+        atomicMove: summary(atomicMove),
       },
     );
 
     const assigned = await call("POST", TEAM_API_ROUTES.teamOrganization.actions, {
       ...options,
       json: {
-        expectedRevision: 4,
+        expectedRevision: 8,
         action: {
           type: "batch",
           actions: [
@@ -3985,7 +4126,7 @@ try {
     const overCapacity = await call("POST", TEAM_API_ROUTES.teamOrganization.actions, {
       ...options,
       json: {
-        expectedRevision: 5,
+        expectedRevision: 9,
         action: {
           type: "preset:assign-global",
           projectId,
@@ -4001,10 +4142,86 @@ try {
     const projectSnapshot = list(field(assigned.body, "setup", "projects")).find(
       (entry) => field(entry, "id") === projectId,
     );
+    const assignedOrganization = decodeTeamOrganizationSnapshot(assigned.body);
+    const assignedProject = assignedOrganization.setup.projects.find((entry) => entry.id === projectId);
+    const assignedGlobalPreset = assignedOrganization.setup.globalPresets.find(
+      (entry) => entry.id === "team-organization-e2e-qa",
+    );
+    const assignedGlobalLink = assignedProject?.globalPresets.find(
+      (entry) => entry.presetId === "team-organization-e2e-qa",
+    );
+    const assignedLocalPreset = assignedProject?.presets.find((entry) => entry.id === "team-organization-e2e-manager");
+    if (!assignedProject || !assignedGlobalPreset || !assignedGlobalLink || !assignedLocalPreset)
+      throw new Error("Expected the assigned presets before testing partial agent-tool updates.");
+    const partialGlobalPreset = toTeamOrganizationAction(
+      manageTeamOrganizationToolSchema.parse({
+        type: "preset:save-global",
+        preset: { id: assignedGlobalPreset.id, capacity: 1 },
+      }),
+      assignedOrganization.setup,
+    );
+    const partialGlobalAssignment = toTeamOrganizationAction(
+      manageTeamOrganizationToolSchema.parse({
+        type: "preset:assign-global",
+        projectId,
+        presetId: assignedGlobalLink.presetId,
+      }),
+      assignedOrganization.setup,
+    );
+    const partialLocalPreset = toTeamOrganizationAction(
+      manageTeamOrganizationToolSchema.parse({
+        type: "preset:save-local",
+        projectId,
+        preset: { id: assignedLocalPreset.id, capacity: 3 },
+      }),
+      assignedOrganization.setup,
+    );
+    const withExistingMember = structuredClone(assignedOrganization.setup);
+    const projectWithMember = withExistingMember.projects.find((entry) => entry.id === projectId);
+    if (!projectWithMember) throw new Error("Expected the project when testing reporting line preservation.");
+    projectWithMember.members.push({
+      agentId: "team-organization-e2e-existing-member",
+      reportsTo: assignedLocalPreset.id,
+    });
+    const partialAgentAssignment = toTeamOrganizationAction(
+      manageTeamOrganizationToolSchema.parse({
+        type: "agent:assign",
+        projectId,
+        agentId: "team-organization-e2e-existing-member",
+      }),
+      withExistingMember,
+    );
+    check(
+      "agent organization tools preserve omitted preset limits, instructions, and reporting lines",
+      partialGlobalPreset.type === "preset:save-global" &&
+        isDeepStrictEqual(partialGlobalPreset.preset, { ...assignedGlobalPreset, capacity: 1 }) &&
+        partialGlobalAssignment.type === "preset:assign-global" &&
+        isDeepStrictEqual(partialGlobalAssignment.assignment, assignedGlobalLink) &&
+        partialLocalPreset.type === "preset:save-local" &&
+        isDeepStrictEqual(partialLocalPreset.preset, { ...assignedLocalPreset, capacity: 3 }) &&
+        partialAgentAssignment.type === "agent:assign" &&
+        partialAgentAssignment.reportsTo === assignedLocalPreset.id,
+      {
+        partialGlobalPreset,
+        partialGlobalAssignment,
+        partialLocalPreset,
+        partialAgentAssignment,
+      },
+    );
+    const reducedLimits = structuredClone(assignedOrganization.setup);
+    const reducedPreset = reducedLimits.globalPresets.find((entry) => entry.id === "team-organization-e2e-qa");
+    const reducedAssignment = reducedLimits.projects
+      .find((entry) => entry.id === projectId)
+      ?.globalPresets.find((entry) => entry.presetId === "team-organization-e2e-qa");
+    if (!reducedPreset || !reducedAssignment) throw new Error("Expected the assigned global QA preset.");
+    reducedPreset.capacity = 1;
+    reducedAssignment.capacity = 1;
+    const limitReductionActions = teamSetupActions(assignedOrganization.setup, reducedLimits);
+    const reducedSetup = limitReductionActions.reduce(applyTeamOrganizationAction, assignedOrganization.setup);
     const reportCycle = await call("POST", TEAM_API_ROUTES.teamOrganization.actions, {
       ...options,
       json: {
-        expectedRevision: 5,
+        expectedRevision: 9,
         action: {
           type: "preset:save-local",
           projectId,
@@ -4028,22 +4245,188 @@ try {
     duplicateProjects[2] = { ...duplicateProject, id: teamId };
     const duplicate = await call("POST", TEAM_API_ROUTES.teamOrganization.actions, {
       ...options,
-      json: { expectedRevision: 5, action: { type: "replace", setup: duplicateSetup } },
+      json: { expectedRevision: 9, action: { type: "replace", setup: duplicateSetup } },
     });
+    const lowerGlobalLimit = await call("POST", TEAM_API_ROUTES.teamOrganization.actions, {
+      ...options,
+      json: {
+        expectedRevision: 9,
+        action: {
+          type: "preset:save-global",
+          preset: { id: "team-organization-e2e-qa", name: "QA", instructions: "Check the work.", capacity: 1 },
+        },
+      },
+    });
+    const reserveManager = await mutateTeamOrganizationStore({
+      type: "instance:reserve",
+      projectId,
+      instance: {
+        id: "team-organization-e2e-manager-instance",
+        presetId: "team-organization-e2e-manager",
+        requestedByAgentId: "team-organization-e2e-requester",
+        createdAt: "2030-01-01T00:00:00.000Z",
+        managerAgentId: null,
+      },
+    });
+    const attachManager = await mutateTeamOrganizationStore({
+      type: "instance:attach",
+      projectId,
+      instanceId: "team-organization-e2e-manager-instance",
+      agentId: "team-organization-e2e-manager-agent",
+    });
+    const activateManager = await mutateTeamOrganizationStore({
+      type: "instance:activate",
+      projectId,
+      instanceId: "team-organization-e2e-manager-instance",
+      agentId: "team-organization-e2e-manager-agent",
+      reportsTo: null,
+      managerAgentId: null,
+    });
+    const reserveWorker = await mutateTeamOrganizationStore({
+      type: "instance:reserve",
+      projectId,
+      instance: {
+        id: "team-organization-e2e-worker-instance",
+        presetId: "team-organization-e2e-qa",
+        requestedByAgentId: "team-organization-e2e-requester",
+        createdAt: "2030-01-01T00:00:00.000Z",
+        managerAgentId: "team-organization-e2e-manager-agent",
+      },
+    });
+    const attachWorker = await mutateTeamOrganizationStore({
+      type: "instance:attach",
+      projectId,
+      instanceId: "team-organization-e2e-worker-instance",
+      agentId: "team-organization-e2e-worker-agent",
+    });
+    const wrongManagerActivation = await mutateTeamOrganizationStore({
+      type: "instance:activate",
+      projectId,
+      instanceId: "team-organization-e2e-worker-instance",
+      agentId: "team-organization-e2e-worker-agent",
+      reportsTo: "team-organization-e2e-manager",
+      managerAgentId: "team-organization-e2e-wrong-manager",
+    });
+    const activateWorker = await mutateTeamOrganizationStore({
+      type: "instance:activate",
+      projectId,
+      instanceId: "team-organization-e2e-worker-instance",
+      agentId: "team-organization-e2e-worker-agent",
+      reportsTo: "team-organization-e2e-manager",
+      managerAgentId: "team-organization-e2e-manager-agent",
+    });
+    const reassignWorker = await mutateTeamOrganizationStore({
+      type: "agent:assign",
+      projectId,
+      agentId: "team-organization-e2e-worker-agent",
+      reportsTo: null,
+    });
+    const restoreWorkerManager = await mutateTeamOrganizationStore({
+      type: "agent:assign",
+      projectId,
+      agentId: "team-organization-e2e-worker-agent",
+      reportsTo: "team-organization-e2e-manager-agent",
+    });
+    const completeWorker = await mutateTeamOrganizationStore({
+      type: "instance:complete",
+      instanceId: "team-organization-e2e-worker-instance",
+      completedAt: "2030-01-01T00:00:00.000Z",
+      deleteAfter: "2030-01-02T00:00:00.000Z",
+    });
+    const repeatedCompletion = await mutateTeamOrganizationStore({
+      type: "instance:complete",
+      instanceId: "team-organization-e2e-worker-instance",
+      completedAt: "2030-01-02T00:00:00.000Z",
+      deleteAfter: "2030-01-03T00:00:00.000Z",
+    });
+    const temporaryMemberAttempt = await mutateTeamOrganizationStore({
+      type: "agent:assign",
+      projectId: siblingId,
+      agentId: "team-organization-e2e-worker-agent",
+      reportsTo: null,
+    });
+    const reorderedSetup = structuredClone(teamOrganization.getSnapshot().setup);
+    for (const project of reorderedSetup.projects) {
+      project.instances = project.instances.map((instance) => ({
+        status: instance.status,
+        ...(instance.completedAt === undefined ? {} : { completedAt: instance.completedAt }),
+        id: instance.id,
+        presetId: instance.presetId,
+        requestedByAgentId: instance.requestedByAgentId,
+        agentId: instance.agentId,
+        createdAt: instance.createdAt,
+        ...(instance.managerAgentId === undefined ? {} : { managerAgentId: instance.managerAgentId }),
+        ...(instance.deleteAfter === undefined ? {} : { deleteAfter: instance.deleteAfter }),
+      }));
+    }
+    const reorderedReplace = await mutateTeamOrganizationStore({ type: "replace", setup: reorderedSetup });
+    const completedProject = list(field(repeatedCompletion.body, "setup", "projects")).find(
+      (entry) => field(entry, "id") === projectId,
+    );
+    const reservedWorkerProject = list(field(reserveWorker.body, "setup", "projects")).find(
+      (entry) => field(entry, "id") === projectId,
+    );
     check(
       "team API stores project preset instructions, reporting targets and local capacity under the global limit",
       assigned.status === 200 &&
         field(projectSnapshot, "globalPresets", 0, "capacity") === 2 &&
         field(projectSnapshot, "globalPresets", 0, "reportsTo") === "team-organization-e2e-manager" &&
         field(projectSnapshot, "globalPresets", 0, "instructions") === "Use the project test plan." &&
-        errorIs(overCapacity, 400, "The project limit must be between 1 and the global preset limit.") &&
-        String(field(reportCycle.body, "error")).includes("Reporting lines cannot contain a loop") &&
-        String(field(duplicate.body, "error")).includes("Project ids must be unique"),
+        overCapacity.status === 400 &&
+        field(overCapacity.body, "error") === sourceText("error.team.teamOrganizationActionRejected") &&
+        limitReductionActions[0]?.type === "preset:assign-global" &&
+        limitReductionActions.some((action, index) => action.type === "preset:save-global" && index > 0) &&
+        reducedSetup.globalPresets.find((entry) => entry.id === "team-organization-e2e-qa")?.capacity === 1 &&
+        reducedSetup.projects.find((entry) => entry.id === projectId)?.globalPresets[0]?.capacity === 1 &&
+        field(reportCycle.body, "error") === sourceText("error.team.teamOrganizationActionRejected") &&
+        field(duplicate.body, "error") === sourceText("error.team.teamOrganizationActionRejected") &&
+        lowerGlobalLimit.status === 400 &&
+        field(lowerGlobalLimit.body, "error") === sourceText("error.team.teamOrganizationActionRejected") &&
+        reserveManager.status === 200 &&
+        attachManager.status === 200 &&
+        activateManager.status === 200 &&
+        reserveWorker.status === 200 &&
+        list(field(reservedWorkerProject, "instances")).some(
+          (entry) =>
+            field(entry, "id") === "team-organization-e2e-worker-instance" &&
+            field(entry, "managerAgentId") === "team-organization-e2e-manager-agent",
+        ) &&
+        attachWorker.status === 200 &&
+        wrongManagerActivation.status === 400 &&
+        activateWorker.status === 200 &&
+        reassignWorker.status === 200 &&
+        restoreWorkerManager.status === 200 &&
+        completeWorker.status === 200 &&
+        repeatedCompletion.status === 200 &&
+        temporaryMemberAttempt.status === 400 &&
+        String(field(temporaryMemberAttempt.body, "error")).includes("Temporary project agents") &&
+        reorderedReplace.status === 200 &&
+        list(field(completedProject, "members")).some(
+          (entry) =>
+            field(entry, "agentId") === "team-organization-e2e-worker-agent" &&
+            field(entry, "reportsTo") === "team-organization-e2e-manager-agent",
+        ) &&
+        list(field(completedProject, "instances")).some(
+          (entry) =>
+            field(entry, "id") === "team-organization-e2e-worker-instance" &&
+            field(entry, "status") === "completed" &&
+            field(entry, "completedAt") === "2030-01-01T00:00:00.000Z" &&
+            field(entry, "deleteAfter") === "2030-01-02T00:00:00.000Z",
+        ),
       {
         assigned: summary(assigned),
         overCapacity: summary(overCapacity),
         reportCycle: summary(reportCycle),
         duplicate: summary(duplicate),
+        lowerGlobalLimit: summary(lowerGlobalLimit),
+        reserveManager: summary(reserveManager),
+        activateManager: summary(activateManager),
+        activateWorker: summary(activateWorker),
+        completeWorker: summary(completeWorker),
+        repeatedCompletion: summary(repeatedCompletion),
+        temporaryMemberAttempt: summary(temporaryMemberAttempt),
+        reorderedReplace: summary(reorderedReplace),
+        wrongManagerActivation: summary(wrongManagerActivation),
       },
     );
   }
@@ -4098,6 +4481,17 @@ try {
     { redeemedServerIds, serverId },
   );
   assert.ok(typeof bobToken === "string" && typeof bobId === "string", "bob did not join.");
+
+  const memberOrganizationRead = await call("GET", TEAM_API_ROUTES.teamOrganization.state, {
+    protocol: TEAM_PROTOCOL_V10,
+    capabilities: [TEAM_ORGANIZATION_CAPABILITY],
+    token: bobToken,
+  });
+  check(
+    "a server member cannot read private team organization details",
+    memberOrganizationRead.status === 403,
+    summary(memberOrganizationRead),
+  );
 
   {
     const sends: string[][] = [];

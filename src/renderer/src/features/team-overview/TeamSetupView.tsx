@@ -23,7 +23,7 @@ import { TeamPresetEditor } from "./TeamPresetEditor";
 import { TeamProjectChannels } from "./TeamProjectChannels";
 import { TeamProjectMembers } from "./TeamProjectMembers";
 import { canNestProject, projectTree } from "./team-project-hierarchy";
-import type { ProjectMember } from "./team-project-members";
+import { type ProjectMember, projectReportingLinks, removeProjectMember } from "./team-project-members";
 import {
   type AgentPreset,
   initializeTeamSetup,
@@ -55,6 +55,21 @@ export function TeamSetupView(props: { section: "projects" | "presets" }) {
   );
 }
 
+function hasDuplicateProjectNames(projects: readonly TeamProject[]): boolean {
+  const names = new Set<string>();
+  for (const project of projects) {
+    const key = JSON.stringify([
+      project.serverId,
+      project.parentId,
+      project.folderId,
+      project.name.trim().toLowerCase(),
+    ]);
+    if (names.has(key)) return true;
+    names.add(key);
+  }
+  return false;
+}
+
 function TeamSetupWorkspace(props: {
   storageKey: string;
   serverId: string;
@@ -63,7 +78,7 @@ function TeamSetupWorkspace(props: {
 }) {
   const { t } = useText();
   const [setup, setSetup] = createSignal<TeamSetup>();
-  const [error, setError] = createSignal(false);
+  const [error, setError] = createSignal<string | null>(null);
   const [projectName, setProjectName] = createSignal("");
   const [kind, setKind] = createSignal<TeamProject["kind"]>(() =>
     props.target?.kind === "new-team" ? "team" : "project",
@@ -89,9 +104,9 @@ function TeamSetupWorkspace(props: {
   function load(): void {
     try {
       setSetup(readTeamSetup(props.storageKey));
-      setError(false);
+      setError(null);
     } catch {
-      setError(true);
+      setError(t("app.team.setup.storageError"));
     }
   }
 
@@ -101,18 +116,22 @@ function TeamSetupWorkspace(props: {
     if (props.section === "projects" && (props.target?.kind === "new" || props.target?.kind === "new-team")) {
       requestAnimationFrame(() => createInput?.focus());
     }
-    return watchTeamSetup(props.storageKey, load, () => setError(true));
+    return watchTeamSetup(props.storageKey, load, (message) => setError(message ?? t("app.team.setup.storageError")));
   });
 
   function save(update: (current: TeamSetup) => TeamSetup): boolean {
     try {
       const next = update(readTeamSetup(props.storageKey));
+      if (hasDuplicateProjectNames(next.projects)) {
+        setError(t("app.team.setup.duplicateProjectName"));
+        return false;
+      }
       writeTeamSetup(props.storageKey, next, props.serverId);
       setSetup(readTeamSetup(props.storageKey));
-      setError(false);
+      setError(null);
       return true;
-    } catch {
-      setError(true);
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : t("app.team.setup.storageError"));
       return false;
     }
   }
@@ -144,9 +163,7 @@ function TeamSetupWorkspace(props: {
 
   return (
     <section class="team-setup" aria-label={t("app.team.setup.title")}>
-      <Show when={error()}>
-        <p role="alert">{t("app.team.setup.storageError")}</p>
-      </Show>
+      <Show when={error()}>{(message) => <p role="alert">{message()}</p>}</Show>
       <Show when={setup()}>
         <Show
           when={props.section === "presets"}
@@ -246,15 +263,27 @@ function TeamSetupWorkspace(props: {
               title={t("app.team.setup.globalPresets")}
               openNew={props.target?.kind === "preset"}
               presets={setup()?.globalPresets ?? []}
+              removeLabel={t("app.team.setup.removeGlobalPreset")}
+              capacityLabel={t("app.team.setup.globalCapacity")}
               save={(preset) =>
                 save((current) => ({ ...current, globalPresets: upsertPreset(current.globalPresets, preset) }))
               }
-              remove={(presetId) =>
-                save((current) => ({
+              remove={(presetId) => {
+                const inUse =
+                  setup()?.projects.some(
+                    (project) =>
+                      project.globalPresets.some(({ presetId: id }) => id === presetId) ||
+                      project.instances.some((instance) => instance.presetId === presetId),
+                  ) ?? false;
+                if (inUse) {
+                  setError(t("app.team.setup.globalPresetInUse"));
+                  return false;
+                }
+                return save((current) => ({
                   ...current,
                   globalPresets: current.globalPresets.filter(({ id }) => id !== presetId),
-                }))
-              }
+                }));
+              }}
             />
           </div>
         </Show>
@@ -311,17 +340,11 @@ function projectPresetManagers(
   return [...new Map(candidates.map((candidate) => [candidate.id, candidate])).values()];
 }
 
-function projectReportingLinks(project: TeamProject): ProjectMember[] {
-  return [
-    ...project.members.map(({ agentId, reportsTo }) => ({ agentId, reportsTo })),
-    ...project.presets.map(({ id, reportsTo }) => ({ agentId: id, reportsTo })),
-    ...project.globalPresets.map(({ presetId, reportsTo }) => ({ agentId: presetId, reportsTo })),
-  ];
-}
-
 function PresetList(props: {
   title: string;
   openNew?: boolean;
+  removeLabel?: string;
+  capacityLabel?: string;
   presets: (AgentPreset & { reportsTo?: string | null })[];
   managers?: PresetManagerOption[];
   relationships?: ProjectMember[];
@@ -363,6 +386,8 @@ function PresetList(props: {
         {(id) => (
           <TeamPresetEditor
             {...(id === true ? {} : { preset: props.presets.find((preset) => preset.id === id) })}
+            {...(props.removeLabel ? { removeLabel: props.removeLabel } : {})}
+            {...(props.capacityLabel ? { capacityLabel: props.capacityLabel } : {})}
             managers={props.managers}
             relationships={props.relationships}
             save={props.save}
@@ -425,7 +450,24 @@ function ProjectPresets(props: {
       </Show>
       <TeamProjectMembers
         members={props.project()?.members ?? []}
+        managers={managers()}
+        relationships={relationships()}
         save={(update) => props.save((project) => ({ ...project, members: update(project.members) }))}
+        remove={(agentId) =>
+          props.save((project) => {
+            const managerId = project.members.find((member) => member.agentId === agentId)?.reportsTo ?? null;
+            return {
+              ...project,
+              members: removeProjectMember(project.members, agentId),
+              presets: project.presets.map((preset) =>
+                preset.reportsTo === agentId ? { ...preset, reportsTo: managerId } : preset,
+              ),
+              globalPresets: project.globalPresets.map((assignment) =>
+                assignment.reportsTo === agentId ? { ...assignment, reportsTo: managerId } : assignment,
+              ),
+            };
+          })
+        }
       />
       <TeamProjectChannels
         ids={props.project()?.channelIds ?? []}
@@ -434,6 +476,7 @@ function ProjectPresets(props: {
       <PresetList
         title={t("app.team.setup.projectPresets")}
         presets={props.project()?.presets ?? []}
+        capacityLabel={t("app.team.setup.capacity")}
         managers={managers()}
         relationships={relationships()}
         save={(preset, reportsTo) =>
@@ -721,18 +764,20 @@ function ProjectInstructions(props: {
             onInput={(event) => setCapacityDraft(event.currentTarget.value)}
           />
         </SettingsField>
-        <PresetManagerSelect
-          managers={props.managers}
-          relationships={props.relationships}
-          sourceId={props.assignment?.presetId}
-          value={manager()}
-          label={t("app.team.setup.reportsTo", { name: props.name })}
-          change={(id) =>
-            setDraft((next) => {
-              next.reportsTo = id;
-            })
-          }
-        />
+        <SettingsField label={t("app.team.setup.reportsTo", { name: props.name })}>
+          <PresetManagerSelect
+            managers={props.managers}
+            relationships={props.relationships}
+            sourceId={props.assignment?.presetId}
+            value={manager()}
+            label={t("app.team.setup.reportsTo", { name: props.name })}
+            change={(id) =>
+              setDraft((next) => {
+                next.reportsTo = id;
+              })
+            }
+          />
+        </SettingsField>
         <div class="team-setup-actions">
           <Button type="submit" size="sm">
             {t("app.team.setup.save")}

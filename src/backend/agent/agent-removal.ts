@@ -114,6 +114,13 @@ export class AgentRemoval {
     yield* removalStep(() => this.#deletable(agentId));
   });
 
+  readonly ensureTemporaryAgentDeletable = Effect.fn("AgentRemoval.ensureTemporaryAgentDeletable")(function* (
+    this: AgentRemoval,
+    agentId: string,
+  ) {
+    yield* removalStep(() => this.#deletable(agentId, true));
+  });
+
   readonly #deleteAgent = Effect.fn("AgentRemoval.delete")(function* (this: AgentRemoval, agentId: string) {
     const agent = yield* removalStep(() => this.#deletable(agentId));
     yield* Effect.acquireUseRelease(
@@ -181,16 +188,18 @@ export class AgentRemoval {
     );
   }
 
-  #deletable(agentId: string): AgentSummary | undefined {
+  #deletable(agentId: string, allowQueuedDeliveryCancellation = false): AgentSummary | undefined {
     if (this.#deleting.has(agentId)) throw new Error(sourceText("error.agent.deletionBusy"));
-    this.#assertIdle(agentId);
+    this.#assertIdle(agentId, allowQueuedDeliveryCancellation);
     return this.#store.list().find((entry) => entry.id === agentId);
   }
 
-  #assertIdle(agentId: string): void {
+  #assertIdle(agentId: string, allowQueuedDeliveryCancellation = false): void {
     const pendingWork = this.#hooks.usageLimitHolds(agentId)
       ? this.#mailbox.hasStartedDelivery(agentId) || this.#channels.queueHold(agentId) !== null
-      : this.#mailbox.hasUnfinishedDelivery(agentId);
+      : allowQueuedDeliveryCancellation
+        ? this.#mailbox.hasStartedDelivery(agentId)
+        : this.#mailbox.hasUnfinishedDelivery(agentId);
     if (
       pendingWork ||
       this.#conversation.anyWorkingSnapshot(agentId)?.activeTurnId ||

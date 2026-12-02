@@ -1,11 +1,13 @@
 import { LOCAL_SERVER_ID } from "@openbot/contracts/ipc";
 import {
+  applyTeamOrganizationAction,
   DEFAULT_PRESET_CAPACITY,
   EMPTY_TEAM_SETUP,
   normalizeTeamSetup,
   type TeamOrganizationSnapshot,
   type TeamSetup,
 } from "@openbot/contracts/team-organization";
+import { sourceText } from "@openbot/i18n/source";
 import { z } from "zod";
 import { teamSetupActions } from "./team-setup-actions";
 
@@ -21,6 +23,13 @@ const pendingKeys = new Map<string, number>();
 const setupKeys = new Set<string>();
 const serverByKey = new Map<string, string>();
 const initializationByKey = new Map<string, Promise<void>>();
+const pollingByKey = new Map<string, { count: number; timer: number }>();
+const reportedErrors = new Set<string>();
+
+interface TeamSetupErrorDetail {
+  key: string;
+  message?: string;
+}
 
 const presetSchema = z.object({
   id: z.string(),
@@ -58,6 +67,9 @@ const projectSchema = z.object({
         requestedByAgentId: z.string(),
         createdAt: z.string(),
         status: z.enum(["starting", "active", "completed"]),
+        completedAt: z.string().optional(),
+        deleteAfter: z.string().datetime({ offset: true }).optional(),
+        managerAgentId: z.string().nullable().optional(),
       }),
     )
     .default([]),
@@ -84,11 +96,24 @@ export function writeTeamSetup(key: string, setup: TeamSetup, serverId = LOCAL_S
   setupKeys.add(key);
   serverByKey.set(key, serverId);
   const previous = readTeamSetup(key);
+  const alreadyPending = (pendingKeys.get(key) ?? 0) > 0;
   const normalized = normalizeTeamSetup(structuredClone(setup));
+  const baseSnapshot = hostSnapshots.get(serverId);
+  if (!baseSnapshot) {
+    void initializeTeamSetup(key, serverId);
+    throw new Error(sourceText("error.team.teamOrganizationUnavailable"));
+  }
   const value = JSON.stringify(normalized);
   if (window.localStorage.getItem(key) === value) return;
-  void initializeTeamSetup(key, serverId);
   const actions = teamSetupActions(previous, normalized);
+  if (actions.length > 0) {
+    if (!alreadyPending && !sameTeamSetup(previous, baseSnapshot.setup)) {
+      cacheTeamSetup(key, baseSnapshot.setup);
+      throw new Error(sourceText("error.team.teamOrganizationChanged"));
+    }
+    const validationBase = alreadyPending ? previous : baseSnapshot.setup;
+    actions.reduce(applyTeamOrganizationAction, validationBase);
+  }
   cacheTeamSetup(key, normalized);
   if (
     actions.length === 0 ||
@@ -102,7 +127,15 @@ export function writeTeamSetup(key: string, setup: TeamSetup, serverId = LOCAL_S
     .then(async () => {
       await initializeTeamSetup(key, serverId);
       const base = hostSnapshots.get(serverId);
-      if (!base) return;
+      if (!base) {
+        reportTeamSetupError(key, new Error(sourceText("error.team.teamOrganizationServerUnavailable")));
+        return;
+      }
+      if (!sameTeamSetup(previous, base.setup)) {
+        acceptHostSnapshot(serverId, base);
+        reportTeamSetupError(key, new Error(sourceText("error.team.teamOrganizationChanged")));
+        return;
+      }
       try {
         const snapshot = await window.openbot.agent.mutateTeamOrganization(
           {
@@ -112,31 +145,37 @@ export function writeTeamSetup(key: string, setup: TeamSetup, serverId = LOCAL_S
           serverId,
         );
         acceptHostSnapshot(serverId, snapshot);
-      } catch {
+      } catch (error) {
         const latest = await window.openbot.agent.getTeamOrganization(serverId).catch(() => null);
         if (latest && latest.revision !== base.revision) {
           acceptHostSnapshot(serverId, latest);
-          try {
-            const rebased = await window.openbot.agent.mutateTeamOrganization(
-              {
-                expectedRevision: latest.revision,
-                action: { type: "batch", actions },
-              },
-              serverId,
-            );
-            acceptHostSnapshot(serverId, rebased);
-            return;
-          } catch {
-            const current = hostSnapshots.get(serverId);
-            if (current && current.revision > latest.revision) acceptHostSnapshot(serverId, current, true);
-            else acceptHostSnapshot(serverId, latest, true);
+          if (sameTeamSetup(base.setup, latest.setup)) {
+            try {
+              const rebased = await window.openbot.agent.mutateTeamOrganization(
+                {
+                  expectedRevision: latest.revision,
+                  action: { type: "batch", actions },
+                },
+                serverId,
+              );
+              acceptHostSnapshot(serverId, rebased);
+              return;
+            } catch (rebaseError) {
+              const current = hostSnapshots.get(serverId);
+              if (current && current.revision > latest.revision) acceptHostSnapshot(serverId, current);
+              else acceptHostSnapshot(serverId, latest);
+              reportTeamSetupError(key, rebaseError);
+              return;
+            }
           }
-        } else if (latest) acceptHostSnapshot(serverId, latest, true);
-        window.dispatchEvent(new CustomEvent<string>(TEAM_SETUP_ERROR, { detail: key }));
+          reportTeamSetupError(key, new Error(sourceText("error.team.teamOrganizationChanged")));
+          return;
+        } else if (latest) acceptHostSnapshot(serverId, latest);
+        reportTeamSetupError(key, error);
       }
     })
-    .catch(() => {
-      window.dispatchEvent(new CustomEvent<string>(TEAM_SETUP_ERROR, { detail: key }));
+    .catch((error: unknown) => {
+      reportTeamSetupError(key, error);
     })
     .finally(() => {
       const pending = (pendingKeys.get(key) ?? 1) - 1;
@@ -157,6 +196,9 @@ export async function initializeTeamSetup(key: string, serverId = LOCAL_SERVER_I
     initializationByKey.set(key, initializing);
   }
   await initializing;
+  if (!hostSnapshots.has(serverId) && initializationByKey.get(key) === initializing) {
+    initializationByKey.delete(key);
+  }
 }
 
 async function initializeTeamSetupFromHost(key: string, serverId: string): Promise<void> {
@@ -181,8 +223,37 @@ async function initializeTeamSetupFromHost(key: string, serverId: string): Promi
       hostListener = api.onTeamOrganizationChanged((changed) => acceptHostSnapshot(LOCAL_SERVER_ID, changed));
     }
   } catch {
-    window.dispatchEvent(new CustomEvent<string>(TEAM_SETUP_ERROR, { detail: key }));
+    reportTeamSetupError(key, new Error(sourceText("error.team.teamOrganizationLoadFailed")));
   }
+}
+
+async function refreshTeamSetup(key: string, serverId: string): Promise<void> {
+  const api = window.openbot?.agent;
+  if (!api?.getTeamOrganization) return;
+  try {
+    if (!hostSnapshots.has(serverId)) {
+      await initializeTeamSetup(key, serverId);
+      if (!hostSnapshots.has(serverId)) return;
+    }
+    const snapshot = await api.getTeamOrganization(serverId);
+    reportedErrors.delete(key);
+    acceptHostSnapshot(serverId, snapshot, !hasPendingWrites(serverId));
+  } catch (error) {
+    reportTeamSetupError(key, error);
+  }
+}
+
+function reportTeamSetupError(key: string, error: unknown): void {
+  if (reportedErrors.has(key)) return;
+  reportedErrors.add(key);
+  const message = error instanceof Error && error.message.trim() ? error.message : undefined;
+  const detail: TeamSetupErrorDetail = message ? { key, message } : { key };
+  window.dispatchEvent(new CustomEvent<TeamSetupErrorDetail>(TEAM_SETUP_ERROR, { detail }));
+}
+
+function isTeamSetupErrorDetail(value: unknown): value is TeamSetupErrorDetail {
+  if (typeof value !== "object" || value === null || !("key" in value)) return false;
+  return typeof value.key === "string" && (!("message" in value) || typeof value.message === "string");
 }
 
 function acceptHostSnapshot(serverId: string, snapshot: TeamOrganizationSnapshot, force = false): void {
@@ -196,6 +267,14 @@ function acceptHostSnapshot(serverId: string, snapshot: TeamOrganizationSnapshot
   }
 }
 
+function hasPendingWrites(serverId: string): boolean {
+  return [...setupKeys].some((key) => serverByKey.get(key) === serverId && (pendingKeys.get(key) ?? 0) > 0);
+}
+
+function sameTeamSetup(left: TeamSetup, right: TeamSetup): boolean {
+  return JSON.stringify(normalizeTeamSetup(left)) === JSON.stringify(normalizeTeamSetup(right));
+}
+
 function cacheTeamSetup(key: string, setup: TeamSetup): void {
   const value = JSON.stringify(normalizeTeamSetup(setup));
   if (window.localStorage.getItem(key) === value) return;
@@ -203,7 +282,7 @@ function cacheTeamSetup(key: string, setup: TeamSetup): void {
   queueMicrotask(() => window.dispatchEvent(new CustomEvent<string>(TEAM_SETUP_CHANGED, { detail: key })));
 }
 
-export function watchTeamSetup(key: string, refresh: () => void, failed?: () => void): () => void {
+export function watchTeamSetup(key: string, refresh: () => void, failed?: (message?: string) => void): () => void {
   const onStorage = (event: StorageEvent) => {
     if (event.key === null || event.key === key) refresh();
   };
@@ -211,14 +290,26 @@ export function watchTeamSetup(key: string, refresh: () => void, failed?: () => 
     if (event instanceof CustomEvent && event.detail === key) refresh();
   };
   const onError = (event: Event) => {
-    if (event instanceof CustomEvent && event.detail === key) failed?.();
+    if (event instanceof CustomEvent && isTeamSetupErrorDetail(event.detail) && event.detail.key === key) {
+      failed?.(event.detail.message);
+    }
   };
   window.addEventListener("storage", onStorage);
   window.addEventListener(TEAM_SETUP_CHANGED, onLocalChange);
   window.addEventListener(TEAM_SETUP_ERROR, onError);
+  const serverId = serverByKey.get(key) ?? LOCAL_SERVER_ID;
+  const polling = pollingByKey.get(key);
+  if (polling) polling.count += 1;
+  else
+    pollingByKey.set(key, { count: 1, timer: window.setInterval(() => void refreshTeamSetup(key, serverId), 5_000) });
   return () => {
     window.removeEventListener("storage", onStorage);
     window.removeEventListener(TEAM_SETUP_CHANGED, onLocalChange);
     window.removeEventListener(TEAM_SETUP_ERROR, onError);
+    const current = pollingByKey.get(key);
+    if (current && current.count <= 1) {
+      window.clearInterval(current.timer);
+      pollingByKey.delete(key);
+    } else if (current) current.count -= 1;
   };
 }

@@ -8,14 +8,16 @@ import {
   type ProjectChartNode,
   type ProjectMember,
   projectChart,
-  removeProjectMember,
 } from "./team-project-members";
 
 const PROJECT_ROOT = "project-root";
 
 export function TeamProjectMembers(props: {
   members: ProjectMember[];
+  managers: { id: string; name: string }[];
+  relationships: ProjectMember[];
   save: (update: (members: ProjectMember[]) => ProjectMember[]) => boolean;
+  remove: (agentId: string) => boolean;
 }) {
   const { t } = useText();
   const { agentList } = useAgents();
@@ -27,7 +29,8 @@ export function TeamProjectMembers(props: {
       .filter(({ id }) => !props.members.some((member) => member.agentId === id))
       .map(({ id }) => id),
   );
-  const chart = createMemo(() => projectChart(props.members));
+  const chart = createMemo(() => projectChart(props.relationships));
+  const reportingName = (id: string) => props.managers.find((manager) => manager.id === id)?.name ?? agentName(id);
 
   function addMember(): void {
     const agentId = pickedAgent();
@@ -42,7 +45,7 @@ export function TeamProjectMembers(props: {
 
   function setManager(agentId: string, managerId: string): void {
     props.save((members) => {
-      if (managerId !== PROJECT_ROOT && !canReportTo(members, agentId, managerId)) return members;
+      if (managerId !== PROJECT_ROOT && !canReportTo(props.relationships, agentId, managerId)) return members;
       return members.map((member) =>
         member.agentId === agentId ? { ...member, reportsTo: managerId === PROJECT_ROOT ? null : managerId } : member,
       );
@@ -72,12 +75,12 @@ export function TeamProjectMembers(props: {
             {(member, index) => {
               const managerOptions = createMemo(() => [
                 PROJECT_ROOT,
-                ...props.members
-                  .filter(({ agentId }) => canReportTo(props.members, member.agentId, agentId))
-                  .map(({ agentId }) => agentId),
+                ...props.managers
+                  .filter(({ id }) => canReportTo(props.relationships, member.agentId, id))
+                  .map(({ id }) => id),
               ]);
               const managerName = (id: string) =>
-                id === PROJECT_ROOT ? t("app.team.setup.projectRoot") : agentName(id);
+                id === PROJECT_ROOT ? t("app.team.setup.projectRoot") : reportingName(id);
               return (
                 <li class="team-setup-heading">
                   <strong>{agentName(member.agentId)}</strong>
@@ -117,7 +120,8 @@ export function TeamProjectMembers(props: {
                       type="button"
                       variant="ghost"
                       size="sm"
-                      onClick={() => props.save((members) => removeProjectMember(members, member.agentId))}
+                      aria-label={t("app.team.setup.removeAgentNamed", { name: agentName(member.agentId) })}
+                      onClick={() => props.remove(member.agentId)}
                     >
                       {t("app.team.setup.removeAgent")}
                     </Button>
@@ -127,8 +131,10 @@ export function TeamProjectMembers(props: {
             }}
           </For>
         </ul>
+      </Show>
+      <Show when={props.relationships.length}>
         <h3>{t("app.team.setup.reportingLines")}</h3>
-        <ChartBranch nodes={chart()} name={agentName} />
+        <ChartBranch nodes={chart()} name={reportingName} />
       </Show>
     </section>
   );

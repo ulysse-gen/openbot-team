@@ -1,6 +1,7 @@
 import { type DynamicRecord, isDynamicRecord } from "./runtime-values";
 
 export const DEFAULT_PRESET_CAPACITY = 1;
+export const TEAM_WORKER_REVIEW_COOLDOWN_MS = 24 * 60 * 60 * 1000;
 export const TEAM_ORGANIZATION_CAPABILITY = "team-organization-v1";
 
 export interface AgentPreset {
@@ -24,6 +25,9 @@ export interface TeamAssignmentInstance {
   requestedByAgentId: string;
   createdAt: string;
   status: "starting" | "active" | "completed";
+  completedAt?: string;
+  deleteAfter?: string;
+  managerAgentId?: string | null;
 }
 
 export interface TeamProject {
@@ -63,6 +67,7 @@ export type TeamOrganizationAction =
   | { type: "replace"; setup: TeamSetup }
   | { type: "project:create"; project: TeamProject }
   | { type: "project:update"; projectId: string; patch: TeamProjectPatch }
+  | { type: "projects:update"; updates: Array<{ projectId: string; patch: TeamProjectPatch }> }
   | { type: "project:move"; projectId: string; direction: -1 | 1 }
   | { type: "project:delete"; projectId: string }
   | { type: "preset:save-global"; preset: AgentPreset }
@@ -82,14 +87,16 @@ export type TeamOrganizationAction =
       projectId: string;
       instance: Omit<TeamAssignmentInstance, "agentId" | "status">;
     }
+  | { type: "instance:attach"; projectId: string; instanceId: string; agentId: string }
   | {
       type: "instance:activate";
       projectId: string;
       instanceId: string;
       agentId: string;
       reportsTo: string | null;
+      managerAgentId: string | null;
     }
-  | { type: "instance:complete"; instanceId: string }
+  | { type: "instance:complete"; instanceId: string; completedAt?: string; deleteAfter?: string }
   | { type: "instance:remove"; instanceId: string }
   | { type: "preferences:update"; groupSidebar?: boolean; graphOrder?: TeamSetup["graphOrder"] };
 
@@ -118,16 +125,186 @@ export function isTeamOrganizationSnapshot(value: unknown): value is TeamOrganiz
   );
 }
 
+function copyPreset(preset: AgentPreset): AgentPreset {
+  return { id: preset.id, name: preset.name, instructions: preset.instructions, capacity: preset.capacity };
+}
+
+function copyProject(project: TeamProject): TeamProject {
+  return {
+    id: project.id,
+    serverId: project.serverId,
+    name: project.name,
+    repository: project.repository,
+    instructions: project.instructions,
+    globalPresets: project.globalPresets.map((assignment) => ({
+      presetId: assignment.presetId,
+      instructions: assignment.instructions,
+      capacity: assignment.capacity,
+      reportsTo: assignment.reportsTo,
+    })),
+    presets: project.presets.map((preset) => ({ ...copyPreset(preset), reportsTo: preset.reportsTo })),
+    kind: project.kind,
+    parentId: project.parentId,
+    folderId: project.folderId,
+    channelIds: [...project.channelIds],
+    members: project.members.map(({ agentId, reportsTo }) => ({ agentId, reportsTo })),
+    instances: project.instances.map((instance) => ({
+      id: instance.id,
+      presetId: instance.presetId,
+      agentId: instance.agentId,
+      requestedByAgentId: instance.requestedByAgentId,
+      createdAt: instance.createdAt,
+      status: instance.status,
+      ...(instance.completedAt === undefined ? {} : { completedAt: instance.completedAt }),
+      ...(instance.deleteAfter === undefined ? {} : { deleteAfter: instance.deleteAfter }),
+      ...(instance.managerAgentId === undefined ? {} : { managerAgentId: instance.managerAgentId }),
+    })),
+  };
+}
+
+function copySetup(setup: TeamSetup): TeamSetup {
+  return {
+    globalPresets: setup.globalPresets.map(copyPreset),
+    projects: setup.projects.map(copyProject),
+    groupSidebar: setup.groupSidebar,
+    graphOrder: setup.graphOrder,
+  };
+}
+
+function copyAction(action: TeamOrganizationAction): TeamOrganizationAction {
+  switch (action.type) {
+    case "batch":
+      return { type: "batch", actions: action.actions.map(copyAction) };
+    case "replace":
+      return { type: action.type, setup: copySetup(action.setup) };
+    case "project:create":
+      return { type: action.type, project: copyProject(action.project) };
+    case "project:update":
+      return { type: action.type, projectId: action.projectId, patch: { ...action.patch } };
+    case "projects:update":
+      return {
+        type: action.type,
+        updates: action.updates.map((update) => ({ ...update, patch: { ...update.patch } })),
+      };
+    case "project:move":
+      return { type: action.type, projectId: action.projectId, direction: action.direction };
+    case "project:delete":
+      return { type: action.type, projectId: action.projectId };
+    case "preset:delete-global":
+      return { type: action.type, presetId: action.presetId };
+    case "preset:save-global":
+      return { type: action.type, preset: copyPreset(action.preset) };
+    case "preset:assign-global":
+      return {
+        type: action.type,
+        projectId: action.projectId,
+        assignment: {
+          presetId: action.assignment.presetId,
+          instructions: action.assignment.instructions,
+          capacity: action.assignment.capacity,
+          reportsTo: action.assignment.reportsTo,
+        },
+      };
+    case "preset:unassign-global":
+    case "preset:delete-local":
+      return { type: action.type, projectId: action.projectId, presetId: action.presetId };
+    case "preset:save-local":
+      return {
+        type: action.type,
+        projectId: action.projectId,
+        preset: { ...copyPreset(action.preset), reportsTo: action.preset.reportsTo },
+      };
+    case "agent:assign":
+      return {
+        type: action.type,
+        projectId: action.projectId,
+        agentId: action.agentId,
+        ...(action.reportsTo === undefined ? {} : { reportsTo: action.reportsTo }),
+      };
+    case "agent:move":
+      return { type: action.type, projectId: action.projectId, agentId: action.agentId, direction: action.direction };
+    case "agent:unassign":
+      return { type: action.type, projectId: action.projectId, agentId: action.agentId };
+    case "agent:deleted":
+      return { type: action.type, agentId: action.agentId };
+    case "channel:assign":
+      return { type: action.type, projectId: action.projectId, channelId: action.channelId, assigned: action.assigned };
+    case "channel:move":
+      return {
+        type: action.type,
+        projectId: action.projectId,
+        channelId: action.channelId,
+        direction: action.direction,
+      };
+    case "instance:reserve":
+      return {
+        type: action.type,
+        projectId: action.projectId,
+        instance: {
+          id: action.instance.id,
+          presetId: action.instance.presetId,
+          requestedByAgentId: action.instance.requestedByAgentId,
+          createdAt: action.instance.createdAt,
+          ...(action.instance.managerAgentId === undefined ? {} : { managerAgentId: action.instance.managerAgentId }),
+        },
+      };
+    case "instance:attach":
+      return { type: action.type, projectId: action.projectId, instanceId: action.instanceId, agentId: action.agentId };
+    case "instance:activate":
+      return {
+        type: action.type,
+        projectId: action.projectId,
+        instanceId: action.instanceId,
+        agentId: action.agentId,
+        reportsTo: action.reportsTo,
+        managerAgentId: action.managerAgentId,
+      };
+    case "instance:complete":
+      return {
+        type: action.type,
+        instanceId: action.instanceId,
+        ...(action.completedAt === undefined ? {} : { completedAt: action.completedAt }),
+        ...(action.deleteAfter === undefined ? {} : { deleteAfter: action.deleteAfter }),
+      };
+    case "instance:remove":
+      return { type: action.type, instanceId: action.instanceId };
+    case "preferences:update":
+      return {
+        type: action.type,
+        ...(action.groupSidebar === undefined ? {} : { groupSidebar: action.groupSidebar }),
+        ...(action.graphOrder === undefined ? {} : { graphOrder: action.graphOrder }),
+      };
+  }
+}
+
 export function decodeTeamOrganizationSnapshot(value: unknown): TeamOrganizationSnapshot {
   if (!isTeamOrganizationSnapshot(value)) throw new Error("Invalid team organization snapshot.");
-  return { revision: value.revision, setup: normalizeTeamSetup(value.setup) };
+  return { revision: value.revision, setup: copySetup(normalizeTeamSetup(value.setup)) };
 }
 
 export function decodeTeamOrganizationMutation(value: unknown): TeamOrganizationMutation {
   if (!isRecord(value) || !isSafeRevision(value.expectedRevision) || !isTeamOrganizationAction(value.action)) {
     throw new Error("Invalid team organization change.");
   }
-  return { expectedRevision: value.expectedRevision, action: value.action };
+  return { expectedRevision: value.expectedRevision, action: copyAction(value.action) };
+}
+
+export function decodeTeamOrganizationApiMutation(value: unknown): TeamOrganizationMutation {
+  const mutation = decodeTeamOrganizationMutation(value);
+  if (!isTeamOrganizationApiAction(mutation.action)) throw new Error("Invalid team organization API action.");
+  return mutation;
+}
+
+export function isTeamOrganizationApiAction(action: TeamOrganizationAction): boolean {
+  if (action.type === "batch") return action.actions.every(isTeamOrganizationApiAction);
+  return !(
+    action.type === "agent:deleted" ||
+    action.type === "instance:reserve" ||
+    action.type === "instance:attach" ||
+    action.type === "instance:activate" ||
+    action.type === "instance:complete" ||
+    action.type === "instance:remove"
+  );
 }
 
 export function isTeamOrganizationAction(value: unknown): value is TeamOrganizationAction {
@@ -146,6 +323,15 @@ export function isTeamOrganizationAction(value: unknown): value is TeamOrganizat
       return isTeamProject(value.project);
     case "project:update":
       return typeof value.projectId === "string" && isProjectPatch(value.patch);
+    case "projects:update":
+      return (
+        Array.isArray(value.updates) &&
+        value.updates.length > 0 &&
+        value.updates.length <= 2048 &&
+        value.updates.every(
+          (update) => isRecord(update) && typeof update.projectId === "string" && isProjectPatch(update.patch),
+        )
+      );
     case "project:move":
       return typeof value.projectId === "string" && (value.direction === -1 || value.direction === 1);
     case "project:delete":
@@ -204,16 +390,29 @@ export function isTeamOrganizationAction(value: unknown): value is TeamOrganizat
         typeof value.instance.id === "string" &&
         typeof value.instance.presetId === "string" &&
         typeof value.instance.requestedByAgentId === "string" &&
-        typeof value.instance.createdAt === "string"
+        typeof value.instance.createdAt === "string" &&
+        (value.instance.managerAgentId === undefined ||
+          value.instance.managerAgentId === null ||
+          typeof value.instance.managerAgentId === "string")
       );
     case "instance:activate":
       return (
         typeof value.projectId === "string" &&
         typeof value.instanceId === "string" &&
         typeof value.agentId === "string" &&
-        (value.reportsTo === null || typeof value.reportsTo === "string")
+        (value.reportsTo === null || typeof value.reportsTo === "string") &&
+        (value.managerAgentId === null || typeof value.managerAgentId === "string")
+      );
+    case "instance:attach":
+      return (
+        typeof value.projectId === "string" && typeof value.instanceId === "string" && typeof value.agentId === "string"
       );
     case "instance:complete":
+      return (
+        typeof value.instanceId === "string" &&
+        (value.completedAt === undefined || isValidTimestamp(value.completedAt)) &&
+        (value.deleteAfter === undefined || isValidTimestamp(value.deleteAfter))
+      );
     case "instance:remove":
       return typeof value.instanceId === "string";
     case "preferences:update":
@@ -295,6 +494,11 @@ function isTeamProject(value: unknown): value is TeamProject {
             (instance.agentId === null || typeof instance.agentId === "string") &&
             typeof instance.requestedByAgentId === "string" &&
             typeof instance.createdAt === "string" &&
+            (instance.completedAt === undefined || isValidTimestamp(instance.completedAt)) &&
+            (instance.deleteAfter === undefined || isValidTimestamp(instance.deleteAfter)) &&
+            (instance.managerAgentId === undefined ||
+              instance.managerAgentId === null ||
+              typeof instance.managerAgentId === "string") &&
             (instance.status === "starting" || instance.status === "active" || instance.status === "completed"),
         )))
   ) {
@@ -331,7 +535,6 @@ export function normalizeTeamSetup(setup: TeamSetup): TeamSetup {
   };
   const globalPresets = unique(setup.globalPresets, (entry) => entry.id);
   const projects = unique(setup.projects, (entry) => entry.id);
-  const limits = new Map(globalPresets.map(({ id, capacity }) => [id, capacity]));
   const byId = new Map(projects.map((project) => [project.id, project]));
 
   function validParent(project: TeamProject): string | null {
@@ -351,10 +554,7 @@ export function normalizeTeamSetup(setup: TeamSetup): TeamSetup {
     projects: projects.map((project) => {
       const orderedMembers = unique(project.members, (member) => member.agentId);
       const instances = unique(project.instances ?? [], (instance) => instance.id);
-      const globalAssignments = unique(project.globalPresets, (entry) => entry.presetId).flatMap((entry) => {
-        const limit = limits.get(entry.presetId);
-        return limit === undefined ? [] : [{ ...entry, capacity: Math.min(entry.capacity, limit) }];
-      });
+      const globalAssignments = unique(project.globalPresets, (entry) => entry.presetId).map((entry) => ({ ...entry }));
       const localPresets = unique(project.presets, (preset) => preset.id);
       const reportableIds = new Set([
         ...orderedMembers.map(({ agentId }) => agentId),
@@ -411,6 +611,7 @@ export function applyTeamOrganizationAction(setup: TeamSetup, action: TeamOrgani
     }
     case "replace": {
       assertReplaceSetup(action.setup);
+      assertUniqueProjectNames(action.setup.projects);
       next = normalizeTeamSetup(action.setup);
       assertRetainedInstances(setup, next);
       for (const project of next.projects) {
@@ -445,8 +646,10 @@ export function applyTeamOrganizationAction(setup: TeamSetup, action: TeamOrgani
       ) {
         throw new Error("Create the project or team first, then assign its presets, agents, and channels.");
       }
-      assertUniqueSetupIds({ ...setup, projects: [...setup.projects, project] });
-      next = { ...setup, projects: [...setup.projects, project] };
+      const projects = [...setup.projects, project];
+      assertUniqueSetupIds({ ...setup, projects });
+      assertUniqueProjectNames(projects);
+      next = { ...setup, projects };
       break;
     }
     case "project:update": {
@@ -462,6 +665,24 @@ export function applyTeamOrganizationAction(setup: TeamSetup, action: TeamOrgani
       );
       const projects = [...setup.projects];
       projects[index] = { ...current, ...action.patch };
+      assertUniqueProjectNames(projects);
+      next = { ...setup, projects };
+      break;
+    }
+    case "projects:update": {
+      const seen = new Set<string>();
+      const projects = [...setup.projects];
+      for (const update of action.updates) {
+        if (seen.has(update.projectId)) throw new Error("Update each project or team only once per change.");
+        seen.add(update.projectId);
+        const index = projectIndex(update.projectId);
+        const current = projects[index];
+        if (!current) throw new Error("Project or team not found.");
+        if (update.patch.name !== undefined) assertProjectName(update.patch.name);
+        projects[index] = { ...current, ...update.patch };
+      }
+      for (const project of projects) assertParent(projects, project.id, project.serverId, project.parentId);
+      assertUniqueProjectNames(projects);
       next = { ...setup, projects };
       break;
     }
@@ -470,7 +691,11 @@ export function applyTeamOrganizationAction(setup: TeamSetup, action: TeamOrgani
       const project = setup.projects[index];
       if (!project) throw new Error("Project or team not found.");
       const siblings = setup.projects.flatMap((entry, siblingIndex) =>
-        entry.serverId === project.serverId && entry.parentId === project.parentId ? [siblingIndex] : [],
+        entry.serverId === project.serverId &&
+        entry.parentId === project.parentId &&
+        entry.folderId === project.folderId
+          ? [siblingIndex]
+          : [],
       );
       const siblingIndex = siblings.indexOf(index);
       const target = siblings[siblingIndex + action.direction];
@@ -497,10 +722,13 @@ export function applyTeamOrganizationAction(setup: TeamSetup, action: TeamOrgani
     case "preset:save-global": {
       assertPreset(action.preset);
       for (const project of setup.projects) {
+        const assignment = project.globalPresets.find(({ presetId }) => presetId === action.preset.id);
+        if (assignment && assignment.capacity > action.preset.capacity) {
+          throw new Error("Lower the project preset limits before reducing the global preset limit.");
+        }
         const activeCount = project.instances.filter(
           (instance) => instance.presetId === action.preset.id && instance.status !== "completed",
         ).length;
-        const assignment = project.globalPresets.find(({ presetId }) => presetId === action.preset.id);
         if (assignment && activeCount > action.preset.capacity) {
           throw new Error("The global preset limit is below its active agent count.");
         }
@@ -520,6 +748,7 @@ export function applyTeamOrganizationAction(setup: TeamSetup, action: TeamOrgani
       ) {
         throw new Error("Remove this preset from its projects and teams before deleting it.");
       }
+      for (const project of setup.projects) assertNoReportees(project, action.presetId);
       if (
         setup.projects.some((project) => project.instances.some((instance) => instance.presetId === action.presetId))
       ) {
@@ -562,6 +791,7 @@ export function applyTeamOrganizationAction(setup: TeamSetup, action: TeamOrgani
       const index = projectIndex(action.projectId);
       const project = setup.projects[index];
       if (!project) throw new Error("Project or team not found.");
+      assertNoReportees(project, action.presetId);
       if (project.instances.some((instance) => instance.presetId === action.presetId)) {
         throw new Error("Remove agents started from this preset before unassigning it.");
       }
@@ -606,6 +836,7 @@ export function applyTeamOrganizationAction(setup: TeamSetup, action: TeamOrgani
       if (project.instances.some((instance) => instance.presetId === action.presetId)) {
         throw new Error("Complete agents started from this preset before deleting it.");
       }
+      assertNoReportees(project, action.presetId);
       const projects = [...setup.projects];
       projects[index] = { ...project, presets: project.presets.filter(({ id }) => id !== action.presetId) };
       next = { ...setup, projects };
@@ -615,6 +846,15 @@ export function applyTeamOrganizationAction(setup: TeamSetup, action: TeamOrgani
       const index = projectIndex(action.projectId);
       const project = setup.projects[index];
       if (!project) throw new Error("Project or team not found.");
+      const instanceProject = setup.projects.find((candidate) =>
+        candidate.instances.some((instance) => instance.agentId === action.agentId),
+      );
+      if (
+        instanceProject &&
+        (instanceProject.id !== project.id || !project.members.some(({ agentId }) => agentId === action.agentId))
+      ) {
+        throw new Error("Temporary project agents can only be assigned through their lifecycle tools.");
+      }
       assertReporting(project, action.agentId, action.reportsTo ?? null);
       const members = [
         ...(project.members.some(({ agentId }) => agentId === action.agentId)
@@ -653,6 +893,7 @@ export function applyTeamOrganizationAction(setup: TeamSetup, action: TeamOrgani
       if (project.instances.some((instance) => instance.agentId === action.agentId)) {
         throw new Error("Remove this agent's assignment record before unassigning it.");
       }
+      assertNoReportees(project, action.agentId);
       const projects = [...setup.projects];
       projects[index] = { ...project, members: project.members.filter(({ agentId }) => agentId !== action.agentId) };
       next = { ...setup, projects };
@@ -661,11 +902,30 @@ export function applyTeamOrganizationAction(setup: TeamSetup, action: TeamOrgani
     case "agent:deleted": {
       next = {
         ...setup,
-        projects: setup.projects.map((project) => ({
-          ...project,
-          members: project.members.filter(({ agentId }) => agentId !== action.agentId),
-          instances: project.instances.filter(({ agentId }) => agentId !== action.agentId),
-        })),
+        projects: setup.projects.map((project) => {
+          const inheritedManager = project.members.find(({ agentId }) => agentId === action.agentId)?.reportsTo ?? null;
+          return {
+            ...project,
+            members: project.members
+              .filter(({ agentId }) => agentId !== action.agentId)
+              .map((member) =>
+                member.reportsTo === action.agentId ? { ...member, reportsTo: inheritedManager } : member,
+              ),
+            presets: project.presets.map((preset) =>
+              preset.reportsTo === action.agentId ? { ...preset, reportsTo: inheritedManager } : preset,
+            ),
+            globalPresets: project.globalPresets.map((assignment) =>
+              assignment.reportsTo === action.agentId ? { ...assignment, reportsTo: inheritedManager } : assignment,
+            ),
+            instances: project.instances
+              .filter(({ agentId }) => agentId !== action.agentId)
+              .map((instance) =>
+                instance.managerAgentId === action.agentId
+                  ? { ...instance, managerAgentId: inheritedManager }
+                  : instance,
+              ),
+          };
+        }),
       };
       break;
     }
@@ -707,6 +967,10 @@ export function applyTeamOrganizationAction(setup: TeamSetup, action: TeamOrgani
         throw new Error("Agent request already exists.");
       const capacity = assignmentCapacity(setup, project, action.instance.presetId);
       if (capacity === null) throw new Error("This preset is not assigned to the project or team.");
+      const assignment = project.globalPresets.find(({ presetId }) => presetId === action.instance.presetId);
+      const localPreset = project.presets.find(({ id }) => id === action.instance.presetId);
+      const reportsTo = assignment?.reportsTo ?? localPreset?.reportsTo ?? null;
+      assertResolvedReportingTarget(project, reportsTo, action.instance.managerAgentId ?? null);
       const activeCount = project.instances.filter(
         (instance) => instance.presetId === action.instance.presetId && instance.status !== "completed",
       ).length;
@@ -725,20 +989,47 @@ export function applyTeamOrganizationAction(setup: TeamSetup, action: TeamOrgani
       if (!project) throw new Error("Project or team not found.");
       const instance = project.instances.find(({ id }) => id === action.instanceId);
       if (instance?.status !== "starting") throw new Error("Agent request is no longer starting.");
+      if (instance.agentId !== action.agentId) throw new Error("The temporary agent changed while it was starting.");
       const assignment = project.globalPresets.find(({ presetId }) => presetId === instance.presetId);
       const localPreset = project.presets.find(({ id }) => id === instance.presetId);
       const reportsTo = assignment?.reportsTo ?? localPreset?.reportsTo ?? null;
       if (reportsTo !== action.reportsTo)
         throw new Error("The preset reporting line changed while its agent was starting.");
-      assertReporting(project, action.agentId, reportsTo);
+      if (instance.managerAgentId !== undefined && instance.managerAgentId !== action.managerAgentId)
+        throw new Error("The manager agent changed while this temporary agent was starting.");
+      assertResolvedReportingTarget(project, reportsTo, action.managerAgentId);
+      assertReporting(project, action.agentId, action.managerAgentId);
       const projects = [...setup.projects];
       projects[index] = {
         ...project,
         members: project.members.some(({ agentId }) => agentId === action.agentId)
-          ? project.members.map((member) => (member.agentId === action.agentId ? { ...member, reportsTo } : member))
-          : [...project.members, { agentId: action.agentId, reportsTo }],
+          ? project.members.map((member) =>
+              member.agentId === action.agentId ? { ...member, reportsTo: action.managerAgentId } : member,
+            )
+          : [...project.members, { agentId: action.agentId, reportsTo: action.managerAgentId }],
         instances: project.instances.map((item) =>
-          item.id === action.instanceId ? { ...item, agentId: action.agentId, status: "active" } : item,
+          item.id === action.instanceId
+            ? { ...item, agentId: action.agentId, status: "active", managerAgentId: action.managerAgentId }
+            : item,
+        ),
+      };
+      next = { ...setup, projects };
+      break;
+    }
+    case "instance:attach": {
+      const index = projectIndex(action.projectId);
+      const project = setup.projects[index];
+      if (!project) throw new Error("Project or team not found.");
+      const instance = project.instances.find(({ id }) => id === action.instanceId);
+      if (instance?.status !== "starting" || instance.agentId !== null)
+        throw new Error("Agent request is no longer waiting for its agent.");
+      if (project.instances.some(({ agentId }) => agentId === action.agentId))
+        throw new Error("This agent is already assigned to a temporary request.");
+      const projects = [...setup.projects];
+      projects[index] = {
+        ...project,
+        instances: project.instances.map((item) =>
+          item.id === action.instanceId ? { ...item, agentId: action.agentId } : item,
         ),
       };
       next = { ...setup, projects };
@@ -753,7 +1044,16 @@ export function applyTeamOrganizationAction(setup: TeamSetup, action: TeamOrgani
       projects[index] = {
         ...project,
         instances: project.instances.map((item) =>
-          item.id === action.instanceId ? { ...item, status: "completed" } : item,
+          item.id === action.instanceId
+            ? {
+                ...item,
+                status: "completed",
+                completedAt: item.completedAt ?? action.completedAt ?? new Date().toISOString(),
+                ...(action.deleteAfter === undefined
+                  ? {}
+                  : { deleteAfter: earlierTimestamp(item.deleteAfter, action.deleteAfter) }),
+              }
+            : item,
         ),
       };
       next = { ...setup, projects };
@@ -785,7 +1085,10 @@ export function applyTeamOrganizationAction(setup: TeamSetup, action: TeamOrgani
       break;
   }
 
-  return normalizeTeamSetup(next);
+  const normalized = normalizeTeamSetup(next);
+  assertUniqueSetupIds(normalized);
+  assertUniqueProjectNames(normalized.projects);
+  return normalized;
 }
 
 function assignmentCapacity(setup: TeamSetup, project: TeamProject, presetId: string): number | null {
@@ -799,6 +1102,39 @@ function assignmentCapacity(setup: TeamSetup, project: TeamProject, presetId: st
 function assertProjectName(name: string): void {
   if (name.trim().length === 0 || name.length > 120)
     throw new Error("Project and team names must be 1 to 120 characters.");
+}
+
+function isValidTimestamp(value: unknown): value is string {
+  return typeof value === "string" && value.length > 0 && Number.isFinite(Date.parse(value));
+}
+
+function earlierTimestamp(current: string | undefined, requested: string): string {
+  if (!current) return requested;
+  return Date.parse(current) <= Date.parse(requested) ? current : requested;
+}
+
+function assertUniqueProjectNames(projects: readonly TeamProject[]): void {
+  const names = new Set<string>();
+  for (const project of projects) {
+    const key = JSON.stringify([
+      project.serverId,
+      project.parentId,
+      project.folderId,
+      project.name.trim().toLowerCase(),
+    ]);
+    if (names.has(key)) throw new Error("A project or team with this name already exists in this location.");
+    names.add(key);
+  }
+}
+
+function assertNoReportees(project: TeamProject, managerId: string): void {
+  if (
+    project.members.some(({ reportsTo }) => reportsTo === managerId) ||
+    project.presets.some(({ reportsTo }) => reportsTo === managerId) ||
+    project.globalPresets.some(({ reportsTo }) => reportsTo === managerId)
+  ) {
+    throw new Error("Reassign this manager's agents and presets before removing it.");
+  }
 }
 
 function assertPreset(preset: AgentPreset): void {
@@ -838,6 +1174,8 @@ function assertUniqueSetupIds(setup: TeamSetup): void {
     }
     const memberIds = new Set<string>();
     for (const member of project.members) {
+      if (globalIds.has(member.agentId) || presetIds.has(member.agentId))
+        throw new Error("Agent and preset ids must differ in a project or team.");
       if (memberIds.has(member.agentId)) throw new Error("Agent assignments must be unique in a project or team.");
       memberIds.add(member.agentId);
     }
@@ -860,17 +1198,31 @@ function assertRetainedInstances(current: TeamSetup, next: TeamSetup): void {
     for (const instance of project.instances) {
       const retained = next.projects
         .find(({ id }) => id === project.id)
-        ?.instances.some((candidate) => JSON.stringify(candidate) === JSON.stringify(instance));
+        ?.instances.some((candidate) => sameInstance(candidate, instance));
       if (!retained) throw new Error("Temporary agent assignments can only be changed by their lifecycle tools.");
     }
   }
   for (const project of next.projects) {
     for (const instance of project.instances) {
       const currentInstance = currentInstances.get(JSON.stringify([project.id, instance.id]));
-      if (!currentInstance || JSON.stringify(currentInstance) !== JSON.stringify(instance))
+      if (!currentInstance || !sameInstance(currentInstance, instance))
         throw new Error("Temporary agent assignments can only be changed by their lifecycle tools.");
     }
   }
+}
+
+function sameInstance(left: TeamAssignmentInstance, right: TeamAssignmentInstance): boolean {
+  return (
+    left.id === right.id &&
+    left.presetId === right.presetId &&
+    left.agentId === right.agentId &&
+    left.requestedByAgentId === right.requestedByAgentId &&
+    left.createdAt === right.createdAt &&
+    left.status === right.status &&
+    (left.completedAt ?? null) === (right.completedAt ?? null) &&
+    (left.deleteAfter ?? null) === (right.deleteAfter ?? null) &&
+    (left.managerAgentId ?? null) === (right.managerAgentId ?? null)
+  );
 }
 
 function assertParent(
@@ -906,8 +1258,29 @@ function assertReporting(project: TeamProject, sourceId: string, managerId: stri
   }
 }
 
+function assertResolvedReportingTarget(
+  project: TeamProject,
+  configuredTarget: string | null,
+  managerAgentId: string | null,
+): void {
+  if (configuredTarget === null) {
+    if (managerAgentId !== null) throw new Error("This preset has no configured reporting target.");
+    return;
+  }
+  if (project.members.some(({ agentId }) => agentId === configuredTarget)) {
+    if (managerAgentId !== configuredTarget) throw new Error("The agent must report to its assigned manager.");
+    return;
+  }
+  const activeManager = project.instances.some(
+    (instance) =>
+      instance.presetId === configuredTarget && instance.agentId === managerAgentId && instance.status === "active",
+  );
+  if (!activeManager) throw new Error("Choose an active agent from the configured manager preset.");
+}
+
 function assertReplaceSetup(setup: TeamSetup): void {
   assertUniqueSetupIds(setup);
+  assertUniqueProjectNames(setup.projects);
   const globalPresets = new Map(setup.globalPresets.map((preset) => [preset.id, preset]));
   for (const preset of setup.globalPresets) assertPreset(preset);
   for (const project of setup.projects) {

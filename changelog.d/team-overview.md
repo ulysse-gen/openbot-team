@@ -16,3 +16,4 @@
 - Create nested teams and projects, focus the graph on a branch, and change reporting lines from an agent block.
 - Group the Agents list by nested projects and teams, with their agents and channels alongside your folders.
 - Persist organization changes in the desktop host and expose team setup, preset assignment, temporary-agent request, and completion tools to local agents.
+- Require a Team API protocol 10 server and administrator access for shared team setup. The mobile client is unchanged.

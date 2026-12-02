@@ -31,6 +31,7 @@ const { WorkflowRunStore } = await import("../src/backend/workflows/workflow-run
 const { WorkflowStore } = await import("../src/backend/workflows/workflow-store");
 const { workflowScheduleDueAt } = await import("../src/backend/workflows/workflow-triggers");
 const { createWorkflows } = await import("../src/backend/workflows/workflows");
+const { TEAM_ORGANIZATION_FILE, TeamOrganizationStore } = await import("../src/backend/team-organization-store");
 
 const CALL_MARK = "WORKFLOW-CALL";
 const PERSON = { id: "local", name: "Alex" };
@@ -81,12 +82,37 @@ const answer = (message) => {
       const text = (params.input || []).map((item) => item.text || "").join("\\n");
       write({ id: message.id, result: { turn: { id: turnId, status: "inProgress", items: [] } } });
       write({ method: "turn/started", params: { threadId: params.threadId, turn: { id: turnId } } });
-      const calls = text.includes(${JSON.stringify(CALL_MARK)}) ? [...text.matchAll(/<<ARGS([\\s\\S]*?)ARGS>>/g)] : [];
-      const match = calls.at(-1);
-      if (!match) return setTimeout(() => finish(params.threadId, turnId), 20);
+      let candidate = null;
+      let searchFrom = 0;
+      while (text.includes(${JSON.stringify(CALL_MARK)}) && searchFrom < text.length) {
+        const marker = text.indexOf("<<ARGS", searchFrom);
+        if (marker < 0) break;
+        searchFrom = marker + 1;
+        const jsonStart = marker + "<<ARGS".length;
+        let depth = 0;
+        let inString = false;
+        let escaped = false;
+        for (let index = jsonStart; index < text.length; index += 1) {
+          const character = text[index];
+          if (inString) {
+            if (escaped) escaped = false;
+            else if (character === "\\\\") escaped = true;
+            else if (character === '"') inString = false;
+          } else if (character === '"') inString = true;
+          else if (character === "{") depth += 1;
+          else if (character === "}" && --depth === 0) {
+            try {
+              const value = JSON.parse(text.slice(jsonStart, index + 1));
+              if (!candidate || index > candidate.end) candidate = { end: index, value };
+            } catch {}
+            break;
+          }
+        }
+      }
+      if (!candidate) return setTimeout(() => finish(params.threadId, turnId), 20);
       const id = "tool-" + turnId;
-      waiting.set(id, { threadId: params.threadId, turnId });
-      const { __tool, ...args } = JSON.parse(match[1].replace(/\\\\"/g, '"'));
+      const { __tool, ...args } = candidate.value;
+      waiting.set(id, { threadId: params.threadId, turnId, tool: __tool });
       return write({
         id,
         method: "item/tool/call",
@@ -121,7 +147,7 @@ process.stdin.on("data", (chunk) => {
       else if (!message.method && waiting.has(message.id)) {
         const turn = waiting.get(message.id);
         waiting.delete(message.id);
-        log({ turnId: turn.turnId, result: message.result ?? null, error: message.error ?? null });
+        log({ turnId: turn.turnId, tool: turn.tool, result: message.result ?? null, error: message.error ?? null });
         finish(turn.threadId, turn.turnId);
       }
     }
@@ -131,6 +157,8 @@ process.stdin.on("data", (chunk) => {
 `;
 
 interface WorkflowToolArgs {
+  [key: string]: unknown;
+  action?: unknown;
   workflowId?: string;
   title?: string;
   brief?: string;
@@ -142,6 +170,7 @@ interface WorkflowToolArgs {
 
 interface ToolLog {
   turnId: string;
+  tool: string;
   result: { success: boolean; contentItems: { type: string; text: string }[] } | null;
   error: unknown;
 }
@@ -197,7 +226,7 @@ function pass(name: string, condition: boolean, detail?: string) {
 }
 
 const report: {
-  calls: { name: string; turnId: string; success: boolean | null; text: string }[];
+  calls: { name: string; tool: string; turnId: string; success: boolean | null; text: string }[];
   checks: { name: string; passed: boolean }[];
   passed: boolean;
   error?: string;
@@ -207,6 +236,7 @@ await writeFile(fakeCodex, FAKE_CODEX, { mode: 0o755 });
 const database = new OpenBotDatabase(userData);
 const store = new AgentStore(userData, home, database);
 const mailbox = new MailboxStore(userData, store.sharedRoot, store.database);
+const teamOrganization = new TeamOrganizationStore(join(userData, TEAM_ORGANIZATION_FILE));
 let workflows: WorkflowsHandle | null = null;
 const agents = new AgentService({
   store,
@@ -216,6 +246,8 @@ const agents = new AgentService({
   offProviders: AGENT_PROVIDERS.filter((provider) => provider !== "codex"),
   timezone: () => "UTC",
   channelRemotePerson: (personId) => personId === MEMBER.id,
+  personCanAdminister: (personId) => personId !== MEMBER.id,
+  teamOrganization,
   approvalAutomation: {
     autoApproves: () => true,
     set: () => Effect.succeed({ defaultAutoApprove: true, autoApproveOverrides: {} }),
@@ -242,7 +274,18 @@ function idle(agentId: string) {
 async function logged(name: string, before: number) {
   const entry = await waitFor(`${name} tool result`, () => toolLogs()[before]);
   const text = entry.result?.contentItems.map((item) => item.text).join("\n") ?? JSON.stringify(entry.error);
-  report.calls.push({ name, turnId: entry.turnId, success: entry.result?.success === true, text });
+  report.calls.push({ name, tool: entry.tool, turnId: entry.turnId, success: entry.result?.success === true, text });
+  return { success: entry.result?.success === true, text };
+}
+
+async function loggedTool(name: string, tool: string, before: number) {
+  const entry = await waitFor(`${name} tool result`, () =>
+    toolLogs()
+      .slice(before)
+      .find((item) => item.tool === tool),
+  );
+  const text = entry.result?.contentItems.map((item) => item.text).join("\n") ?? JSON.stringify(entry.error);
+  report.calls.push({ name, tool: entry.tool, turnId: entry.turnId, success: entry.result?.success === true, text });
   return { success: entry.result?.success === true, text };
 }
 
@@ -250,6 +293,20 @@ const callText = (tool: string, args: WorkflowToolArgs) =>
   `${CALL_MARK} <<ARGS${JSON.stringify({ __tool: tool, ...args })}ARGS>>`;
 
 async function callFromChat(
+  name: string,
+  agentId: string,
+  tool: string,
+  args: WorkflowToolArgs,
+  sender: { id: string; name: string } = PERSON,
+) {
+  const before = toolLogs().length;
+  await runCauseEffect(agents.sendMessage({ agentId, text: callText(tool, args) }, sender));
+  const result = await logged(name, before);
+  await idle(agentId);
+  return result;
+}
+
+async function callOnceFromChat(
   name: string,
   agentId: string,
   tool: string,
@@ -310,6 +367,7 @@ async function stored(workflowId: string) {
 }
 
 try {
+  await runCauseEffect(teamOrganization.initialize());
   await runCauseEffect(agents.initialize());
   workflows = await Effect.runPromise(
     createWorkflows({
@@ -340,6 +398,223 @@ try {
     }),
   );
   await idle(agent.id);
+
+  const createProject = await callOnceFromChat("create a project as admin", agent.id, "manage_team_organization", {
+    action: {
+      type: "project:create",
+      id: "private-project",
+      name: "Private Project",
+      repository: "/workspace/private-project",
+    },
+  });
+  const projectSnapshot = teamOrganization.getSnapshot();
+  pass(
+    "A server admin can create a project through the agent tool",
+    createProject.success && projectSnapshot.setup.projects.some(({ id }) => id === "private-project"),
+    createProject.text,
+  );
+
+  const memberList = await callOnceFromChat(
+    "list the organization as a member",
+    agent.id,
+    "list_team_organization",
+    {},
+    MEMBER,
+  );
+  pass(
+    "A non-admin cannot read the full organization setup",
+    !memberList.success &&
+      !memberList.text.includes("Private Project") &&
+      !memberList.text.includes("/workspace/private-project"),
+    memberList.text,
+  );
+  const revisionBeforeMemberMutation = teamOrganization.getSnapshot().revision;
+  const memberMutation = await callOnceFromChat(
+    "change the organization as a member",
+    agent.id,
+    "manage_team_organization",
+    { action: { type: "project:create", id: "member-project", name: "Member Project" } },
+    MEMBER,
+  );
+  pass(
+    "A non-admin cannot change the organization",
+    !memberMutation.success &&
+      teamOrganization.getSnapshot().revision === revisionBeforeMemberMutation &&
+      !memberMutation.text.includes("Private Project"),
+    memberMutation.text,
+  );
+
+  const delegatedBefore = toolLogs().length;
+  const delegatedAgent = await runCauseEffect(
+    agents.createAgent(
+      {
+        name: "Delegated organization agent",
+        description: "Checks delegated organization authorization.",
+        avatarSeed: "delegated-team-check",
+        avatarHue: null,
+        initialMessage: callText("manage_team_organization", {
+          action: { type: "project:create", id: "delegated-project", name: "Delegated Project" },
+        }),
+      },
+      undefined,
+      undefined,
+      PERSON,
+      false,
+      true,
+      [PERSON.id],
+    ),
+  );
+  const delegatedResult = await logged("manage from an admin-created agent", delegatedBefore);
+  await idle(delegatedAgent.id);
+  pass(
+    "An agent created from an admin request inherits the admin's authorization",
+    delegatedResult.success &&
+      teamOrganization.getSnapshot().setup.projects.some(({ id }) => id === "delegated-project"),
+    delegatedResult.text,
+  );
+
+  const untrustedBefore = toolLogs().length;
+  const untrustedAgent = await runCauseEffect(
+    agents.createAgent(
+      {
+        name: "Untrusted organization agent",
+        description: "Checks rejected delegated organization authorization.",
+        avatarSeed: "untrusted-team-check",
+        avatarHue: null,
+        initialMessage: callText("manage_team_organization", {
+          action: { type: "project:create", id: "untrusted-project", name: "Untrusted Project" },
+        }),
+      },
+      undefined,
+      undefined,
+      PERSON,
+      false,
+      true,
+      [MEMBER.id],
+    ),
+  );
+  const untrustedResult = await logged("manage from a member-requested agent", untrustedBefore);
+  await idle(untrustedAgent.id);
+  pass(
+    "An agent created from a non-admin request cannot change the organization",
+    !untrustedResult.success &&
+      !teamOrganization.getSnapshot().setup.projects.some(({ id }) => id === "untrusted-project") &&
+      !untrustedResult.text.includes("Private Project"),
+    untrustedResult.text,
+  );
+
+  const savedPreset = await callOnceFromChat("save a global worker preset", agent.id, "manage_team_organization", {
+    action: {
+      type: "preset:save-global",
+      preset: {
+        id: "workflow-gate-worker",
+        name: "Workflow gate worker",
+        instructions: "Complete the assigned task and report a concise result.",
+        capacity: 1,
+      },
+    },
+  });
+  const assignedPreset = await callOnceFromChat(
+    "assign the worker preset to the project",
+    agent.id,
+    "manage_team_organization",
+    {
+      action: {
+        type: "preset:assign-global",
+        projectId: "private-project",
+        presetId: "workflow-gate-worker",
+        capacity: 1,
+        reportsTo: null,
+      },
+    },
+  );
+  pass(
+    "A server admin can assign a capped global preset to a project",
+    savedPreset.success && assignedPreset.success,
+    `${savedPreset.text}\n${assignedPreset.text}`,
+  );
+  const membersBeforeWorkerRequest = agents.listAgents().length;
+  const revisionBeforeWorkerRequest = teamOrganization.getSnapshot().revision;
+  const memberWorkerRequest = await callOnceFromChat(
+    "request a project worker as a member",
+    agent.id,
+    "request_project_agent",
+    {
+      projectId: "private-project",
+      presetId: "workflow-gate-worker",
+      initialTask: "Run the protected project task.",
+    },
+    MEMBER,
+  );
+  pass(
+    "A non-admin cannot request a project worker",
+    !memberWorkerRequest.success &&
+      teamOrganization.getSnapshot().revision === revisionBeforeWorkerRequest &&
+      agents.listAgents().length === membersBeforeWorkerRequest,
+    memberWorkerRequest.text,
+  );
+
+  const requestWorkerBefore = toolLogs().length;
+  await runCauseEffect(
+    agents.sendMessage(
+      {
+        agentId: agent.id,
+        text: callText("request_project_agent", {
+          projectId: "private-project",
+          presetId: "workflow-gate-worker",
+          initialTask: callText("list_team_organization", {}),
+        }),
+      },
+      PERSON,
+    ),
+  );
+  const workerRequestResult = await loggedTool(
+    "request a project worker as admin",
+    "request_project_agent",
+    requestWorkerBefore,
+  );
+  await idle(agent.id);
+  let workerRequest: { instanceId?: string; agentId?: string; status?: string } = {};
+  try {
+    workerRequest = JSON.parse(workerRequestResult.text);
+  } catch {}
+  const temporaryRead = await loggedTool(
+    "temporary worker reads the organization",
+    "list_team_organization",
+    requestWorkerBefore,
+  );
+  const workerAgentId = workerRequest.agentId;
+  const workerInstanceId = workerRequest.instanceId;
+  pass(
+    "An admin can start a project worker that inherits organization access",
+    workerRequestResult.success &&
+      workerRequest.status === "started" &&
+      Boolean(workerAgentId && workerInstanceId) &&
+      temporaryRead.success &&
+      temporaryRead.text.includes("Private Project") &&
+      teamOrganization
+        .getSnapshot()
+        .setup.projects.find(({ id }) => id === "private-project")
+        ?.instances.some((instance) => instance.id === workerInstanceId && instance.status === "active") === true,
+    `${workerRequestResult.text}\n${temporaryRead.text}`,
+  );
+
+  const completeWorker =
+    workerAgentId && workerInstanceId
+      ? await callOnceFromChat("complete a project worker", workerAgentId, "complete_project_agent", {
+          instanceId: workerInstanceId,
+        })
+      : { success: false, text: "The project worker did not start." };
+  pass(
+    "A temporary worker can complete its own assignment while its chat is retained",
+    completeWorker.success &&
+      completeWorker.text.includes("retained_for_review") &&
+      teamOrganization
+        .getSnapshot()
+        .setup.projects.find(({ id }) => id === "private-project")
+        ?.instances.some((instance) => instance.id === workerInstanceId && instance.status === "completed") === true,
+    completeWorker.text,
+  );
 
   const created = await callFromChat("create from the person", agent.id, "edit_workflow", {
     title: "Gate check",

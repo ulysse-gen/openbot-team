@@ -1,6 +1,21 @@
+import type { TeamProject } from "./team-setup-storage";
+
 export interface ProjectMember {
   agentId: string;
   reportsTo: string | null;
+}
+
+export interface ProjectReportingMember extends ProjectMember {
+  kind?: "agent" | "preset";
+  label?: string;
+}
+
+export function projectReportingLinks(project: TeamProject): ProjectMember[] {
+  return [
+    ...project.members.map(({ agentId, reportsTo }) => ({ agentId, reportsTo })),
+    ...project.presets.map(({ id, reportsTo }) => ({ agentId: id, reportsTo })),
+    ...project.globalPresets.map(({ presetId, reportsTo }) => ({ agentId: presetId, reportsTo })),
+  ];
 }
 
 export function canReportTo(members: ProjectMember[], agentId: string, managerId: string): boolean {
@@ -34,11 +49,11 @@ export function moveProjectMember(members: ProjectMember[], agentId: string, dir
   return next;
 }
 
-export interface ProjectChartNode extends ProjectMember {
+export interface ProjectChartNode extends ProjectReportingMember {
   children: ProjectChartNode[];
 }
 
-export function projectChart(members: ProjectMember[]): ProjectChartNode[] {
+export function projectChart(members: ProjectReportingMember[]): ProjectChartNode[] {
   const nodes = new Map<string, ProjectChartNode>(
     members.map((member) => [member.agentId, { ...member, children: [] }]),
   );

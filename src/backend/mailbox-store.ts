@@ -747,9 +747,7 @@ export class MailboxStore {
         id: messageId,
         sender: storedSender(input.sender),
         ...(input.sender.kind === "user" && input.senderMember ? { senderMember: input.senderMember } : {}),
-        ...(input.sender.kind === "agent" && input.requesterIds?.length
-          ? { requesterIds: [...input.requesterIds] }
-          : {}),
+        ...(input.requesterIds?.length ? { requesterIds: [...input.requesterIds] } : {}),
         text: rewriteAttachmentReferences(text, (reference) => {
           const attachment = committedByDraftId.get(reference.attachmentId);
           return attachment ? { attachmentId: attachment.id, name: attachment.name } : null;

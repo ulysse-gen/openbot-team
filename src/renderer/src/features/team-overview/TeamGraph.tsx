@@ -25,7 +25,7 @@ import { useChannels } from "../channels/channels-context";
 import { useSidebar } from "../sidebar/sidebar-context";
 import { TEAM_NODE_HEIGHT, TEAM_NODE_WIDTH, teamEdgePath, teamGraphLayout } from "./team-graph-layout";
 import { canNestProject, projectTree } from "./team-project-hierarchy";
-import { canReportTo } from "./team-project-members";
+import { canReportTo, projectReportingLinks } from "./team-project-members";
 import { createLocalTeamSetup } from "./team-project-menu";
 import { readTeamSetup, type TeamSetup, writeTeamSetup } from "./team-setup-storage";
 
@@ -58,7 +58,7 @@ export function TeamGraph(props: {
   const { sidebarLayout } = useSidebar();
   const [scale, setScale] = createSignal(1);
   const [focus, setFocus] = createSignal("team-graph-all");
-  const [saveError, setSaveError] = createSignal(false);
+  const [saveError, setSaveError] = createSignal<string | null>(null);
   const arrowId = createUniqueId();
   let viewport: HTMLDivElement | undefined;
 
@@ -106,9 +106,11 @@ export function TeamGraph(props: {
     try {
       const storageKey = key();
       writeTeamSetup(storageKey, update(readTeamSetup(storageKey)), serverId());
-      setSaveError(false);
-    } catch {
-      setSaveError(true);
+      setSaveError(null);
+    } catch (failure) {
+      setSaveError(
+        failure instanceof Error && failure.message.trim() ? failure.message : t("app.team.setup.storageError"),
+      );
     }
   }
 
@@ -118,7 +120,11 @@ export function TeamGraph(props: {
       const selected = list.find((project) => project.id === id);
       if (!selected) return setup;
       const sameServer = list.flatMap((project, index) =>
-        project.serverId === serverId() && project.parentId === selected.parentId ? [index] : [],
+        project.serverId === serverId() &&
+        project.parentId === selected.parentId &&
+        project.folderId === selected.folderId
+          ? [index]
+          : [],
       );
       const at = sameServer.findIndex((index) => list[index]?.id === id);
       const from = sameServer[at];
@@ -149,7 +155,8 @@ export function TeamGraph(props: {
       ...setup,
       projects: setup.projects.map((project) => {
         if (project.id !== projectId || project.serverId !== serverId()) return project;
-        if (managerId !== null && !canReportTo(project.members, agentId, managerId)) return project;
+        const relationships = projectReportingLinks(project);
+        if (managerId !== null && !canReportTo(relationships, agentId, managerId)) return project;
         return {
           ...project,
           members: project.members.map((member) =>
@@ -233,7 +240,7 @@ export function TeamGraph(props: {
         </div>
       </div>
       <Show when={saveError()}>
-        <p role="alert">{t("app.team.setup.storageError")}</p>
+        <p role="alert">{saveError()}</p>
       </Show>
       <Show
         when={projects().length > 0}
@@ -290,6 +297,12 @@ export function TeamGraph(props: {
                   <For each={lane.nodes}>
                     {(node) => {
                       const Icon = NODE_ICONS[node.kind];
+                      const completedInstance =
+                        node.kind === "agent"
+                          ? lane.project.instances.find(
+                              (instance) => instance.agentId === node.sourceId && instance.status === "completed",
+                            )
+                          : undefined;
                       const reportsToId =
                         node.kind === "agent"
                           ? lane.project.members.find(({ agentId }) => agentId === node.sourceId)?.reportsTo
@@ -324,7 +337,7 @@ export function TeamGraph(props: {
                             class="team-graph-node"
                             data-kind={node.kind}
                             title={node.label}
-                            aria-label={`${node.label}, ${t(NODE_LABELS[node.kind])}${node.kind === "agent" || node.kind === "preset" ? `, ${reportingText}` : ""}`}
+                            aria-label={`${node.label}, ${t(NODE_LABELS[node.kind])}, ${t("app.team.graph.inProject", { name: lane.project.name })}${completedInstance ? `, ${t("app.team.graph.completedAgent")}` : ""}${node.kind === "agent" || node.kind === "preset" ? `, ${reportingText}` : ""}`}
                             style={{
                               left: `${node.x}px`,
                               top: `${node.y}px`,
@@ -336,7 +349,9 @@ export function TeamGraph(props: {
                             <Icon aria-hidden="true" />
                             <span>
                               <strong>{node.label}</strong>
-                              <small>{t(NODE_LABELS[node.kind])}</small>
+                              <small>
+                                {completedInstance ? t("app.team.graph.completedAgent") : t(NODE_LABELS[node.kind])}
+                              </small>
                             </span>
                           </ContextMenu.Trigger>
                           <ContextMenu.Portal>
@@ -367,8 +382,12 @@ export function TeamGraph(props: {
                                         <span>{t("app.team.setup.projectRoot")}</span>
                                       </ContextMenu.Item>
                                       <For
-                                        each={lane.project.members.filter((member) =>
-                                          canReportTo(lane.project.members, node.sourceId, member.agentId),
+                                        each={projectReportingLinks(lane.project).filter((member) =>
+                                          canReportTo(
+                                            projectReportingLinks(lane.project),
+                                            node.sourceId,
+                                            member.agentId,
+                                          ),
                                         )}
                                       >
                                         {(manager) => (
@@ -379,13 +398,18 @@ export function TeamGraph(props: {
                                           >
                                             <Show
                                               when={
-                                                lane.project.members.find((member) => member.agentId === node.sourceId)
-                                                  ?.reportsTo === manager.agentId
+                                                projectReportingLinks(lane.project).find(
+                                                  (member) => member.agentId === node.sourceId,
+                                                )?.reportsTo === manager.agentId
                                               }
                                             >
                                               <Check class="agent-context-icon size-4" aria-hidden="true" />
                                             </Show>
-                                            <span>{agents(manager.agentId)}</span>
+                                            <span>
+                                              {agentNames().get(manager.agentId) ??
+                                                lane.project.presets.find(({ id }) => id === manager.agentId)?.name ??
+                                                preset(manager.agentId)}
+                                            </span>
                                           </ContextMenu.Item>
                                         )}
                                       </For>

@@ -1,4 +1,5 @@
 import { Button, Input, Textarea } from "@openbot/ui";
+import { SettingsField } from "@openbot/ui/components/SettingsPanel";
 import { useText } from "@openbot/ui/text";
 import { createSignal, createStore, Show } from "solid-js";
 import { type PresetManagerOption, PresetManagerSelect } from "./PresetManagerSelect";
@@ -7,6 +8,8 @@ import { type AgentPreset, DEFAULT_PRESET_CAPACITY } from "./team-setup-storage"
 
 export function TeamPresetEditor(props: {
   preset?: AgentPreset & { reportsTo?: string | null };
+  removeLabel?: string;
+  capacityLabel?: string;
   managers?: PresetManagerOption[] | undefined;
   relationships?: ProjectMember[] | undefined;
   save: (preset: AgentPreset, reportsTo: string | null) => boolean;
@@ -65,7 +68,7 @@ export function TeamPresetEditor(props: {
         />
       </label>
       <label>
-        {t("app.team.setup.capacity")}
+        {props.capacityLabel ?? t("app.team.setup.capacity")}
         <Input
           required
           type="number"
@@ -82,18 +85,20 @@ export function TeamPresetEditor(props: {
       </label>
       <Show when={props.managers}>
         {(managers) => (
-          <PresetManagerSelect
-            managers={managers()}
-            relationships={props.relationships ?? []}
-            sourceId={props.preset?.id}
-            value={draft.reportsTo}
-            label={t("app.team.setup.reportsTo", { name: props.preset?.name ?? draft.name })}
-            change={(id) =>
-              setDraft((next) => {
-                next.reportsTo = id;
-              })
-            }
-          />
+          <SettingsField label={t("app.team.setup.reportsTo", { name: props.preset?.name ?? draft.name })}>
+            <PresetManagerSelect
+              managers={managers()}
+              relationships={props.relationships ?? []}
+              sourceId={props.preset?.id}
+              value={draft.reportsTo}
+              label={t("app.team.setup.reportsTo", { name: props.preset?.name ?? draft.name })}
+              change={(id) =>
+                setDraft((next) => {
+                  next.reportsTo = id;
+                })
+              }
+            />
+          </SettingsField>
         )}
       </Show>
       <div class="team-setup-actions">
@@ -105,7 +110,7 @@ export function TeamPresetEditor(props: {
             when={confirmRemoval()}
             fallback={
               <Button type="button" variant="ghost" size="sm" onClick={() => setConfirmRemoval(true)}>
-                {t("app.team.setup.removePreset")}
+                {props.removeLabel ?? t("app.team.setup.removePreset")}
               </Button>
             }
           >

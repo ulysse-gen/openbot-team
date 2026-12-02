@@ -476,13 +476,13 @@ export const OPENBOT_TOOL_DEFINITIONS: readonly OpenBotToolDefinition[] = [
   {
     name: "request_project_agent",
     description:
-      "Start a temporary agent from a preset assigned to a local project or team. It receives the preset's base instructions, the project/team instructions, project-specific preset instructions, repository path, and reporting target. The assigned project limit and global preset limit are enforced. Use ordinary shell git commands for repository work; there are no Git-specific tools. The new agent is removed after it reports completion and its turn ends.",
+      "Start a temporary agent from a preset assigned to a local project or team. It receives the preset's base instructions, the project/team instructions, project-specific preset instructions, repository path, and reporting target. The assigned project limit and global preset limit are enforced. Use ordinary shell git commands for repository work; there are no Git-specific tools. After completion, its profile and chat are retained for 24 hours for review; the requester or a permanent project member can remove it earlier with complete_project_agent(removeNow=true) after its current turn ends. Any queued messages are canceled as part of removal.",
     shape: requestProjectAgentToolSchema.shape,
   },
   {
     name: "complete_project_agent",
     description:
-      "Finish a temporary project agent after it has sent its result to its requester or reporting manager. It is removed when its active turn ends. Use the instanceId from request_project_agent/list_team_organization, or its agentId.",
+      "Finish a temporary project agent after it has sent its result to its requester or reporting manager. Its profile and chat are retained for 24 hours for review. The requester or a permanent project member can pass removeNow=true for earlier removal after its current turn ends; any queued messages are canceled as part of removal. Temporary project agents cannot complete or remove sibling workers. Use the instanceId from request_project_agent/list_team_organization, or its agentId.",
     shape: completeProjectAgentToolSchema.shape,
   },
   {

@@ -1,6 +1,6 @@
 import { type DynamicRecord, isDynamicRecord } from "../runtime-values";
 import { TEAM_API_ROUTES } from "../team-api-routes";
-import { decodeTeamOrganizationMutation, decodeTeamOrganizationSnapshot } from "../team-organization";
+import { decodeTeamOrganizationApiMutation, decodeTeamOrganizationSnapshot } from "../team-organization";
 import { decodeAgentCreateOperation } from "./agent-create-operation-v1";
 import { isAgentCreateRoute } from "./current";
 import {
@@ -164,7 +164,7 @@ const V10_CODEC: TeamHttpCodec = {
   ...V9_CODEC,
   encodeRequest: (method, path, value, options) =>
     isTeamOrganizationRoute(method, path)
-      ? JSON.stringify(value)
+      ? JSON.stringify(decodeTeamOrganizationApiMutation(value))
       : V9_CODEC.encodeRequest(method, path, value, options),
   decodeRequest: (method, path, value, options) =>
     isTeamOrganizationRoute(method, path)
@@ -172,7 +172,9 @@ const V10_CODEC: TeamHttpCodec = {
       : V9_CODEC.decodeRequest(method, path, value, options),
   encodeResponse: (method, path, status, value, options) =>
     isTeamOrganizationRoute(method, path)
-      ? JSON.stringify(value)
+      ? status >= 400
+        ? JSON.stringify(value)
+        : JSON.stringify(decodeTeamOrganizationSnapshot(value))
       : isCompatibilityRead(method, path, status)
         ? JSON.stringify(decodeTeamProtocolSupportV10(value))
         : V9_CODEC.encodeResponse(method, path, status, value, options),
@@ -194,7 +196,7 @@ function isTeamOrganizationRoute(method: string, path: string): boolean {
 
 function decodeTeamOrganizationRequest(method: string, value: unknown): DynamicRecord {
   if (!isDynamicRecord(value)) throw new Error("Invalid team organization request.");
-  if (method === "POST") decodeTeamOrganizationMutation(value);
+  if (method === "POST") return { ...decodeTeamOrganizationApiMutation(value) };
   else if (Object.keys(value).length > 0) throw new Error("Invalid team organization read request.");
   return value;
 }
@@ -203,8 +205,10 @@ function decodeTeamOrganizationResponse(status: number, value: unknown): Dynamic
   if (!isDynamicRecord(value)) throw new Error("Invalid team organization response.");
   if (status >= 400) {
     if (typeof value.error !== "string") throw new Error("Invalid team organization error response.");
-  } else decodeTeamOrganizationSnapshot(value);
-  return value;
+    return { error: value.error };
+  }
+  const snapshot = decodeTeamOrganizationSnapshot(value);
+  return { revision: snapshot.revision, setup: snapshot.setup };
 }
 
 function isCompatibilityRead(method: string, path: string, status: number): boolean {

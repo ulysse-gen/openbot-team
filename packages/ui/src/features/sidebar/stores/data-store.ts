@@ -358,6 +358,33 @@ export function createSidebarDataStore(deps: {
     }
     return groups;
   });
+  const groupedProjectChatIdsBySection = createMemo(() => {
+    const result = new Map<string, string[]>();
+    if (!groupedProjects()) return result;
+    const projects = props.projectMenu?.projects() ?? [];
+    const byId = new Map(projects.map((project) => [project.id, project]));
+    for (const root of projects.filter((project) => project.parentId === null)) {
+      const folderId = root.folderId && customSectionById().has(root.folderId) ? root.folderId : null;
+      // Root project groups without a folder are rendered in the sidebar's root area,
+      // outside the Unassigned section. Keep that section's count aligned with its rows.
+      if (!folderId) continue;
+      const sectionId = folderId;
+      const ids = new Set(result.get(sectionId) ?? []);
+      const visited = new Set<string>();
+      const pending = [root.id];
+      while (pending.length > 0) {
+        const projectId = pending.pop();
+        if (!projectId || visited.has(projectId)) continue;
+        visited.add(projectId);
+        const project = byId.get(projectId);
+        if (!project) continue;
+        for (const chatId of project.chatIds) ids.add(chatId);
+        for (const child of projects) if (child.parentId === projectId) pending.push(child.id);
+      }
+      result.set(sectionId, [...ids]);
+    }
+    return result;
+  });
   const folderParents = createMemo(() => sidebarFolderParents(props.layout));
   const foldersWithShownChats = createMemo(() => {
     if (!listFiltered()) return null;
@@ -376,7 +403,10 @@ export function createSidebarDataStore(deps: {
       }
       if (customSectionById().has(sectionId)) return foldersWithShownChats()?.has(sectionId) ?? true;
       if (sectionId !== SIDEBAR_UNASSIGNED_SECTION_ID) return false;
-      return (filteredChatsBySection().get(sectionId)?.length ?? 0) > 0;
+      return (
+        (filteredChatsBySection().get(sectionId)?.length ?? 0) > 0 ||
+        (groupedProjectChatIdsBySection().get(sectionId)?.length ?? 0) > 0
+      );
     }),
   );
   const folderChildren = createMemo(() => {
@@ -414,8 +444,9 @@ export function createSidebarDataStore(deps: {
   function sectionChatIdsDeep(sectionId: string): string[] {
     return [
       ...(filteredChatsBySection().get(sectionId) ?? []).map((item) => item.id),
+      ...(groupedProjectChatIdsBySection().get(sectionId) ?? []),
       ...sectionChildren(sectionId).flatMap(sectionChatIdsDeep),
-    ];
+    ].filter((id, index, entries) => entries.indexOf(id) === index);
   }
 
   function sectionChatCount(sectionId: string): number {

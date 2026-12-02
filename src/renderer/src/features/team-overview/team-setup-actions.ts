@@ -3,6 +3,7 @@ import type {
   PresetAssignment,
   TeamOrganizationAction,
   TeamProject,
+  TeamProjectPatch,
   TeamSetup,
 } from "@openbot/contracts/team-organization";
 import { applyTeamOrganizationAction } from "@openbot/contracts/team-organization";
@@ -45,6 +46,14 @@ export function teamSetupActions(previous: TeamSetup, next: TeamSetup): TeamOrga
   const stagedReports = new Set<string>();
   const previousPresets = new Map(previous.globalPresets.map((preset) => [preset.id, preset]));
   const nextPresetIds = new Set(next.globalPresets.map(({ id }) => id));
+  for (const preset of previous.globalPresets) {
+    if (
+      !nextPresetIds.has(preset.id) &&
+      previous.projects.some((project) => project.globalPresets.some(({ presetId }) => presetId === preset.id))
+    ) {
+      throw new Error("Remove this preset from its projects and teams before deleting it.");
+    }
+  }
 
   for (const project of next.projects) {
     const current = previousProjects.get(project.id);
@@ -76,18 +85,38 @@ export function teamSetupActions(previous: TeamSetup, next: TeamSetup): TeamOrga
     if (!progressed) throw new Error("Projects and teams cannot contain themselves or form a loop.");
   }
 
+  const preReducedAssignments = new Set<string>();
+  for (const project of next.projects) {
+    const currentProject = previousProjects.get(project.id);
+    if (!currentProject) continue;
+    const oldAssignments = new Map(currentProject.globalPresets.map((assignment) => [assignment.presetId, assignment]));
+    for (const assignment of project.globalPresets) {
+      const old = oldAssignments.get(assignment.presetId);
+      const oldGlobal = previousPresets.get(assignment.presetId);
+      const nextGlobal = next.globalPresets.find((preset) => preset.id === assignment.presetId);
+      if (
+        old &&
+        oldGlobal &&
+        nextGlobal &&
+        nextGlobal.capacity < oldGlobal.capacity &&
+        old.capacity > assignment.capacity
+      ) {
+        actions.push({
+          type: "preset:assign-global",
+          projectId: project.id,
+          assignment: { ...old, capacity: assignment.capacity },
+        });
+        preReducedAssignments.add(`${project.id}:${assignment.presetId}`);
+      }
+    }
+  }
+
   for (const preset of next.globalPresets) {
     const current = previousPresets.get(preset.id);
     if (!current || !equal(current, preset)) actions.push({ type: "preset:save-global", preset });
   }
 
-  for (const project of previous.projects) {
-    const target = nextProjects.get(project.id);
-    if (target && project.parentId !== target.parentId && project.parentId !== null) {
-      actions.push({ type: "project:update", projectId: project.id, patch: { parentId: null } });
-    }
-  }
-
+  const projectUpdates: Array<{ projectId: string; patch: TeamProjectPatch }> = [];
   for (const project of next.projects) {
     const current = previousProjects.get(project.id);
     if (!current) continue;
@@ -95,20 +124,12 @@ export function teamSetupActions(previous: TeamSetup, next: TeamSetup): TeamOrga
       ...(current.name === project.name ? {} : { name: project.name }),
       ...(current.repository === project.repository ? {} : { repository: project.repository }),
       ...(current.instructions === project.instructions ? {} : { instructions: project.instructions }),
+      ...(current.parentId === project.parentId ? {} : { parentId: project.parentId }),
       ...(current.folderId === project.folderId ? {} : { folderId: project.folderId }),
     };
-    if (Object.keys(patch).length > 0) actions.push({ type: "project:update", projectId: project.id, patch });
+    if (Object.keys(patch).length > 0) projectUpdates.push({ projectId: project.id, patch });
   }
-
-  const parentUpdates = next.projects
-    .filter(
-      (project) => previousProjects.has(project.id) && previousProjects.get(project.id)?.parentId !== project.parentId,
-    )
-    .filter((project) => project.parentId !== null)
-    .sort((left, right) => projectDepth(left, nextProjects) - projectDepth(right, nextProjects));
-  for (const project of parentUpdates) {
-    actions.push({ type: "project:update", projectId: project.id, patch: { parentId: project.parentId } });
-  }
+  if (projectUpdates.length > 0) actions.push({ type: "projects:update", updates: projectUpdates });
 
   for (const project of next.projects) {
     const current = previousProjects.get(project.id);
@@ -132,7 +153,11 @@ export function teamSetupActions(previous: TeamSetup, next: TeamSetup): TeamOrga
 
     for (const assignment of project.globalPresets) {
       const old = currentAssignments.get(assignment.presetId);
-      if (!old || !equal(assignmentDetails(old), assignmentDetails(assignment))) {
+      const oldAfterCapacityReduction =
+        old && preReducedAssignments.has(`${project.id}:${assignment.presetId}`)
+          ? { ...old, capacity: assignment.capacity }
+          : old;
+      if (!old || !equal(assignmentDetails(oldAfterCapacityReduction ?? old), assignmentDetails(assignment))) {
         actions.push({
           type: "preset:assign-global",
           projectId: project.id,
@@ -249,16 +274,29 @@ export function teamSetupActions(previous: TeamSetup, next: TeamSetup): TeamOrga
   let intermediate = previous;
   for (const action of actions) intermediate = applyTeamOrganizationAction(intermediate, action);
 
-  const projectGroups = new Map<string, { serverId: string; parentId: string | null; ids: string[] }>();
+  const projectGroups = new Map<
+    string,
+    { serverId: string; parentId: string | null; folderId: string | null; ids: string[] }
+  >();
   for (const project of next.projects) {
-    const key = JSON.stringify([project.serverId, project.parentId]);
-    const group = projectGroups.get(key) ?? { serverId: project.serverId, parentId: project.parentId, ids: [] };
+    const key = JSON.stringify([project.serverId, project.parentId, project.folderId]);
+    const group = projectGroups.get(key) ?? {
+      serverId: project.serverId,
+      parentId: project.parentId,
+      folderId: project.folderId,
+      ids: [],
+    };
     group.ids.push(project.id);
     projectGroups.set(key, group);
   }
   for (const group of projectGroups.values()) {
     const order = intermediate.projects
-      .filter((project) => project.serverId === group.serverId && project.parentId === group.parentId)
+      .filter(
+        (project) =>
+          project.serverId === group.serverId &&
+          project.parentId === group.parentId &&
+          project.folderId === group.folderId,
+      )
       .map(({ id }) => id);
     appendMoves(order, group.ids, (id) => ({ type: "project:move", projectId: id, direction: -1 }), actions);
   }

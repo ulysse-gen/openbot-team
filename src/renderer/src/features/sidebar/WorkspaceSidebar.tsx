@@ -57,9 +57,14 @@ export function WorkspaceSidebar(props: { peopleEnabled: boolean }) {
   const platform = usePlatform();
   const channels = useChannels();
   const windowPage = useWindowPage();
-  const projectMenu = createProjectMenu((projectId) => windowPage.openTeam({ kind: "project", projectId }));
   const serverScope = useServerScope();
   const { activeServer, activeServerId, activeServerSupportsCapability } = useServers();
+  const teamSetupAvailable = () =>
+    activeServerSupportsCapability("team-organization-v1") && serverRoleCanAdminister(activeServer());
+  const projectMenu = createProjectMenu(
+    (projectId) => windowPage.openTeam({ kind: "project", projectId }),
+    teamSetupAvailable,
+  );
   const [chatWindows, setChatWindows] = createSignal<ChatWindowTarget[]>([]);
   onSettled(() => {
     const unsubscribe = appPort().onChatWindows(setChatWindows);
@@ -273,10 +278,16 @@ export function WorkspaceSidebar(props: { peopleEnabled: boolean }) {
           return server && badge ? { ...badge, onOpen: () => void showServerUpdate(server.id) } : undefined;
         })()}
         topbarDetail={<DevWorktreeLabel />}
-        onCreateProject={platform.landingPreview ? undefined : () => windowPage.openTeam({ kind: "new" })}
-        onCreateTeam={platform.landingPreview ? undefined : () => windowPage.openTeam({ kind: "new-team" })}
-        onCreateProjectPreset={platform.landingPreview ? undefined : () => windowPage.openTeam({ kind: "preset" })}
-        projectMenu={platform.landingPreview ? undefined : projectMenu}
+        onCreateProject={
+          platform.landingPreview || !teamSetupAvailable() ? undefined : () => windowPage.openTeam({ kind: "new" })
+        }
+        onCreateTeam={
+          platform.landingPreview || !teamSetupAvailable() ? undefined : () => windowPage.openTeam({ kind: "new-team" })
+        }
+        onCreateProjectPreset={
+          platform.landingPreview || !teamSetupAvailable() ? undefined : () => windowPage.openTeam({ kind: "preset" })
+        }
+        projectMenu={platform.landingPreview || !teamSetupAvailable() ? undefined : projectMenu}
         serverMenu={
           platform.appInfo()
             ? {

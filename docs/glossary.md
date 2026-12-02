@@ -21,7 +21,8 @@ table, IPC channel or product string, or when a term in the code disagrees with 
   can contain projects or teams. Server membership and access use the existing Team API concepts.
 - **temporary project agent**: an agent created from a preset assigned to a project or team for
   one requested task (`request_project_agent`, `complete_project_agent`). It inherits the
-  requester's runtime limits and is removed after it completes its current turn.
+  requester's runtime limits. After completion, its profile and chat stay available for 24 hours
+  for review; the requester or a permanent project member can remove it earlier when idle.
 - **browser profile**: a named, persistent browser session on the computer that runs the agents
   (`browser_profiles`, `BrowserProfileSummary`, `AgentBrowserProfile`, `agent:admin:*-browser-profile*`,
   `persist:openbot-browser-profile-<id>`). The built-in choices "Shared" and "Only this agent" (shown

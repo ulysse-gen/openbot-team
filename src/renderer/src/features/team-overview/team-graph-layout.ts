@@ -1,5 +1,5 @@
 import type { TeamProjectTreeEntry } from "./team-project-hierarchy";
-import { type ProjectChartNode, projectChart } from "./team-project-members";
+import { type ProjectReportingMember, projectChart } from "./team-project-members";
 import type { TeamProject } from "./team-setup-storage";
 
 export const TEAM_NODE_WIDTH = 192;
@@ -81,32 +81,50 @@ export function teamGraphLayout(
         y: top + INSET + row * ROW,
       };
       nodes.push(node);
-      edges.push({ from: parent, to: node, kind: parent.kind === "agent" ? "reporting" : "membership" });
+      edges.push({
+        from: parent,
+        to: node,
+        kind: parent.kind === "agent" || parent.kind === "preset" ? "reporting" : "membership",
+      });
       width = Math.max(width, node.x + TEAM_NODE_WIDTH + INSET);
       return node;
     }
 
-    const pending: { member: ProjectChartNode; depth: number; parent: TeamGraphNode }[] = projectChart(project.members)
+    const reportables: ProjectReportingMember[] = [
+      ...project.members.map((member) => ({ ...member, kind: "agent" as const, label: labels.agent(member.agentId) })),
+      ...project.presets.map((preset) => ({
+        agentId: preset.id,
+        reportsTo: preset.reportsTo,
+        kind: "preset" as const,
+        label: preset.name,
+      })),
+      ...project.globalPresets.map((assignment) => ({
+        agentId: assignment.presetId,
+        reportsTo: assignment.reportsTo,
+        kind: "preset" as const,
+        label: labels.preset(assignment.presetId),
+      })),
+    ];
+    const pending = projectChart(reportables)
       .map((member) => ({ member, depth: 1, parent: root }))
       .reverse();
     while (pending.length) {
       const current = pending.pop();
       if (!current) break;
       const { member, depth, parent } = current;
-      const node = add("agent", member.agentId, labels.agent(member.agentId), depth, parent);
+      const node = add(
+        member.kind ?? "agent",
+        member.agentId,
+        member.label ?? labels.agent(member.agentId),
+        depth,
+        parent,
+      );
       for (let index = member.children.length - 1; index >= 0; index--) {
         const child = member.children[index];
         if (child) pending.push({ member: child, depth: depth + 1, parent: node });
       }
     }
     for (const id of project.channelIds) add("channel", id, labels.channel(id), 1, root);
-    function addPreset(id: string, label: string, managerId: string | null): void {
-      const parent = nodes.find((node) => node.kind === "agent" && node.sourceId === managerId) ?? root;
-      add("preset", id, label, (parent.x - root.x) / COLUMN + 1, parent);
-    }
-    for (const preset of project.presets) addPreset(preset.id, preset.name, preset.reportsTo);
-    for (const { presetId, reportsTo } of project.globalPresets)
-      addPreset(presetId, labels.preset(presetId), reportsTo);
     const height = INSET * 2 + TEAM_NODE_HEIGHT + ROW * (Math.max(1, ...rows.values()) - 1);
     lanes.push({ project, nodes, edges, top, height, folder: labels.folder?.(project.id) });
     top += height + PROJECT_GAP;

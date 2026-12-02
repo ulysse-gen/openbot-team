@@ -14,31 +14,45 @@ import {
   writeTeamSetup,
 } from "./team-setup-storage";
 
-export function createLocalTeamSetup() {
+export function createLocalTeamSetup(enabled: () => boolean = () => true) {
   const { t } = useText();
   const { signedInAccount } = useAuth();
   const { activeServerId } = useServers();
   const key = () => teamSetupKey(signedInAccount()?.id ?? "signed-out", activeServerId());
   const [data, setData] = createSignal<TeamSetup>();
-  createEffect(key, (storageKey) => {
-    const refresh = () => {
-      try {
-        setData(readTeamSetup(storageKey));
-      } catch {
+  createEffect(
+    () => [key(), activeServerId(), enabled()] as const,
+    ([storageKey, serverId, isEnabled]) => {
+      if (!isEnabled) {
         setData(undefined);
+        return;
       }
-    };
-    refresh();
-    void initializeTeamSetup(storageKey, activeServerId());
-    return watchTeamSetup(storageKey, refresh, () => toast.error(t("app.team.setup.storageError")));
-  });
+      const refresh = () => {
+        try {
+          setData(readTeamSetup(storageKey));
+        } catch {
+          setData(undefined);
+        }
+      };
+      refresh();
+      void initializeTeamSetup(storageKey, serverId);
+      return watchTeamSetup(storageKey, refresh, (message) => toast.error(message ?? t("app.team.setup.storageError")));
+    },
+  );
   return { key, data, serverId: activeServerId };
 }
 
-export function createProjectMenu(open: (projectId: string) => void): SidebarProjectMenu {
+export function createProjectMenu(
+  open: (projectId: string) => void,
+  enabled: () => boolean = () => true,
+): SidebarProjectMenu {
   const { t } = useText();
-  const { key, data, serverId } = createLocalTeamSetup();
+  const { key, data, serverId } = createLocalTeamSetup(enabled);
   const projects = () => (data()?.projects ?? []).filter((project) => project.serverId === serverId());
+  const reportFailure = (failure: unknown) =>
+    toast.error(
+      failure instanceof Error && failure.message.trim() ? failure.message : t("app.team.setup.storageError"),
+    );
   function save(
     update: (project: TeamSetup["projects"][number]) => TeamSetup["projects"][number],
     projectId: string,
@@ -56,8 +70,8 @@ export function createProjectMenu(open: (projectId: string) => void): SidebarPro
         },
         serverId(),
       );
-    } catch {
-      toast.error(t("app.team.setup.storageError"));
+    } catch (failure) {
+      reportFailure(failure);
     }
   }
   return {
@@ -68,15 +82,21 @@ export function createProjectMenu(open: (projectId: string) => void): SidebarPro
         kind: project.kind,
         parentId: project.parentId,
         folderId: project.folderId,
-        chatIds: [...project.members.map((member) => member.agentId), ...project.channelIds],
+        chatIds: [
+          ...new Set([
+            ...project.members.map((member) => member.agentId),
+            ...project.instances.flatMap((instance) => (instance.agentId ? [instance.agentId] : [])),
+            ...project.channelIds,
+          ]),
+        ],
       })),
     grouped: () => data()?.groupSidebar ?? false,
     setGrouped: (grouped) => {
       try {
         const storageKey = key();
         writeTeamSetup(storageKey, { ...readTeamSetup(storageKey), groupSidebar: grouped }, serverId());
-      } catch {
-        toast.error(t("app.team.setup.storageError"));
+      } catch (failure) {
+        reportFailure(failure);
       }
     },
     open,

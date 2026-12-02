@@ -1,7 +1,7 @@
 import { LOCAL_SERVER_ID } from "@openbot/contracts/ipc";
 import { TEAM_API_ROUTES } from "@openbot/contracts/team-api-routes";
 import type { TeamOrganizationAction, TeamOrganizationMutation, TeamSetup } from "@openbot/contracts/team-organization";
-import { decodeTeamOrganizationMutation, TEAM_ORGANIZATION_CAPABILITY } from "@openbot/contracts/team-organization";
+import { decodeTeamOrganizationApiMutation, TEAM_ORGANIZATION_CAPABILITY } from "@openbot/contracts/team-organization";
 import { sourceText } from "@openbot/i18n/source";
 import { runCauseEffect } from "../../backend/effect-boundary";
 import {
@@ -27,27 +27,29 @@ export async function routeTeamOrganization(
   if (!capabilities.has(TEAM_ORGANIZATION_CAPABILITY))
     throw new HttpError(400, sourceText("error.team.teamOrganizationUnsupported"));
   if (!store) throw new HttpError(503, sourceText("error.team.requestFailed"));
+  requireAdmin(member);
   if (method === "GET") {
     return context.json(200, mapSnapshotServerScope(store.getSnapshot(), serverId));
   }
-  requireAdmin(member);
   const body = await readJson(context.request);
   let mutation: TeamOrganizationMutation;
   try {
-    mutation = decodeTeamOrganizationMutation(body);
+    mutation = decodeTeamOrganizationApiMutation(body);
     mutation = {
       ...mutation,
       action: mapServerScope(mutation.action, serverId, false),
     };
   } catch {
-    throw new HttpError(400, "Invalid team organization change.");
+    throw new HttpError(400, sourceText("error.team.teamOrganizationInvalid"));
   }
   try {
     const snapshot = await runCauseEffect(store.mutate(mutation.action, mutation.expectedRevision));
     return context.json(200, mapSnapshotServerScope(snapshot, serverId));
   } catch (error) {
-    if (error instanceof TeamOrganizationRevisionConflictCause) throw new HttpError(409, error.message);
-    if (error instanceof TeamOrganizationActionRejectedCause) throw new HttpError(400, error.message);
+    if (error instanceof TeamOrganizationRevisionConflictCause)
+      throw new HttpError(409, sourceText("error.team.teamOrganizationRevisionConflict"));
+    if (error instanceof TeamOrganizationActionRejectedCause)
+      throw new HttpError(400, sourceText("error.team.teamOrganizationActionRejected"));
     throw new HttpError(500, sourceText("error.team.requestFailed"));
   }
 }
