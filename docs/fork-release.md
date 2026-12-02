@@ -33,12 +33,19 @@ a fork install. It only changes what we merge into `fork/main`.
 
 ## Versioning
 
-Fork releases use **stable semver** (`X.Y.Z`), never prereleases: the desktop
-updater sets `allowPrerelease = false`, so a `X.Y.Z-fork.1` tag would never be
-offered. Pick the next patch above the upstream release the build must be newer
-than (upstream `0.82.0` → fork `0.82.1`; after upstream ships `0.82.1`, the next
-fork release is `0.82.2`). The version lives in the tag; the release script
-stamps it into the build.
+Fork releases align with the upstream release they are built from:
+`X.Y.Z-fork.N` (e.g. `0.82.0-fork.1`), where `X.Y.Z` is the synced upstream
+release and `N` increments per fork release on that base. Verified against the
+pinned electron-updater (6.8.11): the feed lookup goes through GitHub's
+`/releases/latest`, so the release must stay a **full release** — that is what
+`releaseType: release` in `electron-builder.yml` guarantees; never change it to
+`prerelease` or `draft`. The update comparison is a plain `semver.gt`, under
+which `0.82.0-fork.2 > 0.82.0-fork.1` and `0.82.1-fork.1 > 0.82.0-fork.9`
+order correctly even though the app sets `allowPrerelease = false`.
+
+The version lives in the tag; the release script stamps it into the build.
+Do not publish plain `X.Y.Z` releases on this feed: one would shadow every
+`X.Y.Z-fork.N` release below it.
 
 ## Cutting a release
 
