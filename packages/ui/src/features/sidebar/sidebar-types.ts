@@ -42,10 +42,15 @@ export interface SidebarProjectSummary {
   id: string;
   name: string;
   chatIds: readonly string[];
+  kind: "project" | "team";
+  parentId: string | null;
+  folderId: string | null;
 }
 
 export interface SidebarProjectMenu {
   projects(): readonly SidebarProjectSummary[];
+  grouped(): boolean;
+  setGrouped(grouped: boolean): void;
   open(projectId: string): void;
   move(projectId: string, chatId: string, direction: -1 | 1): void;
   entries(chat: { kind: "agent" | "channel"; id: string }): { id: string; name: string; included: boolean }[];

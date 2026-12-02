@@ -6,6 +6,7 @@ import { SidebarAgentRow } from "./SidebarAgentRow";
 import { SidebarAgentSection } from "./SidebarAgentSection";
 import { SidebarChannelRow } from "./SidebarChannelRow";
 import { SidebarPeopleSection } from "./SidebarPeopleSection";
+import { SidebarProjectGroups } from "./SidebarProjectGroups";
 import { SidebarSectionDraft } from "./SidebarSectionEditor";
 import { useSidebarScope } from "./sidebar-scope";
 
@@ -27,6 +28,7 @@ export function SidebarSectionList() {
               )
             }
           </For>
+          <SidebarProjectGroups folderId={null} />
           <SidebarSectionDraft parentId={null} />
         </>
       }

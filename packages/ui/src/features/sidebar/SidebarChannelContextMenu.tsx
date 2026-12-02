@@ -8,7 +8,11 @@ import { SidebarProjectSubmenu } from "./SidebarProjectSubmenu";
 import type { SidebarPinnedItem } from "./sidebar-pins";
 import { useSidebarScope } from "./sidebar-scope";
 
-export function SidebarChannelContextMenu(menuProps: { channel: ChannelSummary; pinned: boolean }) {
+export function SidebarChannelContextMenu(menuProps: {
+  channel: ChannelSummary;
+  projectId?: string | undefined;
+  pinned: boolean;
+}) {
   const { openDelete, props } = useSidebarScope();
   const { t } = useText();
   const ref = (): SidebarPinnedItem => ({ kind: "channel", id: menuProps.channel.id });
@@ -31,7 +35,7 @@ export function SidebarChannelContextMenu(menuProps: { channel: ChannelSummary; 
           <span>{menuProps.pinned ? t("sidebar.unpin") : t("sidebar.pin")}</span>
         </ContextMenu.Item>
         <SidebarMoveToSubmenu chatId={menuProps.channel.id} />
-        <SidebarProjectSubmenu kind="channel" id={menuProps.channel.id} />
+        <SidebarProjectSubmenu projectId={menuProps.projectId} kind="channel" id={menuProps.channel.id} />
         <ContextMenu.Item onSelect={() => props.onEditChannel?.(menuProps.channel.id)}>
           <EditIcon />
           <span>{t("sidebar.channelMenu.edit")}</span>

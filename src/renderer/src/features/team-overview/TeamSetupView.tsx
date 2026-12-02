@@ -436,17 +436,19 @@ function ProjectDetails(props: {
       ? t("app.team.graph.noFolder")
       : (sidebarLayout().sections.find((folder) => folder.id === id)?.name ?? t("app.team.graph.noFolder"));
   const parentRoot = "team-root";
-  const parentOptions = () => [
+  const parentOptions = createMemo(() => [
     parentRoot,
     ...props.projects
       .filter((project) => canNestProject(props.projects, props.project.id, project.id))
       .map(({ id }) => id),
-  ];
+  ]);
+  const folderOptions = createMemo(() => [root, ...sidebarLayout().sections.map((entry) => entry.id)]);
   const parentName = (id: string) =>
     props.projects.find((project) => project.id === id)?.name ?? t("app.team.setup.topLevel");
-  type Details = Pick<TeamProject, "name" | "repository" | "instructions">;
+  type TextFields = Pick<TeamProject, "name" | "repository" | "instructions">;
+  type Details = TextFields & Pick<TeamProject, "parentId" | "folderId">;
   const [draft, setDraft] = createStore<Partial<Details>>({});
-  const field = (key: keyof Details) => draft[key] ?? props.project[key];
+  const field = (key: keyof TextFields) => draft[key] ?? props.project[key];
 
   function submit(event: SubmitEvent): void {
     event.preventDefault();
@@ -458,16 +460,22 @@ function ProjectDetails(props: {
         ...(draft.name === undefined ? {} : { name }),
         ...(draft.repository === undefined ? {} : { repository: draft.repository.trim() }),
         ...(draft.instructions === undefined ? {} : { instructions: draft.instructions }),
+        ...(draft.parentId === undefined ? {} : { parentId: draft.parentId }),
+        ...(draft.folderId === undefined ? {} : { folderId: draft.folderId }),
       }))
     ) {
       setDraft((next) => {
         delete next.name;
         delete next.repository;
         delete next.instructions;
+        delete next.parentId;
+        delete next.folderId;
       });
     }
   }
 
+  const pickedParent = () => (draft.parentId === undefined ? props.project.parentId : draft.parentId);
+  const pickedFolder = () => (draft.folderId === undefined ? props.project.folderId : draft.folderId);
   return (
     <form class="team-setup-form" onSubmit={submit}>
       <h3>{t("app.team.setup.projectDetails")}</h3>
@@ -508,13 +516,13 @@ function ProjectDetails(props: {
           <span>{t("app.team.setup.parentGroup")}</span>
           <Select<string>
             options={parentOptions()}
-            value={props.project.parentId ?? parentRoot}
+            value={pickedParent() ?? parentRoot}
             onChange={(value) => {
-              if (value && parentOptions().includes(value))
-                props.save((project) => ({
-                  ...project,
-                  parentId: value === parentRoot ? null : value,
-                }));
+              if (value && value !== (pickedParent() ?? parentRoot) && parentOptions().includes(value)) {
+                setDraft((next) => {
+                  next.parentId = value === parentRoot ? null : value;
+                });
+              }
             }}
             itemComponent={(item) => <SelectItem item={item.item}>{parentName(item.item.rawValue)}</SelectItem>}
           >
@@ -529,14 +537,14 @@ function ProjectDetails(props: {
         <div class="team-setup-actions">
           <span>{t("app.team.graph.folder")}</span>
           <Select<string>
-            options={[root, ...sidebarLayout().sections.map((entry) => entry.id)]}
-            value={
-              sidebarLayout().sections.some(({ id }) => id === props.project.folderId)
-                ? (props.project.folderId ?? root)
-                : root
-            }
+            options={folderOptions()}
+            value={folderOptions().includes(pickedFolder() ?? root) ? (pickedFolder() ?? root) : root}
             onChange={(value) => {
-              if (value) props.save((project) => ({ ...project, folderId: value === root ? null : value }));
+              if (value && value !== (pickedFolder() ?? root)) {
+                setDraft((next) => {
+                  next.folderId = value === root ? null : value;
+                });
+              }
             }}
             itemComponent={(item) => <SelectItem item={item.item}>{nameOf(item.item.rawValue)}</SelectItem>}
           >
@@ -551,7 +559,13 @@ function ProjectDetails(props: {
         <Button
           type="submit"
           size="sm"
-          disabled={draft.name === undefined && draft.repository === undefined && draft.instructions === undefined}
+          disabled={
+            draft.name === undefined &&
+            draft.repository === undefined &&
+            draft.instructions === undefined &&
+            draft.parentId === undefined &&
+            draft.folderId === undefined
+          }
         >
           {t("app.team.setup.save")}
         </Button>

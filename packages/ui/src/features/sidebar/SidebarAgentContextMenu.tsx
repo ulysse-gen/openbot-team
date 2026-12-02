@@ -21,7 +21,12 @@ import { SidebarProjectSubmenu } from "./SidebarProjectSubmenu";
 import type { SidebarPinnedItem } from "./sidebar-pins";
 import { useSidebarScope } from "./sidebar-scope";
 
-export function SidebarAgentContextMenu(menuProps: { agent: AgentProfile; pinned: boolean; userHidden?: boolean }) {
+export function SidebarAgentContextMenu(menuProps: {
+  agent: AgentProfile;
+  projectId?: string | undefined;
+  pinned: boolean;
+  userHidden?: boolean;
+}) {
   const { customSectionById, openDelete, props } = useSidebarScope();
   const { t } = useText();
   const ref = (): SidebarPinnedItem => ({ kind: "agent", id: menuProps.agent.id });
@@ -87,7 +92,7 @@ export function SidebarAgentContextMenu(menuProps: { agent: AgentProfile; pinned
           )}
         </Show>
         <SidebarMoveToSubmenu chatId={menuProps.agent.id} />
-        <SidebarProjectSubmenu kind="agent" id={menuProps.agent.id} />
+        <SidebarProjectSubmenu projectId={menuProps.projectId} kind="agent" id={menuProps.agent.id} />
         <ContextMenu.Item onSelect={() => props.onEditAgent(menuProps.agent.id)}>
           <EditIcon />
           <span>{t("sidebar.agentMenu.edit")}</span>

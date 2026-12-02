@@ -212,6 +212,20 @@ export function SidebarFilterMenu() {
               </DropdownMenu.Portal>
             </DropdownMenu.Sub>
           </Show>
+          <Show when={props.projectMenu?.projects().length}>
+            <DropdownMenu.Separator />
+            <DropdownMenu.CheckboxItem
+              checked={props.projectMenu?.grouped() ?? false}
+              closeOnSelect
+              onChange={(grouped) => {
+                if (grouped) setListFilter(SIDEBAR_NO_LIST_FILTER);
+                props.projectMenu?.setGrouped(grouped);
+              }}
+            >
+              <MenuMark on={props.projectMenu?.grouped() ?? false} />
+              <span>{t("app.team.setup.groupProjectChats")}</span>
+            </DropdownMenu.CheckboxItem>
+          </Show>
           <Show when={props.onChatOrderChange}>
             {(onChatOrderChange) => (
               <>

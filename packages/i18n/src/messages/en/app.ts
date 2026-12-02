@@ -83,6 +83,7 @@ export const messages = defineMessages("app", {
   "app.team.setup.moveMemberDown": "Move down in this project",
   "app.team.setup.createTeam": "Create team",
   "app.team.setup.newTeamName": "New team name",
+  "app.team.setup.groupProjectChats": "Group by project and team",
   "app.team.setup.groupType": "Project or team",
   "app.team.setup.parentGroup": "Parent project or team",
   "app.team.setup.topLevel": "Top level",

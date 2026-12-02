@@ -12,6 +12,13 @@ table, IPC channel or product string, or when a term in the code disagrees with 
   (`ipc-agent-templates.ts`, `agent-templates:*`, D1 `agent_templates`, `openbot.run/agents/<id>`).
   It holds no workspace files and no memories. It is not a marketplace agent: it has no review and
   no listing.
+- **agent preset**: reusable agent instructions in desktop Team setup. A global preset is
+  available to a project or team after it is added. A project preset belongs to that project.
+  See [Team setup](desktop-team-setup.md).
+- **project**: a named workspace for organizing agents, channel references, and presets in desktop
+  Team setup. A project may sit inside a team or another project.
+- **team** (Team graph): a named organizational unit with its own agents and reporting lines. It
+  can contain projects or teams. Server membership and access use the existing Team API concepts.
 - **browser profile**: a named, persistent browser session on the computer that runs the agents
   (`browser_profiles`, `BrowserProfileSummary`, `AgentBrowserProfile`, `agent:admin:*-browser-profile*`,
   `persist:openbot-browser-profile-<id>`). The built-in choices "Shared" and "Only this agent" (shown

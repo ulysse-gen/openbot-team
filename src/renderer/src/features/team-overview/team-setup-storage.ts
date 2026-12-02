@@ -29,6 +29,7 @@ const projectSchema = z.object({
 const setupSchema = z.object({
   globalPresets: z.array(presetSchema),
   projects: z.array(projectSchema),
+  groupSidebar: z.boolean().default(false),
   graphOrder: z.enum(["manual", "name", "folder"]).default("manual"),
 });
 
@@ -42,22 +43,29 @@ export function teamSetupKey(accountId: string): string {
 
 export function readTeamSetup(key: string): TeamSetup {
   const saved = window.localStorage.getItem(key);
-  return saved ? setupSchema.parse(JSON.parse(saved)) : { globalPresets: [], projects: [], graphOrder: "manual" };
+  return saved
+    ? setupSchema.parse(JSON.parse(saved))
+    : { globalPresets: [], projects: [], groupSidebar: false, graphOrder: "manual" };
 }
 
 export function writeTeamSetup(key: string, setup: TeamSetup): void {
-  window.localStorage.setItem(key, JSON.stringify(setup));
-  window.dispatchEvent(new Event(TEAM_SETUP_CHANGED));
+  const value = JSON.stringify(setup);
+  if (window.localStorage.getItem(key) === value) return;
+  window.localStorage.setItem(key, value);
+  queueMicrotask(() => window.dispatchEvent(new CustomEvent<string>(TEAM_SETUP_CHANGED, { detail: key })));
 }
 
 export function watchTeamSetup(key: string, refresh: () => void): () => void {
   const onStorage = (event: StorageEvent) => {
     if (event.key === null || event.key === key) refresh();
   };
+  const onLocalChange = (event: Event) => {
+    if (event instanceof CustomEvent && event.detail === key) refresh();
+  };
   window.addEventListener("storage", onStorage);
-  window.addEventListener(TEAM_SETUP_CHANGED, refresh);
+  window.addEventListener(TEAM_SETUP_CHANGED, onLocalChange);
   return () => {
     window.removeEventListener("storage", onStorage);
-    window.removeEventListener(TEAM_SETUP_CHANGED, refresh);
+    window.removeEventListener(TEAM_SETUP_CHANGED, onLocalChange);
   };
 }

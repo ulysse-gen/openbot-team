@@ -52,17 +52,34 @@ export function createProjectMenu(open: (projectId: string) => void): SidebarPro
       projects().map((project) => ({
         id: project.id,
         name: project.name,
+        kind: project.kind,
+        parentId: project.parentId,
+        folderId: project.folderId,
         chatIds: [...project.members.map((member) => member.agentId), ...project.channelIds],
       })),
+    grouped: () => data()?.groupSidebar ?? false,
+    setGrouped: (grouped) => {
+      try {
+        const storageKey = key();
+        writeTeamSetup(storageKey, { ...readTeamSetup(storageKey), groupSidebar: grouped });
+      } catch {
+        toast.error(t("app.team.setup.storageError"));
+      }
+    },
     open,
     move: (projectId, id, direction) =>
-      save(
-        (project) => ({
-          ...project,
-          members: moveProjectMember(project.members, id, direction),
-        }),
-        projectId,
-      ),
+      save((project) => {
+        if (project.members.some((member) => member.agentId === id)) {
+          return { ...project, members: moveProjectMember(project.members, id, direction) };
+        }
+        const index = project.channelIds.indexOf(id);
+        const destination = index + direction;
+        if (index < 0 || destination < 0 || destination >= project.channelIds.length) return project;
+        const channelIds = [...project.channelIds];
+        channelIds.splice(index, 1);
+        channelIds.splice(destination, 0, id);
+        return { ...project, channelIds };
+      }, projectId),
     entries: (chat) =>
       (data()?.projects ?? [])
         .filter((project) => project.serverId === serverId())

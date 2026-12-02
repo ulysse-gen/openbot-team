@@ -69,6 +69,8 @@ export function createSidebarDataStore(deps: {
   const projectChatIds = createMemo(() => {
     return new Map((props.projectMenu?.projects() ?? []).map(({ id, chatIds }) => [id, chatIds]));
   });
+  const groupedProjects = () => props.projectMenu?.grouped() === true && !listFiltered();
+  const groupedChatIds = createMemo(() => new Set([...projectChatIds().values()].flat()));
   const chatInProject = (chatId: string, projectId: string | undefined) =>
     !projectId || Boolean(projectChatIds().get(projectId)?.includes(chatId));
   const matchesFilter = (chat: SidebarChatFacts, filter: SidebarListFilter) =>
@@ -350,6 +352,7 @@ export function createSidebarDataStore(deps: {
     const groups = new Map<string, SidebarChatItem[]>();
     const sectionOf = sectionOfChat();
     for (const item of filteredChats()) {
+      if (groupedProjects() && groupedChatIds().has(item.id)) continue;
       const sectionId = sectionOf(item.id);
       groups.set(sectionId, [...(groups.get(sectionId) ?? []), item]);
     }

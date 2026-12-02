@@ -13,8 +13,10 @@ name or folder. In manual order, right-click a project block to move it up or do
 Right-click an agent or channel in Agents and use **Assign to…** to add or remove
 its membership. This also works for chats that are already in a folder. To view a
 project's chats, choose it in the sidebar's **Filter → Projects and teams** menu or add its tab
-from **Edit tabs**. The regular chat order applies. In a project's manual order,
-right-click an agent to move it up or down, or use the arrows in **Project team**.
+from **Edit tabs**. Use **Filter → Group by project and team** to show expandable
+projects and teams with their chats alongside your regular folders. A project can be
+placed in a folder from its details. The regular chat order applies. In a project's manual order,
+right-click an agent or channel to move it up or down, or use the arrows in **Project team**.
 Choose a manager in **Project team** to change the reporting lines.
 
 In **Team → Global presets**, create a preset to reuse its base instructions across

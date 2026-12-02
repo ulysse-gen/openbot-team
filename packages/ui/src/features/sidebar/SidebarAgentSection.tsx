@@ -3,6 +3,7 @@ import { For, Match, Show, Switch } from "solid-js";
 import { useText } from "../../text";
 import { SidebarAgentRow } from "./SidebarAgentRow";
 import { SidebarChannelRow } from "./SidebarChannelRow";
+import { SidebarProjectGroups } from "./SidebarProjectGroups";
 import { SidebarSectionDraft } from "./SidebarSectionEditor";
 import { SidebarSectionHeader } from "./SidebarSectionHeader";
 import { useSidebarScope } from "./sidebar-scope";
@@ -75,6 +76,7 @@ export function SidebarAgentSection(sectionProps: { sectionId: string; depth: nu
               )}
             </For>
             <Show when={custom()}>
+              <SidebarProjectGroups folderId={sectionId()} depth={sectionProps.depth + 1} />
               <SidebarSectionDraft parentId={sectionId()} />
             </Show>
           </div>

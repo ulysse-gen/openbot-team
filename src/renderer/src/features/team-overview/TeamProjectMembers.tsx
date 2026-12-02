@@ -88,7 +88,9 @@ export function TeamProjectMembers(props: {
                       name={managerName}
                       label={t("app.team.setup.reportsTo", { name: agentName(member.agentId) })}
                       change={(value) => {
-                        if (value !== undefined) setManager(member.agentId, value);
+                        if (value !== undefined && value !== (member.reportsTo ?? PROJECT_ROOT)) {
+                          queueMicrotask(() => setManager(member.agentId, value));
+                        }
                       }}
                     />
                     <Button

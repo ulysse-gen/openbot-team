@@ -3,13 +3,17 @@ import { For, Show } from "solid-js";
 import { useText } from "../../text";
 import { useSidebarScope } from "./sidebar-scope";
 
-export function SidebarProjectSubmenu(props: { kind: "agent" | "channel"; id: string }) {
+export function SidebarProjectSubmenu(props: {
+  kind: "agent" | "channel";
+  id: string;
+  projectId?: string | undefined;
+}) {
   const sidebar = useSidebarScope();
   const { t } = useText();
   const entries = () => sidebar.props.projectMenu?.entries(props) ?? [];
   const active = () => {
-    const id = sidebar.listFilter().projectId;
-    if (props.kind !== "agent" || (sidebar.props.chatOrder ?? "manual") !== "manual") return undefined;
+    const id = props.projectId ?? sidebar.listFilter().projectId;
+    if ((sidebar.props.chatOrder ?? "manual") !== "manual") return undefined;
     return entries().find((project) => project.id === id && project.included);
   };
   return (
