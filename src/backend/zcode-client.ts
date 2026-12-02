@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { EventEmitter } from "node:events";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { attachmentMimeTypeForName } from "@openbot/contracts/attachment-files";
 import type { AgentModelInput, AgentReasoningEffort } from "@openbot/contracts/ipc";
@@ -51,7 +51,7 @@ import { endProcessGroupOnExit, PROVIDER_PROCESS_GROUP } from "./provider-proces
 import { registerProviderProcess } from "./provider-processes";
 import { createDiagnosticStream } from "./stderr-diagnostics";
 import { endProcessTree } from "./windows-process-tree";
-import { readZCodeUsage, zcodeSignedIn } from "./zcode-usage";
+import { readZCodeUsage, zcodeActiveProvider, zcodeSignedIn } from "./zcode-usage";
 
 const ZCODE_START_TIMEOUT_MS = 120_000;
 const ZCODE_REQUEST_TIMEOUT_MS = 60_000;
@@ -207,6 +207,12 @@ interface PendingCall {
   timer: ReturnType<typeof setTimeout>;
 }
 
+interface CompactWaiter {
+  deferred: Deferred.Deferred<boolean>;
+  nativeTurnId: string | null;
+  terminal?: { turnId: string; success: boolean };
+}
+
 export interface ZCodeProviderOptions {
   requestTimeoutMs?: number;
   env?: NodeJS.ProcessEnv;
@@ -218,6 +224,7 @@ export interface ZCodeProviderOptions {
   mcpEndpoint?: McpEndpointSource;
   providerStateDirectory?: string;
   profileGeneration?: boolean;
+  removeProviderStateDirectoryOnStop?: boolean;
   launchProcess?: ProcessLaunch;
 }
 
@@ -236,8 +243,13 @@ export class ZCodeAgentClient extends EventEmitter<ClientEvents> implements Agen
   readonly #pending = new Map<RequestId, PendingCall>();
   readonly #modelProviders = new Map<string, string>();
   readonly #approvals = new Map<string, Promise<unknown>>();
-  readonly #compactWaiters = new Map<string, Deferred.Deferred<boolean>>();
-  #catalog: { models: ZCodeModel[]; providers: Map<string, string>; at: number } | null = null;
+  readonly #compactWaiters = new Map<string, CompactWaiter>();
+  #catalog: {
+    models: ZCodeModel[];
+    providers: Map<string, string>;
+    at: number;
+    activeProvider: ReturnType<typeof zcodeActiveProvider>;
+  } | null = null;
   readonly #models = new Map<string, ZCodeModel>();
   readonly #secrets = new Set<string>();
   #decoder = new JsonLineDecoder();
@@ -275,7 +287,7 @@ export class ZCodeAgentClient extends EventEmitter<ClientEvents> implements Agen
     this.#running = false;
     this.#stopping = true;
     this.#requests.rejectAll("ZCode stopped.");
-    for (const waiter of this.#compactWaiters.values()) Effect.runFork(Deferred.succeed(waiter, false));
+    for (const waiter of this.#compactWaiters.values()) Effect.runFork(Deferred.succeed(waiter.deferred, false));
     this.#compactWaiters.clear();
     for (const thread of this.#threads.values()) thread.closed = true;
     this.#threads.clear();
@@ -284,6 +296,13 @@ export class ZCodeAgentClient extends EventEmitter<ClientEvents> implements Agen
     this.#process = null;
     if (child) yield* providerCall(() => this.#kill(child));
     yield* this.#bridge.close().pipe(Effect.ignore);
+    if (this.#options.removeProviderStateDirectoryOnStop && this.#options.providerStateDirectory) {
+      try {
+        rmSync(this.#options.providerStateDirectory, { recursive: true, force: true });
+      } catch {
+        /* Profile state is best-effort cleanup after its isolated client exits. */
+      }
+    }
   });
 
   readonly releaseThread = Effect.fn("ZCodeAgentClient.releaseThread")(function* (this: ZCodeAgentClient, id: string) {
@@ -315,12 +334,14 @@ export class ZCodeAgentClient extends EventEmitter<ClientEvents> implements Agen
         break;
       case "account/read":
         response = {
-          account: zcodeSignedIn({ ...process.env, ...this.#options.env }) ? { type: "zcode", email: null } : null,
+          account: zcodeSignedIn(this.#effectiveEnv()) ? { type: "zcode", email: null } : null,
           requiresOpenaiAuth: false,
         };
         break;
       case "account/rateLimits/read": {
-        const usage = yield* readZCodeUsage(this.#options.env).pipe(Effect.catch(() => Effect.succeed({ limits: [] })));
+        const usage = yield* readZCodeUsage(this.#effectiveEnv()).pipe(
+          Effect.catch(() => Effect.succeed({ limits: [] })),
+        );
         const limit = usage.limits[0];
         response = {
           rateLimits: limit
@@ -339,7 +360,7 @@ export class ZCodeAgentClient extends EventEmitter<ClientEvents> implements Agen
         break;
       case "model/list": {
         const catalog = yield* this.#listCatalog();
-        for (const [modelId, providerId] of catalog.providers) this.#modelProviders.set(modelId, providerId);
+        this.#registerCatalog(catalog);
         response = {
           data: catalog.models.map((model) => ({
             model: model.id,
@@ -386,43 +407,7 @@ export class ZCodeAgentClient extends EventEmitter<ClientEvents> implements Agen
         const id = yield* providerSync(() => requiredString(params, "threadId"));
         const thread = this.#threads.get(id);
         if (!thread) return yield* providerFailure(new Error("The ZCode session is not open."));
-        if (thread.compacting) {
-          response = {};
-          break;
-        }
-        const waiter = Deferred.makeUnsafe<boolean>();
-        this.#compactWaiters.set(id, waiter);
-        thread.compacting = true;
-        const result = yield* providerCall(() => this.#call("session/compact", { sessionId: id }, 120_000)).pipe(
-          Effect.tapError(() =>
-            Effect.sync(() => {
-              if (thread.compacting) {
-                thread.compacting = false;
-                this.#compactWaiters.delete(id);
-              }
-            }),
-          ),
-        );
-        const state = getString(getObject(result, "compact"), "state");
-        if (state === "already_running") {
-          thread.compacting = false;
-          this.#compactWaiters.delete(id);
-          response = {};
-          break;
-        }
-        const completed = yield* Effect.tryPromise({
-          try: () =>
-            Promise.race([
-              Effect.runPromise(Deferred.await(waiter)),
-              new Promise<boolean>((_, reject) =>
-                setTimeout(() => reject(new RequestTimeoutError("ZCode", "session/compact")), 120_000),
-              ),
-            ]),
-          catch: providerFailure,
-        });
-        thread.compacting = false;
-        this.#compactWaiters.delete(id);
-        if (!completed) return yield* providerFailure(new Error("ZCode compaction failed."));
+        yield* this.#compact(thread);
         response = {};
         break;
       }
@@ -443,26 +428,31 @@ export class ZCodeAgentClient extends EventEmitter<ClientEvents> implements Agen
   ) {
     const cwd = yield* providerSync(() => requiredString(params, "cwd"));
     const model = getString(params, "model");
+    if (!this.#process) this.#spawn();
+    const catalog = yield* this.#listCatalog();
+    this.#registerCatalog(catalog);
+    const profileGeneration = this.#options.profileGeneration === true;
     const requestedId = resume ? getString(params, "threadId") : null;
     let mcpThreadId = requestedId ?? "";
-    if (!this.#process) this.#spawn();
     const mcp = yield* this.#bridge
       .createSession(
         requestedId ?? randomUUID(),
-        getArray(params, "dynamicTools").filter(isNamespace),
+        profileGeneration ? [] : getArray(params, "dynamicTools").filter(isNamespace),
         () => this.#threads.get(mcpThreadId)?.turn?.id ?? null,
         (call, signal, detachAfterMs) => this.#callTool(call, signal, detachAfterMs),
       )
       .pipe(Effect.mapError(providerFailure));
-    const handoff = claudeMcpServers(
-      yield* usableMcpServers(
-        agentMcpServers(this.#options.mcpServers?.(mcpAgentParam(params)) ?? [], computerUseParam(params)),
-        this.#options.mcpToolRuntimes?.(),
-        this.#options.mcpEndpoint,
-        mcpAgentParam(params),
-      ).pipe(Effect.mapError(providerFailure)),
-    );
-    this.#options.reportMcpDrops?.(this.provider, handoff.dropped);
+    const handoff = profileGeneration
+      ? { servers: {}, dropped: [] }
+      : claudeMcpServers(
+          yield* usableMcpServers(
+            agentMcpServers(this.#options.mcpServers?.(mcpAgentParam(params)) ?? [], computerUseParam(params)),
+            this.#options.mcpToolRuntimes?.(),
+            this.#options.mcpEndpoint,
+            mcpAgentParam(params),
+          ).pipe(Effect.mapError(providerFailure)),
+        );
+    if (!profileGeneration) this.#options.reportMcpDrops?.(this.provider, handoff.dropped);
     const mcpServers = [
       ...mcp.servers.map((server) => ({
         name: server.name,
@@ -487,7 +477,9 @@ export class ZCodeAgentClient extends EventEmitter<ClientEvents> implements Agen
             },
       ),
     ];
-    const mode = zcodePermissionMode(getString(params, "approvalPolicy"), getString(params, "sandbox"));
+    const mode = profileGeneration
+      ? "plan"
+      : zcodePermissionMode(getString(params, "approvalPolicy"), getString(params, "sandbox"));
     const startEntry = this.#model(model);
     const startEffort = startEntry
       ? zcodeThoughtLevel(startEntry, getString(params, "effort") ?? startEntry.defaultLevel)
@@ -519,6 +511,7 @@ export class ZCodeAgentClient extends EventEmitter<ClientEvents> implements Agen
               titleGenerationEnabled: false,
               mcpServers,
               mode,
+              ...(profileGeneration ? { persistence: "deferred" } : {}),
               ...(startSelection ? { model: startSelection } : {}),
             },
             timeoutMs ?? ZCODE_START_TIMEOUT_MS,
@@ -531,22 +524,44 @@ export class ZCodeAgentClient extends EventEmitter<ClientEvents> implements Agen
     mcpThreadId = sessionId;
     mcp.setThreadId(sessionId);
     const settings = getObject(response, "settings");
-    for (const item of getArray(getObject(settings, "model"), "available")) {
-      const ref = getObject(item, "ref");
-      const modelId = getString(ref, "modelId");
-      const providerId = getString(ref, "providerId");
-      if (modelId && providerId && !this.#modelProviders.has(modelId)) this.#modelProviders.set(modelId, providerId);
-    }
-    if (startSelection && !resume) {
+    const actualCatalog = zcodeCatalog(getObject(settings, "model"), zcodeActiveProvider(this.#effectiveEnv()));
+    this.#registerCatalog(actualCatalog);
+    const actualEntry = this.#model(model);
+    const actualEffort = actualEntry
+      ? zcodeThoughtLevel(actualEntry, getString(params, "effort") ?? actualEntry.defaultLevel)
+      : startEffort;
+    const actualProviderId = model ? this.#modelProviders.get(model) : undefined;
+    const selectedModel =
+      model && actualProviderId && actualEffort
+        ? {
+            providerId: actualProviderId,
+            modelId: model,
+            options: { reasoningLevel: actualEffort },
+          }
+        : actualCatalog.models.length === 0
+          ? startSelection
+          : null;
+    if (model && !selectedModel && !resume)
+      return yield* providerFailure(new Error(`ZCode does not have a usable provider for ${model}.`));
+    if (selectedModel && !resume) {
       const current = getObject(getObject(response, "session"), "model");
-      if (getString(current, "modelId") !== model)
+      if (getString(current, "modelId") !== model) {
         yield* providerCall(() =>
           this.#call("session/setModel", {
             sessionId,
-            model: startSelection,
+            model: selectedModel,
             persistAsWorkspaceLastUsed: false,
           }),
         );
+        const verified = yield* providerCall(() => this.#call("session/read", { sessionId }, 15_000));
+        const snapshot = getObject(verified, "snapshot") ?? (isRecord(verified) ? verified : null);
+        const activeModel = getObject(snapshot, "session");
+        const selected = getString(getObject(activeModel, "model"), "modelId") ?? getString(activeModel, "modelId");
+        if (selected !== model)
+          return yield* providerFailure(
+            new Error(`ZCode selected ${selected ?? "an unknown model"} instead of ${model}.`),
+          );
+      }
     }
     yield* providerCall(() =>
       this.#call("session/subscribe", {
@@ -583,7 +598,9 @@ export class ZCodeAgentClient extends EventEmitter<ClientEvents> implements Agen
 
   readonly #listCatalog = Effect.fn("ZCodeAgentClient.listCatalog")(function* (this: ZCodeAgentClient) {
     const now = Date.now();
-    if (this.#catalog && now - this.#catalog.at < 5 * 60_000) return this.#catalog;
+    const activeProvider = zcodeActiveProvider(this.#effectiveEnv());
+    if (this.#catalog && this.#catalog.activeProvider === activeProvider && now - this.#catalog.at < 5 * 60_000)
+      return this.#catalog;
     const cwd = join(this.#options.providerStateDirectory ?? process.cwd(), "catalog");
     mkdirSync(cwd, { recursive: true, mode: 0o700 });
     const probe = yield* providerCall(() =>
@@ -597,17 +614,30 @@ export class ZCodeAgentClient extends EventEmitter<ClientEvents> implements Agen
         30_000,
       ),
     ).pipe(Effect.option);
-    if (probe._tag === "None") return { models: [...ZCODE_MODELS], providers: new Map() };
+    if (probe._tag === "None") return { models: zcodeFallbackModels(activeProvider), providers: new Map() };
     const created = probe.value;
     const sessionId = getString(getObject(created, "session"), "sessionId");
     const settings = getObject(created, "settings");
-    const catalog = zcodeCatalog(getObject(settings, "model"));
+    const catalog = zcodeCatalog(getObject(settings, "model"), activeProvider);
     if (sessionId) yield* providerCall(() => this.#call("session/close", { sessionId }, 10_000)).pipe(Effect.ignore);
-    if (catalog.models.length === 0) return { models: [...ZCODE_MODELS], providers: new Map() };
-    this.#catalog = { ...catalog, at: now };
-    for (const model of catalog.models) this.#models.set(model.id, model);
+    if (catalog.models.length === 0) return { models: zcodeFallbackModels(activeProvider), providers: new Map() };
+    this.#catalog = { ...catalog, at: now, activeProvider };
+    this.#registerCatalog(catalog);
     return catalog;
   });
+
+  #registerCatalog(catalog: { models: ZCodeModel[]; providers: Map<string, string> }): void {
+    if (catalog.models.length > 0) {
+      this.#models.clear();
+      this.#modelProviders.clear();
+    }
+    for (const model of catalog.models) this.#models.set(model.id, model);
+    for (const [modelId, providerId] of catalog.providers) this.#modelProviders.set(modelId, providerId);
+  }
+
+  #effectiveEnv(): NodeJS.ProcessEnv {
+    return { ...process.env, ...this.#options.env, ...this.#options.extraEnv?.() };
+  }
 
   readonly #prompt = Effect.fn("ZCodeAgentClient.prompt")(function* (
     this: ZCodeAgentClient,
@@ -637,6 +667,8 @@ export class ZCodeAgentClient extends EventEmitter<ClientEvents> implements Agen
       return yield* providerFailure(new Error("This ZCode model does not accept images."));
     if (!text.trim()) return yield* providerFailure(new Error("The ZCode prompt is empty."));
     this.#turnContext.noteStop(thread.id, params);
+    const contextSnapshot = this.#turnContext.snapshot(thread.id);
+    const instructionsWereSent = thread.instructionsSent;
     const context = this.#turnContext.take(thread.id, text.startsWith("/"));
     const instructions = thread.instructionsSent ? [] : [thread.developerInstructions].filter(Boolean);
     thread.instructionsSent = true;
@@ -652,6 +684,13 @@ export class ZCodeAgentClient extends EventEmitter<ClientEvents> implements Agen
           ...(attachments.length > 0 ? { attachments } : {}),
           ...(turn ? { inputId: turn.id } : {}),
         }),
+      ).pipe(
+        Effect.tapError(() =>
+          Effect.sync(() => {
+            this.#turnContext.restore(thread.id, contextSnapshot);
+            thread.instructionsSent = instructionsWereSent;
+          }),
+        ),
       );
       return { turn: { id: turn?.id ?? randomUUID(), status: "inProgress" } };
     }
@@ -676,6 +715,8 @@ export class ZCodeAgentClient extends EventEmitter<ClientEvents> implements Agen
       Effect.tapError(() =>
         Effect.sync(() => {
           if (thread.turn === turn) thread.turn = null;
+          this.#turnContext.restore(thread.id, contextSnapshot);
+          thread.instructionsSent = instructionsWereSent;
         }),
       ),
     );
@@ -702,6 +743,52 @@ export class ZCodeAgentClient extends EventEmitter<ClientEvents> implements Agen
   notify(_method: string, _params?: unknown): void {
     /* ZCode app-server does not need client notifications. */
   }
+
+  readonly #compact = Effect.fn("ZCodeAgentClient.compact")(function* (this: ZCodeAgentClient, thread: ZCodeThread) {
+    let waiter = this.#compactWaiters.get(thread.id);
+    const start = waiter === undefined;
+    if (!waiter) {
+      waiter = { deferred: Deferred.makeUnsafe<boolean>(), nativeTurnId: null };
+      this.#compactWaiters.set(thread.id, waiter);
+    }
+    thread.compacting = true;
+    try {
+      if (start) {
+        const result = yield* providerCall(() => this.#call("session/compact", { sessionId: thread.id }, 120_000));
+        const compact = getObject(result, "compact");
+        const state = getString(compact, "state");
+        if (state !== "accepted" && state !== "already_running")
+          return yield* providerFailure(new Error("ZCode did not accept the compaction request."));
+        let snapshot = getObject(result, "snapshot");
+        let runtime = getObject(snapshot, "runtime");
+        let nativeTurnId = getString(runtime, "activeTurnId");
+        let activeKind = getString(runtime, "activeTurnKind");
+        if (!nativeTurnId || !activeKind?.toLowerCase().includes("compact")) {
+          const current = yield* providerCall(() => this.#call("session/read", { sessionId: thread.id }, 15_000));
+          snapshot = getObject(current, "snapshot") ?? (isRecord(current) ? current : null);
+          runtime = getObject(snapshot, "runtime");
+          nativeTurnId = getString(runtime, "activeTurnId");
+          activeKind = getString(runtime, "activeTurnKind");
+        }
+        if (!nativeTurnId || !activeKind?.toLowerCase().includes("compact"))
+          return yield* providerFailure(new Error("ZCode did not identify the active compaction turn."));
+        waiter.nativeTurnId = nativeTurnId;
+        if (waiter.terminal?.turnId === nativeTurnId)
+          Effect.runFork(Deferred.succeed(waiter.deferred, waiter.terminal.success));
+      }
+      const completion = waiter.deferred;
+      const completed = yield* Deferred.await(completion).pipe(
+        Effect.timeoutOrElse({
+          duration: 120_000,
+          orElse: () => providerFailure(new RequestTimeoutError("ZCode", "session/compact")),
+        }),
+      );
+      if (!completed) return yield* providerFailure(new Error("ZCode compaction failed."));
+    } finally {
+      thread.compacting = false;
+      if (this.#compactWaiters.get(thread.id) === waiter) this.#compactWaiters.delete(thread.id);
+    }
+  });
 
   respond(id: RequestId, result: unknown): void {
     this.#requests.resolve(id, result);
@@ -740,13 +827,29 @@ export class ZCodeAgentClient extends EventEmitter<ClientEvents> implements Agen
       JSON.stringify(
         {
           modelStream: { idleTimeoutMs: 600_000 },
-          permission: { mode: "build", allowedTools: [], disallowedTools: [], autoApproveHighRisk: false },
+          permission: {
+            mode: this.#options.profileGeneration ? "plan" : "build",
+            allowedTools: [],
+            disallowedTools: [],
+            autoApproveHighRisk: false,
+          },
           storage: { dir: stateDir, sessionDbPath: join(stateDir, "sessions.sqlite") },
           network: { timeout: 180_000 },
-          features: { compact: true, rewind: false, subagent: false, skill: true, mcp: true },
+          features: {
+            compact: true,
+            rewind: false,
+            subagent: false,
+            skill: !this.#options.profileGeneration,
+            mcp: !this.#options.profileGeneration,
+          },
           mcp: { servers: {} },
           plugins: { enabled: false, dirs: [], enabledPlugins: {}, options: {}, suppressedBuiltins: [] },
-          skills: { enabled: true, includeInstructions: true, metadataBudget: 20_000, roots: [] },
+          skills: {
+            enabled: !this.#options.profileGeneration,
+            includeInstructions: !this.#options.profileGeneration,
+            metadataBudget: 20_000,
+            roots: [],
+          },
           logging: { level: "warn", format: "text" },
         },
         null,
@@ -926,11 +1029,21 @@ export class ZCodeAgentClient extends EventEmitter<ClientEvents> implements Agen
           const response = await Effect.runPromise(
             this.#requests.call("item/tool/requestUserInput", { threadId: sessionId, turnId, questions }),
           );
+          if (getString(response, "action") === "skip") {
+            this.#reply(id, { action: "skip" });
+            return;
+          }
           const raw = isRecord(response) && isRecord(response.answers) ? response.answers : {};
           const answers: Record<string, string> = {};
           for (const question of questions) {
-            const values = getArray(raw, question.id).filter((value): value is string => typeof value === "string");
+            const values = getArray(getObject(raw, question.id), "answers").filter(
+              (value): value is string => typeof value === "string",
+            );
             if (values.length > 0) answers[question.question] = values.join(", ");
+          }
+          if (Object.keys(answers).length === 0) {
+            this.#reply(id, { action: "skip" });
+            return;
           }
           this.#reply(id, { action: "accept", content: { answers } });
           return;
@@ -953,19 +1066,24 @@ export class ZCodeAgentClient extends EventEmitter<ClientEvents> implements Agen
     if (!thread) return;
     const type = getString(params, "type");
     const payload = isRecord(params) ? params.payload : undefined;
-    const turnId = getString(params, "turnId") ?? getString(payload, "turnId") ?? thread.turn?.id;
+    const nativeTurnId = getString(params, "turnId") ?? getString(payload, "turnId");
+    const turnId = nativeTurnId ?? thread.turn?.id;
     if (thread.compacting) {
       if (type === "turn.completed" || type === "turn.failed") {
-        thread.compacting = false;
         const waiter = this.#compactWaiters.get(thread.id);
-        this.#compactWaiters.delete(thread.id);
-        if (waiter)
-          Effect.runFork(
-            Deferred.succeed(waiter, type === "turn.completed" && getString(payload, "resultType") !== "cancelled"),
-          );
-        return;
-      }
-      if (
+        if (waiter && nativeTurnId) {
+          const success = type === "turn.completed" && getString(payload, "resultType") === "success";
+          if (waiter.nativeTurnId === nativeTurnId) {
+            Effect.runFork(Deferred.succeed(waiter.deferred, success));
+            this.#refreshContextUsage(thread);
+            return;
+          }
+          if (waiter.nativeTurnId === null) waiter.terminal = { turnId: nativeTurnId, success };
+          else if (thread.turn?.id !== nativeTurnId) return;
+        } else if (thread.turn?.id !== nativeTurnId) {
+          return;
+        }
+      } else if (
         type === "turn.started" ||
         type === "model.streaming" ||
         type === "tool.updated" ||
@@ -976,8 +1094,9 @@ export class ZCodeAgentClient extends EventEmitter<ClientEvents> implements Agen
         type === "message.removed" ||
         type === "part.removed" ||
         type === "checkpoint.created"
-      )
+      ) {
         return;
+      }
     }
     switch (type) {
       case "turn.started": {
@@ -1024,7 +1143,7 @@ export class ZCodeAgentClient extends EventEmitter<ClientEvents> implements Agen
         return;
       }
       case "turn.completed": {
-        if (!thread.turn || !turnId) return;
+        if (!thread.turn || !turnId || thread.turn.id !== turnId) return;
         const responseText = getString(payload, "response") ?? "";
         if (!thread.turn.textProduced && responseText.trim()) {
           const itemId = `${turnId}:text`;
@@ -1044,23 +1163,18 @@ export class ZCodeAgentClient extends EventEmitter<ClientEvents> implements Agen
               cachedWriteTokens: getNumber(usage, "cacheWriteTokens") ?? 0,
             },
           });
-        this.#notify(thread, "thread/tokenUsage/updated", {
-          tokenUsage: {
-            last: { totalTokens: inputTokens + outputTokens },
-            modelContextWindow: this.#model(thread.model)?.contextWindow ?? 1_000_000,
-            estimated: true,
-          },
-        });
         const resultType = getString(payload, "resultType");
         const status =
           resultType === "cancelled" ? "interrupted" : resultType && resultType !== "success" ? "failed" : "completed";
         this.#finishTurn(thread, status);
+        this.#refreshContextUsage(thread);
         return;
       }
       case "turn.failed": {
-        if (!thread.turn) return;
+        if (!thread.turn || !turnId || thread.turn.id !== turnId) return;
         const error = getObject(payload, "error");
         this.#finishTurn(thread, "failed", getString(error, "message") ?? "The ZCode turn failed.");
+        this.#refreshContextUsage(thread);
         return;
       }
       default:
@@ -1135,6 +1249,22 @@ export class ZCodeAgentClient extends EventEmitter<ClientEvents> implements Agen
     this.emit("notification", { method, params: { threadId: thread.id, ...params } });
   }
 
+  #refreshContextUsage(thread: ZCodeThread): void {
+    void this.#call("session/read", { sessionId: thread.id }, 15_000)
+      .then((result) => {
+        if (thread.closed) return;
+        const snapshot = getObject(result, "snapshot") ?? (isRecord(result) ? result : null);
+        const contextUsage = getObject(getObject(snapshot, "runtime"), "contextUsage");
+        const used = getNumber(contextUsage, "used");
+        const size = getNumber(contextUsage, "size");
+        if (used === null || size === null || size <= 0) return;
+        this.#notify(thread, "thread/tokenUsage/updated", {
+          tokenUsage: { last: { totalTokens: used }, modelContextWindow: size, estimated: false },
+        });
+      })
+      .catch(() => undefined);
+  }
+
   #call(
     method: string,
     params: unknown,
@@ -1177,7 +1307,7 @@ export class ZCodeAgentClient extends EventEmitter<ClientEvents> implements Agen
     this.#running = false;
     this.#rejectPending(error);
     this.#requests.rejectAll(error.message);
-    for (const waiter of this.#compactWaiters.values()) Effect.runFork(Deferred.succeed(waiter, false));
+    for (const waiter of this.#compactWaiters.values()) Effect.runFork(Deferred.succeed(waiter.deferred, false));
     this.#compactWaiters.clear();
     for (const thread of this.#threads.values()) {
       if (thread.turn) this.#finishTurn(thread, "failed", error.message);
@@ -1241,6 +1371,7 @@ function zcodePermissionMode(approvalPolicy: string | null, sandbox: string | nu
 
 function zcodeThoughtLevel(entry: ZCodeModel, effort: string | null): string | null {
   if (!effort) return null;
+  if (entry.thoughtLevels[effort]) return entry.thoughtLevels[effort];
   const normalized =
     effort === "none"
       ? "none"
@@ -1292,7 +1423,10 @@ function zcodeReasoningLevel(value: string | null): AgentReasoningEffort | null 
   }
 }
 
-function zcodeCatalog(model: DynamicRecord | null): { models: ZCodeModel[]; providers: Map<string, string> } {
+function zcodeCatalog(
+  model: DynamicRecord | null,
+  activeProvider: ReturnType<typeof zcodeActiveProvider> = null,
+): { models: ZCodeModel[]; providers: Map<string, string> } {
   const models: ZCodeModel[] = [];
   const providers = new Map<string, string>();
   const seen = new Set<string>();
@@ -1301,7 +1435,7 @@ function zcodeCatalog(model: DynamicRecord | null): { models: ZCodeModel[]; prov
     const ref = getObject(item, "ref");
     const id = getString(ref, "modelId");
     const providerId = getString(ref, "providerId");
-    if (!id || !providerId || seen.has(id)) continue;
+    if (!id || !providerId || seen.has(id) || !zcodeProviderMatchesActivePlan(providerId, id, activeProvider)) continue;
     seen.add(id);
     const known = zcodeModel(id);
     const reasoning = getObject(item, "reasoning");
@@ -1316,8 +1450,14 @@ function zcodeCatalog(model: DynamicRecord | null): { models: ZCodeModel[]; prov
     }
     const defaultLevel =
       zcodeReasoningLevel(getString(reasoning, "defaultLevel")) ?? levels.at(-1) ?? known?.defaultLevel ?? "high";
-    const supportsImage = getObject(getObject(item, "properties"), "inputFormat")?.supportsImage === true;
-    const inputs = known ? known.inputs : supportsImage ? (["image"] as const) : undefined;
+    const inputFormat = getObject(getObject(item, "properties"), "inputFormat");
+    const explicitImageSupport = typeof inputFormat?.supportsImage === "boolean";
+    const supportsImage = inputFormat?.supportsImage === true;
+    const inputs = explicitImageSupport
+      ? supportsImage
+        ? (known?.inputs ?? (["image"] as const))
+        : known?.inputs?.filter((input) => input !== "image")
+      : known?.inputs;
     models.push({
       id,
       name: getString(item, "label") ?? known?.name ?? id,
@@ -1332,6 +1472,32 @@ function zcodeCatalog(model: DynamicRecord | null): { models: ZCodeModel[]; prov
     providers.set(id, providerId);
   }
   return { models, providers };
+}
+
+function zcodeProviderMatchesActivePlan(
+  providerId: string,
+  modelId: string,
+  activeProvider: ReturnType<typeof zcodeActiveProvider>,
+): boolean {
+  if (!activeProvider) return true;
+  const provider = providerId.toLowerCase();
+  if (provider.includes("standard")) return false;
+  const model = modelId.toLowerCase();
+  if (model === "glm-5.2" || model === "glm-5-turbo") return false;
+  const family =
+    provider.includes("bigmodel") || provider.includes("zai_cn") || provider.includes("zai-cn")
+      ? "bigmodel"
+      : provider.includes("zai")
+        ? "zai"
+        : null;
+  if (!family) return true;
+  return family === (activeProvider === "zai_cn" ? "bigmodel" : activeProvider);
+}
+
+function zcodeFallbackModels(activeProvider: ReturnType<typeof zcodeActiveProvider>): ZCodeModel[] {
+  return ZCODE_MODELS.filter(
+    (model) => !activeProvider || (model.id.toLowerCase() !== "glm-5.2" && model.id.toLowerCase() !== "glm-5-turbo"),
+  ).map((model) => ({ ...model }));
 }
 
 function zcodeModel(id: string | null): ZCodeModel | undefined {

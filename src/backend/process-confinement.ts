@@ -9,6 +9,7 @@ import { isPathInside } from "./path-containment";
 export interface ProcessConfinement {
   readonly writableRoots: readonly string[];
   readonly excludedFolders?: readonly string[];
+  readonly agentId?: string;
 }
 
 export interface ProviderStatePaths {
@@ -343,8 +344,10 @@ export function customAgentStatePaths(): ProviderStatePaths {
 
 export function zcodeDataDirectory(env: NodeJS.ProcessEnv = process.env, home = homedir()): string {
   const configured = env.ZCODE_DATA_BASE_DIR?.trim();
-  if (configured)
-    return configured === "~" || configured.startsWith("~/") ? join(home, configured.slice(1)) : configured;
+  if (configured) {
+    const base = configured === "~" || configured.startsWith("~/") ? join(home, configured.slice(1)) : configured;
+    return join(base, ".zcode");
+  }
   return join(home, ".zcode");
 }
 
@@ -352,7 +355,13 @@ export function zcodeStatePaths(env: NodeJS.ProcessEnv = process.env, home = hom
   const root = zcodeDataDirectory(env, home);
   return {
     writable: [join(root, "cli"), join(root, "v2")],
-    protected: [join(root, "v2", "provider_config.json")],
+    protected: [
+      join(root, "setting.json"),
+      join(root, "v2", "credentials.json"),
+      join(root, "v2", "credential-secret"),
+      join(root, "v2", "provider_config.json"),
+      join(root, "v2", "settings.json"),
+    ],
   };
 }
 

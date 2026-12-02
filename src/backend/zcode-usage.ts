@@ -31,20 +31,30 @@ interface QuotaResponse {
   data?: { level?: string; limits?: QuotaLimit[] } | null;
 }
 
-let cached: { at: number; usage: AccountUsage } | null = null;
+let cached: { key: string; at: number; usage: AccountUsage } | null = null;
 
 function isQuotaResponse(value: unknown): value is QuotaResponse {
   return typeof value === "object" && value !== null && !Array.isArray(value) && "code" in value;
 }
 
 export function zcodeCredentialsPath(env: NodeJS.ProcessEnv = process.env, home = homedir()): string {
-  const assigned = env.ZCODE_CREDENTIALS_FILE?.trim();
+  const effective = { ...process.env, ...env };
+  const assigned = effective.ZCODE_CLI_CREDENTIALS_FILE?.trim() || effective.ZCODE_CREDENTIALS_FILE?.trim();
   if (assigned && isAbsolute(assigned)) return assigned;
-  return join(zcodeDataDirectory(env, home), "v2", "credentials.json");
+  return join(zcodeDataDirectory(effective, home), "v2", "credentials.json");
 }
 
 export function zcodeSignedIn(env: NodeJS.ProcessEnv = process.env, home = homedir()): boolean {
-  return signedInFromCredentials(readCredentials(zcodeCredentialsPath(env, home)));
+  return signedInFromCredentials(readCredentials(zcodeCredentialsPath({ ...process.env, ...env }, home)));
+}
+
+export type ZCodeActiveProvider = "zai" | "zai_cn" | "bigmodel";
+
+export function zcodeActiveProvider(env: NodeJS.ProcessEnv = process.env): ZCodeActiveProvider | null {
+  const effective = { ...process.env, ...env };
+  const credentials = readCredentials(zcodeCredentialsPath(effective));
+  const active = credentials?.["oauth:active_provider"];
+  return active === "zai" || active === "zai_cn" || active === "bigmodel" ? active : null;
 }
 
 function readCredentials(path: string): Record<string, string> | null {
@@ -62,6 +72,7 @@ function readCredentials(path: string): Record<string, string> | null {
 function signedInFromCredentials(credentials: Record<string, string> | null): boolean {
   return Boolean(
     credentials?.["oauth:zai:access_token"] ||
+      credentials?.["oauth:zai_cn:access_token"] ||
       credentials?.["oauth:bigmodel:access_token"] ||
       credentials?.zcodejwttoken,
   );
@@ -117,9 +128,12 @@ async function accessToken(
   credentials: Record<string, string>,
   filePath: string,
   env: NodeJS.ProcessEnv,
+  activeProvider: ZCodeActiveProvider | null,
 ): Promise<{ token: string; family: "zai" | "bigmodel" } | null> {
-  for (const family of ["zai", "bigmodel"] as const) {
-    const value = credentials[`oauth:${family}:access_token`];
+  const families: readonly ZCodeActiveProvider[] = activeProvider ? [activeProvider] : ["zai", "zai_cn", "bigmodel"];
+  for (const provider of families) {
+    const family = provider === "zai_cn" ? "bigmodel" : provider;
+    const value = credentials[`oauth:${provider}:access_token`];
     if (!value) continue;
     try {
       const token = await decryptCredential(value, filePath, env);
@@ -161,16 +175,22 @@ export function mapZCodeQuota(payload: QuotaResponse): AccountUsage {
 
 export function readZCodeUsage(env: NodeJS.ProcessEnv = process.env): Effect.Effect<AccountUsage, Error> {
   return Effect.gen(function* () {
-    if (cached && Date.now() - cached.at < CACHE_MS) return cached.usage;
-    const filePath = zcodeCredentialsPath(env);
+    const effective = { ...process.env, ...env };
+    const filePath = zcodeCredentialsPath(effective);
     const credentials = readCredentials(filePath);
     if (!signedInFromCredentials(credentials) || !credentials)
       return yield* Effect.fail(new Error("Z.ai is not signed in."));
+    const activeProvider = (() => {
+      const active = credentials["oauth:active_provider"];
+      return active === "zai" || active === "zai_cn" || active === "bigmodel" ? active : null;
+    })();
     const access = yield* Effect.tryPromise({
-      try: () => accessToken(credentials, filePath, env),
+      try: () => accessToken(credentials, filePath, effective, activeProvider),
       catch: (cause) => (cause instanceof Error ? cause : new Error(String(cause))),
     });
     if (!access) return yield* Effect.fail(new Error("Z.ai credentials could not be read."));
+    const cacheKey = `${resolve(filePath)}:${activeProvider ?? access.family}:${createHash("sha256").update(access.token).digest("hex")}`;
+    if (cached?.key === cacheKey && Date.now() - cached.at < CACHE_MS) return cached.usage;
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), QUOTA_TIMEOUT_MS);
     try {
@@ -191,7 +211,7 @@ export function readZCodeUsage(env: NodeJS.ProcessEnv = process.env): Effect.Eff
       if (payload.code !== 200 && payload.code !== 0)
         return yield* Effect.fail(new Error(payload.msg || "Z.ai usage request failed."));
       const usage = mapZCodeQuota(payload);
-      cached = { at: Date.now(), usage };
+      cached = { key: cacheKey, at: Date.now(), usage };
       return usage;
     } finally {
       clearTimeout(timer);

@@ -98,6 +98,7 @@ import {
   type ProviderClientContext,
   requireProviderDriver,
   savedCustomAgents,
+  zcodeEnvironment,
 } from "./../provider-drivers";
 import { ProviderTempDiskSpaceError } from "../provider-temp";
 import { startProviderTerminalLogin } from "../provider-terminal-login";
@@ -893,7 +894,12 @@ export class ProviderRuntime implements ProviderPort {
   }, Effect.uninterruptible);
 
   #signInVariables(provider: AgentProvider): Readonly<Record<string, string>> {
-    return provider === "antigravity" ? (this.#credentials.providerEnvironment?.("antigravity") ?? {}) : {};
+    if (provider === "antigravity") return this.#credentials.providerEnvironment?.("antigravity") ?? {};
+    if (provider === "zcode") {
+      const base = { ...this.#credentials.serverEnvironment, ...this.#credentials.accountEnvironment };
+      return { ...base, ...this.#credentials.agentEnvironment?.({ ...process.env, ...base }) };
+    }
+    return {};
   }
 
   #providerInUse(provider: AgentProvider, apartFrom?: string): boolean {
@@ -1166,7 +1172,7 @@ export class ProviderRuntime implements ProviderPort {
               return;
             }
             if (available.has(provider)) yield* readDefault(provider).pipe(logFailure(provider));
-            yield* readAccounts(provider).pipe(logFailure(provider));
+            if (provider !== "zcode") yield* readAccounts(provider).pipe(logFailure(provider));
           }),
         { concurrency: "unbounded", discard: true },
       );
@@ -1267,7 +1273,7 @@ export class ProviderRuntime implements ProviderPort {
 
   #accountLimits(provider: AgentProvider) {
     if (provider === "zcode")
-      return readZCodeUsage().pipe(
+      return readZCodeUsage(zcodeEnvironment(this.#credentials)).pipe(
         Effect.map((usage): AccountUsageLimit[] => usage.limits),
         Effect.mapError((cause) => new ProviderOperationFailed({ cause })),
         Effect.catch(() => Effect.succeed<AccountUsageLimit[]>([])),
@@ -1524,7 +1530,7 @@ export class ProviderRuntime implements ProviderPort {
 
   #watchSignInFiles(): void {
     for (const driver of BUILT_IN_PROVIDER_DRIVERS) {
-      const paths = driver.signInFiles?.() ?? [];
+      const paths = driver.signInFiles?.(this.#credentials) ?? [];
       if (paths.length > 0 && !this.#signInFiles.has(driver.id))
         this.#signInFiles.set(driver.id, { paths, seen: signInFileVersion(paths) });
     }
@@ -1699,17 +1705,19 @@ export class ProviderRuntime implements ProviderPort {
         yield* this.#codexLogin.cancel(null);
         yield* this.#codexLogin.startBrowser(openExternal).pipe(toProviderOperationFailed);
         return this.status();
-      case "cli-command":
+      case "cli-command": {
+        const variables = this.#signInVariables(provider);
         yield* this.#cancelCliLogin(provider);
         yield* this.#cliLogin
           .start(provider, (cli) =>
             Effect.gen(function* () {
               const browser = signInPageByOpenBot(onHost, signIn.command) ? yield* captureBrowser(openExternal) : {};
-              return yield* spawnCliSignIn(cli, signIn.command, region, browser);
+              return yield* spawnCliSignIn(cli, signIn.command, region, browser, variables);
             }),
           )
           .pipe(toProviderOperationFailed);
         return this.status();
+      }
       case "acp-authenticate": {
         const fresh =
           provider === "antigravity" &&
@@ -2166,7 +2174,11 @@ export class ProviderRuntime implements ProviderPort {
     const signIn = requireProviderDriver(provider).signIn;
     if (onThisComputer && signIn.kind === "cli-command" && capturedLinkSignIn(provider)) {
       return yield* this.#cliLogin
-        .startCode(provider, (cli) => startCapturedLinkSignIn(cli, signIn.command), signIn.command.timeoutMs)
+        .startCode(
+          provider,
+          (cli) => startCapturedLinkSignIn(cli, signIn.command, this.#signInVariables(provider)),
+          signIn.command.timeoutMs,
+        )
         .pipe(toProviderOperationFailed);
     }
     const { command, flow } = codeSignIn;
@@ -2739,6 +2751,7 @@ export class ProviderRuntime implements ProviderPort {
             confinement: {
               writableRoots: workspaceWritableRoots(agent, this.#hooks.sharedRoot()),
               excludedFolders: workspaceExcludedFolders(agent),
+              agentId: agent.id,
             },
           }
         : {}),
@@ -4739,10 +4752,11 @@ const spawnCliSignIn = Effect.fnUntraced(function* (
   command: CliSignInCommand,
   region: SignInRegion,
   browser: Readonly<Record<string, string>>,
+  variables: Readonly<Record<string, string>> = {},
 ) {
   const { argv, savedSignIn } = command;
   const target = cliSpawnTarget(cli.executable, typeof argv === "function" ? yield* argv(cli, region) : argv);
-  const env = { ...process.env, ...command.env(cli, region), ...browser };
+  const env = { ...process.env, ...command.env(cli, region), ...variables, ...browser };
   const watch = yield* watchSavedSignIn(savedSignIn?.(cli, env));
   const child = yield* Effect.acquireRelease(
     Effect.try({
@@ -4766,13 +4780,17 @@ function capturedLinkSignIn(provider: AgentProvider): boolean {
   return process.platform === "win32" && agentProviderDescriptor(provider).windowsCodeSignIn === "link";
 }
 
-const startCapturedLinkSignIn = Effect.fnUntraced(function* (cli: AgentCliInfo, command: CliSignInCommand) {
+const startCapturedLinkSignIn = Effect.fnUntraced(function* (
+  cli: AgentCliInfo,
+  command: CliSignInCommand,
+  variables: Readonly<Record<string, string>> = {},
+) {
   const page = Deferred.makeUnsafe<string>();
   const browser = yield* captureBrowser((url) => {
     Deferred.doneUnsafe(page, Effect.succeed(url));
     return Promise.resolve();
   });
-  const { child, done } = yield* spawnCliSignIn(cli, command, "global", browser);
+  const { child, done } = yield* spawnCliSignIn(cli, command, "global", browser, variables);
   const waiting = yield* Effect.forkScoped(done);
   return linkSignIn(page, child, Fiber.join(waiting));
 });
