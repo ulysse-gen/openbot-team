@@ -54,7 +54,11 @@ export function createSidebarDataStore(deps: {
   const channelById = createMemo(() => new Map(channels().map((channel) => [channel.id, channel])));
   const [chosenListFilter, setListFilter] = createSignal<SidebarListFilter>(SIDEBAR_NO_LIST_FILTER);
   const listFilter = createMemo((): SidebarListFilter => {
-    const filter = chosenListFilter();
+    const chosen = chosenListFilter();
+    const filter =
+      chosen.projectId && !props.projectMenu?.projects().some(({ id }) => id === chosen.projectId)
+        ? { ...chosen, projectId: undefined }
+        : chosen;
     if (filter.folders.length === 0) return filter;
     const known = new Set(props.layout.sections.map((section) => section.id));
     const folders =
@@ -62,6 +66,38 @@ export function createSidebarDataStore(deps: {
     return folders.length === filter.folders.length ? filter : { ...filter, folders };
   });
   const listFiltered = createMemo(() => sidebarListFilterIsSet(listFilter()));
+  const projectChatIds = createMemo(() => {
+    const projects = props.projectMenu?.projects() ?? [];
+    const byId = new Map(projects.map((project) => [project.id, project]));
+    const children = new Map<string, string[]>();
+    for (const project of projects) {
+      if (!project.parentId || !byId.has(project.parentId)) continue;
+      children.set(project.parentId, [...(children.get(project.parentId) ?? []), project.id]);
+    }
+    return new Map(
+      projects.map(({ id }) => {
+        const chatIds = new Set<string>();
+        const visited = new Set<string>();
+        const pending = [id];
+        while (pending.length > 0) {
+          const currentId = pending.pop();
+          if (!currentId || visited.has(currentId)) continue;
+          visited.add(currentId);
+          const project = byId.get(currentId);
+          if (!project) continue;
+          for (const chatId of project.chatIds) chatIds.add(chatId);
+          for (const childId of children.get(currentId) ?? []) pending.push(childId);
+        }
+        return [id, [...chatIds]] as const;
+      }),
+    );
+  });
+  const groupedProjects = () => props.projectMenu?.grouped() === true && !listFiltered();
+  const groupedChatIds = createMemo(() => new Set([...projectChatIds().values()].flat()));
+  const chatInProject = (chatId: string, projectId: string | undefined) =>
+    !projectId || Boolean(projectChatIds().get(projectId)?.includes(chatId));
+  const matchesFilter = (chat: SidebarChatFacts, filter: SidebarListFilter) =>
+    chatInProject(chat.id, filter.projectId) && sidebarChatMatchesFilter(chat, filter);
   let pinnedItemCache = new Map<string, { source: PinnedItemSource; item: ResolvedPinnedItem }>();
   const resolvedPinnedItems = createMemo<ResolvedPinnedItem[]>(() => {
     const items: ResolvedPinnedItem[] = [];
@@ -74,6 +110,7 @@ export function createSidebarDataStore(deps: {
       return resolved;
     };
     for (const ref of chatPinnedItems()) {
+      if (!chatInProject(ref.id, listFilter().projectId)) continue;
       if (ref.kind === "agent") {
         const agent = agentById().get(ref.id);
         if (agent && !agentIsUserHidden(agent.id))
@@ -110,7 +147,9 @@ export function createSidebarDataStore(deps: {
     props.userHiddenAgentsWork === true && agentIsUserHidden(agentId) && chatWaits(agentId);
   const chatOrder = () => {
     const order = props.chatOrder ?? "manual";
-    return order === "unread-group" && listFilter().folders.length > 0 ? "unread-first" : order;
+    return order === "unread-group" && (listFilter().folders.length > 0 || listFilter().projectId)
+      ? "unread-first"
+      : order;
   };
   const activeChatId = () => props.activeChannelId || props.activeAgentId || "";
   const sectionOfChat = createMemo(() => sidebarSectionResolver(props.layout));
@@ -158,9 +197,7 @@ export function createSidebarDataStore(deps: {
     heldShownFilter = filter;
     heldShownKey = filterFacts()
       .filter(
-        (chat) =>
-          sidebarChatMatchesFilter(chat, filter) ||
-          (chat.id === active && previous.has(chat.id) && deps.pointerInList()),
+        (chat) => matchesFilter(chat, filter) || (chat.id === active && previous.has(chat.id) && deps.pointerInList()),
       )
       .map((chat) => chat.id)
       .sort()
@@ -268,6 +305,8 @@ export function createSidebarDataStore(deps: {
   const filteredChats = createChatItems(
     () => ({ channels: filteredChannels(), agents: filteredAgents() }),
     (items) => {
+      const projectId = listFilter().projectId;
+      if (chatOrder() === "manual" && projectId) return sortByLayoutOrder(items, projectChatIds().get(projectId) ?? []);
       if (chatOrder() === "recent") return byRecent(items);
       if (chatOrder() !== "unread-first") return items;
       const recent = byRecent(items);
@@ -320,7 +359,7 @@ export function createSidebarDataStore(deps: {
       return orderedPeople();
     }
     const people =
-      filter.show !== "all" || filter.folders.length > 0 || !filter.unread
+      filter.show !== "all" || filter.folders.length > 0 || filter.projectId || !filter.unread
         ? []
         : orderedPeople().filter(
             (member) =>
@@ -336,10 +375,36 @@ export function createSidebarDataStore(deps: {
     const groups = new Map<string, SidebarChatItem[]>();
     const sectionOf = sectionOfChat();
     for (const item of filteredChats()) {
+      if (groupedProjects() && groupedChatIds().has(item.id)) continue;
       const sectionId = sectionOf(item.id);
       groups.set(sectionId, [...(groups.get(sectionId) ?? []), item]);
     }
     return groups;
+  });
+  const groupedProjectChatIdsBySection = createMemo(() => {
+    const result = new Map<string, string[]>();
+    if (!groupedProjects()) return result;
+    const projects = props.projectMenu?.projects() ?? [];
+    const byId = new Map(projects.map((project) => [project.id, project]));
+    for (const root of projects.filter((project) => project.parentId === null)) {
+      const folderId = root.folderId && customSectionById().has(root.folderId) ? root.folderId : null;
+      if (!folderId) continue;
+      const sectionId = folderId;
+      const ids = new Set(result.get(sectionId) ?? []);
+      const visited = new Set<string>();
+      const pending = [root.id];
+      while (pending.length > 0) {
+        const projectId = pending.pop();
+        if (!projectId || visited.has(projectId)) continue;
+        visited.add(projectId);
+        const project = byId.get(projectId);
+        if (!project) continue;
+        for (const chatId of project.chatIds) ids.add(chatId);
+        for (const child of projects) if (child.parentId === projectId) pending.push(child.id);
+      }
+      result.set(sectionId, [...ids]);
+    }
+    return result;
   });
   const folderParents = createMemo(() => sidebarFolderParents(props.layout));
   const foldersWithShownChats = createMemo(() => {
@@ -359,7 +424,10 @@ export function createSidebarDataStore(deps: {
       }
       if (customSectionById().has(sectionId)) return foldersWithShownChats()?.has(sectionId) ?? true;
       if (sectionId !== SIDEBAR_UNASSIGNED_SECTION_ID) return false;
-      return (filteredChatsBySection().get(sectionId)?.length ?? 0) > 0;
+      return (
+        (filteredChatsBySection().get(sectionId)?.length ?? 0) > 0 ||
+        (groupedProjectChatIdsBySection().get(sectionId)?.length ?? 0) > 0
+      );
     }),
   );
   const folderChildren = createMemo(() => {
@@ -397,8 +465,9 @@ export function createSidebarDataStore(deps: {
   function sectionChatIdsDeep(sectionId: string): string[] {
     return [
       ...(filteredChatsBySection().get(sectionId) ?? []).map((item) => item.id),
+      ...(groupedProjectChatIdsBySection().get(sectionId) ?? []),
       ...sectionChildren(sectionId).flatMap(sectionChatIdsDeep),
-    ];
+    ].filter((id, index, entries) => entries.indexOf(id) === index);
   }
 
   function sectionChatCount(sectionId: string): number {
@@ -486,9 +555,9 @@ export function createSidebarDataStore(deps: {
     let count = 0;
     for (const chat of filterFacts()) {
       if (chat.kind === "agent" && agentIsUserHidden(chat.id) && !hiddenAgentWaits(chat.id)) continue;
-      if (sidebarChatMatchesFilter(chat, filter)) count += 1;
+      if (matchesFilter(chat, filter)) count += 1;
     }
-    if (props.showPeople !== false && filter.show === "all" && filter.folders.length === 0) {
+    if (props.showPeople !== false && filter.show === "all" && filter.folders.length === 0 && !filter.projectId) {
       for (const member of props.people) {
         const unread = (directThreadByMember().get(member.id)?.unreadCount ?? 0) > 0;
         if (filter.unread ? unread : !filter.working) count += 1;

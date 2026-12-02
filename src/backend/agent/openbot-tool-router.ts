@@ -71,6 +71,7 @@ import {
   isMessageReaction,
   isPasswordManagerId,
   isSettingLinkId,
+  LOCAL_SERVER_ID,
   type MacPermissionId,
   marketplaceSuggestionItemType,
   mcpSignInItemType,
@@ -83,6 +84,7 @@ import {
   workspaceAccessEnforced,
 } from "@openbot/contracts/ipc";
 import { isOneOf, isString } from "@openbot/contracts/runtime-values";
+import { TEAM_WORKER_REVIEW_COOLDOWN_MS, type TeamProject } from "@openbot/contracts/team-organization";
 import { isUiBlockId, normalizeUiBlockSpec } from "@openbot/contracts/ui-blocks";
 import { sourceText } from "@openbot/i18n/source";
 import { createOpenBotLogger, maskIdentifiers, redactText, registerSecretValue, toLogValue } from "@openbot/logging";
@@ -132,6 +134,7 @@ import {
 } from "../protocol";
 import { handleRoutineFlowTool, type RoutineFlowTools } from "../routine-flows/routine-flow-tools";
 import type { StoredStateFailure } from "../stored-state-effects";
+import type { TeamOrganizationStore } from "../team-organization-store";
 import { type VaultItems, vaultClosedText } from "../vault-items";
 import { WORKFLOW_ANSWER_TOOL } from "../workflows/workflow-answers";
 import {
@@ -263,6 +266,12 @@ import {
 } from "./setting-links";
 import { type AgentSidebar, handleSidebarTool, SIDEBAR_TOOL_NAMES } from "./sidebar-tools";
 import { LOCAL_SKILL_TOOL_DEFINITIONS, type LocalSkillTools, runLocalSkillTool } from "./skill-tools";
+import {
+  completeProjectAgentToolSchema,
+  manageTeamOrganizationToolSchema,
+  requestProjectAgentToolSchema,
+  toTeamOrganizationAction,
+} from "./team-organization-tools";
 import { isDynamicToolCall } from "./thread-items";
 import { toolCallIdempotencyKey } from "./tool-call-idempotency";
 import {
@@ -291,6 +300,68 @@ import { visualPageText } from "./visual-page-text";
 const logger = createOpenBotLogger("openbot-tool-router");
 
 const secretKeyArgument = z.object({ key: z.string() });
+
+function uniqueProjectAgentName(presetName: string, projectName: string, agents: readonly AgentSummary[]): string {
+  const existing = new Set(agents.map(({ name }) => name));
+  const base = `${presetName} — ${projectName}`;
+  for (let suffix = 1; suffix <= 999; suffix += 1) {
+    const tail = suffix === 1 ? "" : ` (${suffix})`;
+    const candidate = `${base.slice(0, INPUT_LIMITS.agentName - tail.length)}${tail}`;
+    if (!existing.has(candidate)) return candidate;
+  }
+  return `${base.slice(0, INPUT_LIMITS.agentName - 10)} (${randomUUID().slice(0, 8)})`;
+}
+
+function reportingTarget(
+  project: TeamProject,
+  reportsTo: string,
+  agents: readonly AgentSummary[],
+): Pick<AgentSummary, "id" | "name"> | null {
+  const directManager = project.members.find(({ agentId }) => agentId === reportsTo);
+  let agentId = directManager?.agentId;
+  if (!directManager) {
+    const candidates = project.instances.filter(
+      (instance) =>
+        instance.presetId === reportsTo &&
+        instance.agentId !== null &&
+        instance.status === "active" &&
+        agents.some((agent) => agent.id === instance.agentId),
+    );
+    const loads = new Map<string, number>(candidates.flatMap(({ agentId: id }) => (id ? [[id, 0] as const] : [])));
+    const completedAgentIds = new Set(
+      project.instances
+        .filter((instance) => instance.status === "completed")
+        .flatMap((instance) => (instance.agentId ? [instance.agentId] : [])),
+    );
+    for (const member of project.members) {
+      if (!completedAgentIds.has(member.agentId) && member.reportsTo && loads.has(member.reportsTo))
+        loads.set(member.reportsTo, (loads.get(member.reportsTo) ?? 0) + 1);
+    }
+    for (const instance of project.instances) {
+      if (
+        instance.status === "starting" &&
+        instance.managerAgentId !== undefined &&
+        instance.managerAgentId !== null &&
+        loads.has(instance.managerAgentId)
+      ) {
+        loads.set(instance.managerAgentId, (loads.get(instance.managerAgentId) ?? 0) + 1);
+      }
+    }
+    agentId =
+      candidates.sort(
+        (left, right) =>
+          (loads.get(left.agentId ?? "") ?? 0) - (loads.get(right.agentId ?? "") ?? 0) ||
+          left.createdAt.localeCompare(right.createdAt) ||
+          (left.agentId ?? "").localeCompare(right.agentId ?? ""),
+      )[0]?.agentId ?? undefined;
+  }
+  const agent = agentId ? agents.find(({ id }) => id === agentId) : undefined;
+  return agent ? { id: agent.id, name: agent.name } : null;
+}
+
+function removeProjectReservation(store: TeamOrganizationStore, instanceId: string): Effect.Effect<void> {
+  return store.mutate({ type: "instance:remove", instanceId }).pipe(Effect.ignore);
+}
 
 const API_KEY_TOOLS: ReadonlySet<string> = new Set([
   "request_api_key",
@@ -466,10 +537,13 @@ export interface OpenBotToolRouterHooks {
   createAgent(
     input: CreateAgentInput,
     configure?: (agent: AgentSummary) => Effect.Effect<AgentSummary, ToolOperationFailed>,
+    requesterIds?: readonly string[],
   ): Effect.Effect<AgentSummary, ToolOperationFailed>;
   updateAgent(input: UpdateAgentInput, initiatingAgentId: string): Effect.Effect<AgentSummary, ToolOperationFailed>;
   ensureAgentDeletable(agentId: string): Effect.Effect<void, ToolOperationFailed>;
   deleteAgent(agentId: string): Effect.Effect<void, ToolOperationFailed>;
+  deleteTemporaryProjectAgent(agentId: string): Effect.Effect<void, ToolOperationFailed>;
+  scheduleProjectAgentCleanup(agentId: string, allowStarting?: boolean): void;
   setAvatar(agentId: string, image: AvatarImageInput | null): Effect.Effect<AgentSummary, ToolOperationFailed>;
   enabledMcpServers(agentId?: string): McpServerConfig[];
   computerUseMissingPermissions?(): readonly MacPermissionId[];
@@ -515,6 +589,7 @@ export interface OpenBotToolRouterOptions {
   drain: DrainScheduler;
   tables: AgentTables | null;
   sidebarLayout: AgentSidebar | null;
+  teamOrganization?: TeamOrganizationStore | null;
   libraryFolders: AgentLibraryFolders | null;
   localSkillTools?: (() => LocalSkillTools) | undefined;
   routineFlowTools?: (() => RoutineFlowTools) | undefined;
@@ -575,6 +650,7 @@ export class OpenBotToolRouter {
   readonly #drain: DrainScheduler;
   readonly #tables: AgentTables | null;
   readonly #sidebarLayout: AgentSidebar | null;
+  readonly #teamOrganization: TeamOrganizationStore | null;
   readonly #libraryFolders: AgentLibraryFolders | null;
   readonly #localSkillTools: (() => LocalSkillTools) | undefined;
   readonly #routineFlowTools: (() => RoutineFlowTools) | undefined;
@@ -649,6 +725,7 @@ export class OpenBotToolRouter {
     this.#drain = options.drain;
     this.#tables = options.tables;
     this.#sidebarLayout = options.sidebarLayout;
+    this.#teamOrganization = options.teamOrganization ?? null;
     this.#libraryFolders = options.libraryFolders;
     this.#localSkillTools = options.localSkillTools;
     this.#routineFlowTools = options.routineFlowTools;
@@ -675,7 +752,7 @@ export class OpenBotToolRouter {
     this.#agentFolders = options.agentFolders ?? (() => null);
     this.#crm = options.crm ?? (() => null);
     this.#crmAgentVisibleToMembers = options.crmAgentVisibleToMembers ?? (() => true);
-    this.#personCanAdminister = options.personCanAdminister ?? (() => true);
+    this.#personCanAdminister = options.personCanAdminister ?? (() => false);
     this.#mcpServerOwners = options.mcpServerOwners ?? null;
     this.#apiKeys = options.apiKeys ?? null;
     this.#vaultItems = options.vaultItems ?? null;
@@ -2232,6 +2309,46 @@ export class OpenBotToolRouter {
       return openBotToolResult({ agents });
     }
 
+    if (params.tool === "list_team_organization") {
+      const store = this.#teamOrganization;
+      if (!store) return openBotToolFailure("Team organization is not available on this OpenBot host.");
+      if (!this.#canManageTeamOrganization(senderAgentId, params.turnId))
+        return openBotToolFailure(sourceText("error.team.teamOrganizationAdminRequired"));
+      const snapshot = store.getSnapshot();
+      return openBotToolResult({
+        ...snapshot,
+        agents: this.#hooks.listAgents().map(({ id, name, title }) => ({ id, name, title })),
+      });
+    }
+
+    if (params.tool === "manage_team_organization") {
+      const store = this.#teamOrganization;
+      if (!store) return openBotToolFailure("Team organization is not available on this OpenBot host.");
+      if (!this.#canManageTeamOrganization(senderAgentId, params.turnId))
+        return openBotToolFailure(sourceText("error.team.teamOrganizationAdminRequired"));
+      const args = z.object({ action: manageTeamOrganizationToolSchema }).parse(params.arguments ?? {});
+      const before = store.getSnapshot();
+      const action = toTeamOrganizationAction(args.action, before.setup);
+      if (action.type === "agent:assign" && !this.#hooks.listAgents().some(({ id }) => id === action.agentId))
+        return openBotToolFailure("That agent is not present on this OpenBot host. Read list_agents and retry.");
+      if (
+        action.type === "channel:assign" &&
+        action.assigned &&
+        !this.#channels.handoffTargets().some(({ id }) => id === action.channelId)
+      ) {
+        return openBotToolFailure("That channel is not present on this OpenBot host. Read list_channels and retry.");
+      }
+      const snapshot = yield* store.mutate(action, before.revision).pipe(toToolOperationFailed);
+      return openBotToolResult(snapshot);
+    }
+
+    if (params.tool === "request_project_agent")
+      return yield* this.#requestProjectAgent(params, senderAgentId, () =>
+        this.#folderToolRequest(client, request, params, senderAgentId),
+      );
+
+    if (params.tool === "complete_project_agent") return yield* this.#completeProjectAgent(params, senderAgentId);
+
     if (params.tool === "list_models") {
       const args = listModelsToolSchema.parse(params.arguments ?? {});
       const payload = listModelsPayload(
@@ -3460,6 +3577,21 @@ export class OpenBotToolRouter {
     return [...ids];
   }
 
+  #teamOrganizationRequesterIds(agentId: string, turnId: string): string[] {
+    const ids = new Set<string>();
+    for (const { delivery } of this.#mailbox.findDeliveriesByTurn(agentId, turnId)) {
+      for (const id of this.#mailbox.requesterIds(delivery.messageId)) ids.add(id);
+      if (delivery.sender.kind !== "user" || this.#mailbox.isAgentSetupDelivery(delivery.id)) continue;
+      ids.add(this.#mailbox.senderMember(delivery.messageId)?.id ?? SIGNED_OUT_CHANNEL_MEMBER_ID);
+    }
+    return [...ids];
+  }
+
+  #canManageTeamOrganization(agentId: string, turnId: string): boolean {
+    const requesters = this.#teamOrganizationRequesterIds(agentId, turnId);
+    return requesters.length > 0 && requesters.every((personId) => this.#personCanAdminister(personId));
+  }
+
   #reachableAgents(senderAgentId: string, requesterIds: readonly string[]): AgentSummary[] {
     return this.#hooks
       .listAgents()
@@ -3597,6 +3729,7 @@ export class OpenBotToolRouter {
       params: DynamicToolCallParams,
       senderAgentId: string,
       folderRequest: () => AgentFolderToolRequest,
+      configureBeforeInitialMessage?: (agent: AgentSummary) => Effect.Effect<AgentSummary, ToolOperationFailed>,
     ): Effect.fn.Return<OpenBotToolResponse, ToolOperationFailed> {
       const args = createAgentToolSchema.parse(params.arguments, { reportInput: true });
       const hue = args.avatarHue ?? null;
@@ -3638,7 +3771,10 @@ export class OpenBotToolRouter {
         ...(workspaceAccessEnforced(caller) ? { access: "workspace" } : {}),
         ...(agentComputerUseEnabled(caller) ? {} : { computerUse: false }),
       };
-      const create = (assign?: (agentId: string) => Effect.Effect<SidebarLayoutSnapshot, StoredStateFailure>) =>
+      const create = (
+        assign?: (agentId: string) => Effect.Effect<SidebarLayoutSnapshot, StoredStateFailure>,
+        requesterIds?: readonly string[],
+      ) =>
         this.#hooks.createAgent(
           {
             name: args.name,
@@ -3682,24 +3818,32 @@ export class OpenBotToolRouter {
                 foldersAdded = granted.added;
                 folderNotes = [...folderNotes, ...granted.notes];
               }
-              const configured = this.#store.get(agent.id) ?? agent;
-              if (args.title === undefined && lateEffort === undefined && Object.keys(limits).length === 0)
-                return configured;
-              return yield* this.#store
-                .updateAgent({
-                  agentId: agent.id,
-                  ...(args.title === undefined ? {} : { title: args.title }),
-                  ...(lateEffort === undefined ? {} : { reasoningEffort: lateEffort }),
-                  ...limits,
-                })
-                .pipe(toToolOperationFailed);
+              let configured = agent;
+              if (args.title !== undefined || lateEffort !== undefined || Object.keys(limits).length > 0) {
+                configured = yield* this.#store
+                  .updateAgent({
+                    agentId: agent.id,
+                    ...(args.title === undefined ? {} : { title: args.title }),
+                    ...(lateEffort === undefined ? {} : { reasoningEffort: lateEffort }),
+                    ...limits,
+                  })
+                  .pipe(toToolOperationFailed);
+              }
+              if (configureBeforeInitialMessage) {
+                configured = yield* configureBeforeInitialMessage(configured).pipe(toToolOperationFailed);
+              }
+              return configured;
             }).pipe(Effect.catchDefect((cause) => Effect.fail(new ToolOperationFailed({ cause })))),
+          requesterIds,
         );
       const sidebar = this.#sidebarLayout;
+      const requesterIds = this.#teamOrganizationRequesterIds(senderAgentId, params.turnId);
       const created =
         sidebar && sectionId !== null
-          ? yield* sidebar.withProfileAssignment(sectionId, create).pipe(toToolOperationFailed)
-          : yield* create().pipe(toToolOperationFailed);
+          ? yield* sidebar
+              .withProfileAssignment(sectionId, (assign) => create(assign, requesterIds))
+              .pipe(toToolOperationFailed)
+          : yield* create(undefined, requesterIds).pipe(toToolOperationFailed);
       return {
         success: true,
         contentItems: [
@@ -3719,6 +3863,307 @@ export class OpenBotToolRouter {
           },
         ],
       };
+    },
+    Effect.catchDefect((cause) => Effect.fail(new ToolOperationFailed({ cause }))),
+    Effect.uninterruptible,
+  );
+
+  readonly #requestProjectAgent = Effect.fn("OpenBotToolRouter.requestProjectAgent")(
+    function* (
+      this: OpenBotToolRouter,
+      params: DynamicToolCallParams,
+      senderAgentId: string,
+      folderRequest: () => AgentFolderToolRequest,
+    ): Effect.fn.Return<OpenBotToolResponse, ToolOperationFailed> {
+      const args = requestProjectAgentToolSchema.parse(params.arguments, { reportInput: true });
+      const organization = this.#teamOrganization;
+      if (!organization) return openBotToolFailure("Team organization is not available on this OpenBot host.");
+      if (!this.#canManageTeamOrganization(senderAgentId, params.turnId))
+        return openBotToolFailure(sourceText("error.team.teamOrganizationAdminRequired"));
+      const before = organization.getSnapshot();
+      const project = before.setup.projects.find((item) => item.id === args.projectId);
+      if (!project) return openBotToolFailure("Project or team not found. Read list_team_organization and retry.");
+      if (project.serverId !== LOCAL_SERVER_ID) {
+        return openBotToolFailure(
+          "Temporary preset agents can be started only for projects on this local OpenBot host.",
+        );
+      }
+      const caller = this.#hooks.listAgents().find((agent) => agent.id === senderAgentId);
+      if (!caller) return openBotToolFailure("The calling agent no longer exists.");
+      const callerIsTemporary = before.setup.projects.some((item) =>
+        item.instances.some((instance) => instance.agentId === senderAgentId),
+      );
+      if (
+        callerIsTemporary &&
+        !project.instances.some((instance) => instance.agentId === senderAgentId && instance.status === "active")
+      ) {
+        return openBotToolFailure("A temporary project agent can request workers only for its own active project.");
+      }
+      const globalPreset = before.setup.globalPresets.find((preset) => preset.id === args.presetId);
+      const globalAssignment = project.globalPresets.find((assignment) => assignment.presetId === args.presetId);
+      const localPreset = project.presets.find((preset) => preset.id === args.presetId);
+      const preset = globalPreset && globalAssignment ? globalPreset : localPreset;
+      if (!preset) {
+        return openBotToolFailure(
+          "That preset is not assigned to this project or team. Assign it before requesting an agent.",
+        );
+      }
+      const reportsTo = globalAssignment?.reportsTo ?? localPreset?.reportsTo ?? null;
+      const capacity = globalAssignment
+        ? Math.min(globalPreset?.capacity ?? 1, globalAssignment.capacity)
+        : localPreset?.capacity;
+      if (capacity === undefined) return openBotToolFailure("The preset is not available for this project or team.");
+
+      const reportManager = reportsTo ? reportingTarget(project, reportsTo, this.#hooks.listAgents()) : null;
+      if (reportsTo && !reportManager) {
+        return openBotToolFailure(
+          "This preset reports to another preset that has no active agent yet. Start that manager preset first, or assign a live project agent as its reporting target.",
+        );
+      }
+
+      const name = args.name ?? uniqueProjectAgentName(preset.name, project.name, this.#hooks.listAgents());
+      const existingAgentIds = new Set(this.#hooks.listAgents().map(({ id }) => id));
+      const instanceId = randomUUID();
+      const projectInstructions = project.instructions.trim();
+      const assignmentInstructions = globalAssignment?.instructions.trim() ?? "";
+      const initialMessage = [
+        `You are a temporary agent created from the “${preset.name}” preset for ${project.kind} “${project.name}”.`,
+        project.repository.trim()
+          ? `Repository path: ${project.repository.trim()}`
+          : "Repository path: not set; ask your requester for it if the task needs a repository.",
+        projectInstructions ? `Project instructions:\n${projectInstructions}` : "Project instructions: none.",
+        `Preset base instructions:\n${preset.instructions}`,
+        assignmentInstructions
+          ? `Project-specific preset instructions:\n${assignmentInstructions}`
+          : "Project-specific preset instructions: none.",
+        reportManager
+          ? `Report to ${reportManager.name} (agent id ${reportManager.id}) using send_message when your task is complete.`
+          : `Report to your requester ${caller.name} (agent id ${senderAgentId}) using send_message when your task is complete.`,
+        "Use the repository's normal command line and Git commands for code work. Do not invent or look for Git-specific OpenBot tools.",
+        `Requested task:\n${args.initialTask}`,
+        `After sending the result to your reporting manager or requester, call complete_project_agent with instanceId ${instanceId} to end this temporary assignment.`,
+      ].join("\n\n");
+      if (initialMessage.length > INPUT_LIMITS.messageText) {
+        return openBotToolFailure(
+          "The combined project, preset, and task instructions are too long. Shorten them before requesting this agent.",
+        );
+      }
+
+      const instance = {
+        id: instanceId,
+        presetId: preset.id,
+        requestedByAgentId: senderAgentId,
+        createdAt: new Date().toISOString(),
+        managerAgentId: reportManager?.id ?? null,
+      };
+      yield* organization
+        .mutate({ type: "instance:reserve", projectId: project.id, instance }, before.revision)
+        .pipe(toToolOperationFailed);
+
+      let attachedAgentId: string | null = null;
+      const configureInstance = (agent: AgentSummary) => {
+        attachedAgentId = agent.id;
+        return organization
+          .mutate({ type: "instance:attach", projectId: project.id, instanceId, agentId: agent.id })
+          .pipe(Effect.as(agent), toToolOperationFailed);
+      };
+      const created = yield* Effect.result(
+        this.#createAgent(
+          {
+            ...params,
+            tool: "create_agent",
+            arguments: {
+              name,
+              title: preset.name,
+              description: `Temporary agent for ${project.name}, created from the ${preset.name} preset.`,
+              initialMessage,
+              ...(args.provider === undefined ? {} : { provider: args.provider }),
+              ...(args.model === undefined ? {} : { model: args.model }),
+              ...(args.reasoningEffort === undefined ? {} : { reasoningEffort: args.reasoningEffort }),
+            },
+          },
+          senderAgentId,
+          folderRequest,
+          configureInstance,
+        ),
+      );
+      if (Result.isFailure(created)) {
+        if (attachedAgentId && this.#hooks.listAgents().some(({ id }) => id === attachedAgentId)) {
+          this.#hooks.scheduleProjectAgentCleanup(attachedAgentId, true);
+        } else if (attachedAgentId) {
+          yield* organization.mutate({ type: "agent:deleted", agentId: attachedAgentId }).pipe(Effect.ignore);
+        } else {
+          yield* removeProjectReservation(organization, instanceId);
+        }
+        return yield* Effect.fail(created.failure);
+      }
+      const createResponse = created.success;
+      if (!createResponse.success) {
+        if (attachedAgentId && this.#hooks.listAgents().some(({ id }) => id === attachedAgentId)) {
+          this.#hooks.scheduleProjectAgentCleanup(attachedAgentId, true);
+        } else {
+          yield* removeProjectReservation(organization, instanceId);
+        }
+        return createResponse;
+      }
+      const createdJson = createResponse.contentItems[0]?.text;
+      const responseAgentId = (() => {
+        try {
+          const profile = z.object({ id: z.string() }).parse(createdJson ? JSON.parse(createdJson) : null);
+          return profile.id;
+        } catch {
+          return null;
+        }
+      })();
+      const agentId =
+        attachedAgentId ??
+        responseAgentId ??
+        this.#hooks.listAgents().find(({ id }) => !existingAgentIds.has(id))?.id ??
+        null;
+      if (!agentId) {
+        yield* removeProjectReservation(organization, instanceId);
+        return openBotToolFailure(
+          "The temporary agent was created, but its id could not be read. Check the Agents list.",
+        );
+      }
+      const activation = yield* Effect.result(
+        organization
+          .mutate({
+            type: "instance:activate",
+            projectId: project.id,
+            instanceId,
+            agentId,
+            reportsTo,
+            managerAgentId: reportManager?.id ?? null,
+          })
+          .pipe(toToolOperationFailed),
+      );
+      if (Result.isFailure(activation)) {
+        const deletion = yield* Effect.result(this.#hooks.deleteTemporaryProjectAgent(agentId));
+        if (Result.isFailure(deletion)) this.#hooks.scheduleProjectAgentCleanup(agentId, true);
+        return yield* Effect.fail(activation.failure);
+      }
+      const snapshot = activation.success;
+      const currentProject = snapshot.setup.projects.find((item) => item.id === project.id) ?? project;
+      return openBotToolResult({
+        status: "started",
+        projectId: project.id,
+        projectName: project.name,
+        presetId: preset.id,
+        presetName: preset.name,
+        instanceId,
+        agentId,
+        agentName: name,
+        capacity: {
+          activeLimit: capacity,
+          activeCount: currentProject.instances.filter(
+            (entry) => entry.presetId === preset.id && entry.status !== "completed",
+          ).length,
+        },
+        reportingTo: reportManager
+          ? { agentId: reportManager.id, name: reportManager.name }
+          : { agentId: senderAgentId, name: caller.name },
+        organizationRevision: snapshot.revision,
+      });
+    },
+    Effect.catchDefect((cause) => Effect.fail(new ToolOperationFailed({ cause }))),
+    Effect.uninterruptible,
+  );
+
+  readonly #completeProjectAgent = Effect.fn("OpenBotToolRouter.completeProjectAgent")(
+    function* (
+      this: OpenBotToolRouter,
+      params: DynamicToolCallParams,
+      senderAgentId: string,
+    ): Effect.fn.Return<OpenBotToolResponse, ToolOperationFailed> {
+      const args = completeProjectAgentToolSchema.parse(params.arguments, { reportInput: true });
+      const organization = this.#teamOrganization;
+      if (!organization) return openBotToolFailure("Team organization is not available on this OpenBot host.");
+      const before = organization.getSnapshot();
+      const project = before.setup.projects.find((item) =>
+        item.instances.some(
+          (instance) =>
+            instance.id === args.instanceId || (args.agentId !== undefined && instance.agentId === args.agentId),
+        ),
+      );
+      const instance = project?.instances.find(
+        (item) => item.id === args.instanceId || (args.agentId !== undefined && item.agentId === args.agentId),
+      );
+      if (!project || !instance) return openBotToolFailure("Temporary agent assignment not found.");
+      if (senderAgentId !== instance.agentId && !this.#canManageTeamOrganization(senderAgentId, params.turnId)) {
+        return openBotToolFailure(sourceText("error.team.teamOrganizationAdminRequired"));
+      }
+      const temporaryAgentIds = new Set(
+        before.setup.projects.flatMap((entry) =>
+          entry.instances.flatMap((temporary) => (temporary.agentId ? [temporary.agentId] : [])),
+        ),
+      );
+      const permanentProjectMember = project.members.some(
+        ({ agentId }) => agentId === senderAgentId && !temporaryAgentIds.has(agentId),
+      );
+      if (
+        senderAgentId !== instance.requestedByAgentId &&
+        senderAgentId !== instance.agentId &&
+        !permanentProjectMember
+      ) {
+        return openBotToolFailure(
+          "Only this assignment's requester, its temporary agent, or a permanent project member can complete it.",
+        );
+      }
+      const mayRemoveNow = senderAgentId === instance.requestedByAgentId || permanentProjectMember;
+      if (args.removeNow && !mayRemoveNow) {
+        return openBotToolFailure("Only the requester or a project member can remove a completed agent early.");
+      }
+      if (!instance.agentId) {
+        const updated = yield* organization
+          .mutate({ type: "instance:remove", instanceId: instance.id }, before.revision)
+          .pipe(toToolOperationFailed);
+        return openBotToolResult({
+          status: "cancelled",
+          instanceId: instance.id,
+          organizationRevision: updated.revision,
+        });
+      }
+      if (args.removeNow && this.#hooks.runsTurn(instance.agentId)) {
+        return openBotToolFailure("The temporary agent is still running. Retry after its current turn ends.");
+      }
+      const completedAt = new Date();
+      const completedAtText = completedAt.toISOString();
+      const deleteAfter = args.removeNow
+        ? completedAtText
+        : new Date(completedAt.getTime() + TEAM_WORKER_REVIEW_COOLDOWN_MS).toISOString();
+      const marked = yield* organization
+        .mutate(
+          { type: "instance:complete", instanceId: instance.id, completedAt: completedAtText, deleteAfter },
+          before.revision,
+        )
+        .pipe(toToolOperationFailed);
+      if (args.removeNow) {
+        const deletion = yield* Effect.result(this.#hooks.deleteTemporaryProjectAgent(instance.agentId));
+        if (Result.isFailure(deletion)) {
+          this.#hooks.scheduleProjectAgentCleanup(instance.agentId);
+          return openBotToolResult({
+            status: "cleanup_pending",
+            instanceId: instance.id,
+            agentId: instance.agentId,
+            reason: this.#hooks.redactMcp(profileToolErrorMessage(deletion.failure.cause)),
+            organizationRevision: marked.revision,
+          });
+        }
+        return openBotToolResult({ status: "removed", instanceId: instance.id, agentId: instance.agentId });
+      }
+      this.#hooks.scheduleProjectAgentCleanup(instance.agentId);
+      const retainedInstance = marked.setup.projects
+        .flatMap((entry) => entry.instances)
+        .find((entry) => entry.id === instance.id);
+      return openBotToolResult({
+        status: "retained_for_review",
+        instanceId: instance.id,
+        agentId: instance.agentId,
+        deleteAfter: retainedInstance?.deleteAfter ?? deleteAfter,
+        note: "The agent and chat are kept for 24 hours. The requester or a project member can call complete_project_agent with removeNow=true for earlier removal after it is idle.",
+        organizationRevision: marked.revision,
+      });
     },
     Effect.catchDefect((cause) => Effect.fail(new ToolOperationFailed({ cause }))),
     Effect.uninterruptible,
@@ -3956,7 +4401,7 @@ export class OpenBotToolRouter {
         throw new Error("Duplicate recipients are not allowed.");
       }
       if (recipientValues.includes(senderAgentId)) throw new Error("An agent cannot message itself.");
-      const requesterIds = this.#memberRequesters(senderAgentId, params.turnId);
+      const requesterIds = this.#teamOrganizationRequesterIds(senderAgentId, params.turnId);
       const agents = this.#reachableAgents(senderAgentId, requesterIds);
       const known = new Map(agents.map((agent) => [agent.id, agent]));
       for (const recipient of recipientValues) {

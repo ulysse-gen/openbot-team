@@ -206,6 +206,11 @@ import {
   type UpdateStatus,
   type WorkspaceDirectory,
 } from "@openbot/contracts/ipc";
+import {
+  applyTeamOrganizationAction,
+  EMPTY_TEAM_SETUP,
+  type TeamOrganizationSnapshot,
+} from "@openbot/contracts/team-organization";
 import { ACTIVE_QUEUE_STATUSES } from "@openbot/contracts/team-protocol/agent-active-queues-v1";
 import { sourceText } from "@openbot/i18n/source";
 import {
@@ -716,6 +721,8 @@ export function createMockOpenBot(options: MockOpenBotOptions = {}): MockOpenBot
       agentOrder: [],
     },
   );
+  let teamOrganization: TeamOrganizationSnapshot = { revision: 0, setup: clone(EMPTY_TEAM_SETUP) };
+  const teamOrganizationListeners = new Set<(snapshot: TeamOrganizationSnapshot) => void>();
   const models = clone(options.models ?? STORY_MODELS);
   const snapshots = clone(options.snapshots ?? STORY_SNAPSHOTS);
   let updateStatus = clone(options.updateStatus ?? STORY_UPDATE_STATUS);
@@ -2677,6 +2684,21 @@ export function createMockOpenBot(options: MockOpenBotOptions = {}): MockOpenBot
         sidebarLayout = applySidebarLayoutAction(sidebarLayout, action);
         emitAgentEvent({ type: "sidebar-layout-changed", layout: sidebarLayout });
         return clone(sidebarLayout);
+      },
+      getTeamOrganization: async () => clone(teamOrganization),
+      mutateTeamOrganization: async ({ expectedRevision, action }) => {
+        if (expectedRevision !== teamOrganization.revision)
+          throw new Error("The team setup changed in another window.");
+        const setup = applyTeamOrganizationAction(teamOrganization.setup, action);
+        if (JSON.stringify(setup) !== JSON.stringify(teamOrganization.setup)) {
+          teamOrganization = { revision: teamOrganization.revision + 1, setup };
+          for (const listener of teamOrganizationListeners) listener(clone(teamOrganization));
+        }
+        return clone(teamOrganization);
+      },
+      onTeamOrganizationChanged: (listener) => {
+        teamOrganizationListeners.add(listener);
+        return () => teamOrganizationListeners.delete(listener);
       },
       generateProfile: async (input) => ({
         name: input.draft?.name ?? "Research partner",

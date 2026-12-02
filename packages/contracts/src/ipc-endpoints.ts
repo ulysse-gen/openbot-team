@@ -767,6 +767,7 @@ import type { AccountSession, MobileConnectedDevice, MobileConnectLink, MobileCo
 import type { AcceptedOwnerTransfer, OwnerTransfer } from "./owner-transfer";
 import type { PluginCatalog } from "./plugin-catalog";
 import type { ReferralPageRequest, ReferralState } from "./referral";
+import type { TeamOrganizationMutation, TeamOrganizationSnapshot } from "./team-organization";
 import type { AgentActiveQueues } from "./team-protocol/agent-active-queues-v1";
 import type { ChannelCompactAvailability } from "./team-protocol/channel-compact-availability-v1";
 import type { WorkflowSpotInput } from "./team-protocol/workflow-presence-v1";
@@ -1669,6 +1670,11 @@ export const IPC_ENDPOINTS = {
     ),
     getSidebarLayout: scopedQuery<SidebarLayoutSnapshot>()("agent:get-sidebar-layout"),
     mutateSidebarLayout: scopedRequest<SidebarLayoutAction, SidebarLayoutSnapshot>()("agent:mutate-sidebar-layout"),
+    getTeamOrganization: scopedQuery<TeamOrganizationSnapshot>()("agent:team-organization:get"),
+    mutateTeamOrganization: scopedRequest<TeamOrganizationMutation, TeamOrganizationSnapshot>()(
+      "agent:team-organization:mutate",
+    ),
+    teamOrganizationChanged: event<TeamOrganizationSnapshot>()("agent:team-organization:changed"),
     getSidebarPins: scopedQuery<SidebarPinsSnapshot>()("agent:sidebar-pins:get"),
     setSidebarPins: scopedRequest<SetSidebarPinsInput, SidebarPinsSnapshot>()("agent:sidebar-pins:set"),
     seedSidebarPins: scopedRequest<SetSidebarPinsInput, SidebarPinsSnapshot>()("agent:sidebar-pins:seed"),

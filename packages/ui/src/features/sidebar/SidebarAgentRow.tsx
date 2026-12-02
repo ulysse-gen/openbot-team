@@ -12,7 +12,13 @@ import { SidebarNameTooltip } from "./SidebarNameTooltip";
 import { sidebarAgentStateLabel, sidebarMessageTime, sidebarUsageResetTime } from "./sidebar-filtering";
 import { useSidebarScope } from "./sidebar-scope";
 
-export function SidebarAgentRow(rowProps: { agent: AgentProfile; waiting?: boolean; userHidden?: boolean }) {
+export function SidebarAgentRow(rowProps: {
+  agent: AgentProfile;
+  waiting?: boolean;
+  alternate?: boolean;
+  projectId?: string;
+  userHidden?: boolean;
+}) {
   const {
     dragOffset,
     draggedChatId,
@@ -40,7 +46,8 @@ export function SidebarAgentRow(rowProps: { agent: AgentProfile; waiting?: boole
   };
   const mood = () => (paused() ? "asleep" : (props.agentMoods[rowProps.agent.id] ?? "idle"));
   const hiddenLabel = () => (hiddenByUser() ? `${t("sidebar.hidden.title")}. ` : "");
-  const draggable = () => chatsDraggable() && !props.compact && !rowProps.waiting && !rowProps.userHidden;
+  const draggable = () =>
+    !rowProps.alternate && chatsDraggable() && !props.compact && !rowProps.waiting && !rowProps.userHidden;
   const wait = () => {
     const current = state();
     return rowProps.waiting && current?.kind === "waiting" ? current : undefined;
@@ -75,7 +82,7 @@ export function SidebarAgentRow(rowProps: { agent: AgentProfile; waiting?: boole
           "agent-row",
           {
             "agent-row-active": props.activeAgentId === rowProps.agent.id,
-            "sidebar-agent-row-dragging": draggedChatId() === rowProps.agent.id,
+            "sidebar-agent-row-dragging": !rowProps.alternate && draggedChatId() === rowProps.agent.id,
           },
         ]}
         aria-label={`${rowProps.agent.name}${title() ? `, ${title()}` : ""}${accessLabel()}${windowLabel()}${labelDetail()}${stateLabel() ? `. ${stateLabel()}` : ""}`}
@@ -149,7 +156,12 @@ export function SidebarAgentRow(rowProps: { agent: AgentProfile; waiting?: boole
           {(state) => <span class="sr-only">{sidebarAgentStateLabel(state(), t, format)}</span>}
         </Show>
       </ContextMenu.Trigger>
-      <SidebarAgentContextMenu agent={rowProps.agent} pinned={false} userHidden={hiddenByUser()} />
+      <SidebarAgentContextMenu
+        projectId={rowProps.projectId}
+        agent={rowProps.agent}
+        pinned={false}
+        userHidden={hiddenByUser()}
+      />
     </ContextMenu.Root>
   );
   return (
@@ -159,12 +171,12 @@ export function SidebarAgentRow(rowProps: { agent: AgentProfile; waiting?: boole
         "sidebar-agent-item",
         {
           "sidebar-agent-item-user-hidden": rowProps.userHidden === true,
-          "sidebar-agent-item-dragging": draggedChatId() === rowProps.agent.id,
-          "sidebar-drag-shifting": dragOffset(rowProps.agent.id).y !== 0,
+          "sidebar-agent-item-dragging": !rowProps.alternate && draggedChatId() === rowProps.agent.id,
+          "sidebar-drag-shifting": !rowProps.alternate && dragOffset(rowProps.agent.id).y !== 0,
         },
       ]}
-      style={`--sidebar-drag-y: ${dragOffset(rowProps.agent.id).y}px;`}
-      data-chat-id={rowProps.waiting || rowProps.userHidden ? undefined : rowProps.agent.id}
+      style={`--sidebar-drag-y: ${rowProps.alternate ? 0 : dragOffset(rowProps.agent.id).y}px;`}
+      data-chat-id={rowProps.alternate || rowProps.waiting || rowProps.userHidden ? undefined : rowProps.agent.id}
       draggable={draggable() ? "true" : "false"}
       onPointerDown={(event: PointerEvent) => {
         dragFromThreads = event.target instanceof Element && event.target.closest(".sidebar-threads") !== null;

@@ -90,6 +90,19 @@ export const messages = defineMessages("error.team", {
   "error.team.providerModelSourceUnsupported": "This connection cannot show where the models of a provider come from.",
   "error.team.routineFlowStopUnsupported": "This connection cannot stop a routine run.",
   "error.team.sidebarFoldersUnsupported": "Folders in folders are not supported by this connection.",
+  "error.team.teamOrganizationUnsupported":
+    "Projects and teams are not supported by this server yet. Update the server to use this feature.",
+  "error.team.teamOrganizationAdminRequired": "Only a server admin can view or change the full team organization.",
+  "error.team.teamOrganizationInvalid": "The team organization change is invalid.",
+  "error.team.teamOrganizationUnavailable":
+    "Team setup is still loading or the server is unavailable. Try again when it reconnects.",
+  "error.team.teamOrganizationServerUnavailable": "The server is unavailable.",
+  "error.team.teamOrganizationChanged":
+    "The team setup changed on the server. Your edit was not replayed; review the latest setup and retry.",
+  "error.team.teamOrganizationLoadFailed": "OpenBot could not reach the server to load team setup.",
+  "error.team.teamOrganizationRevisionConflict": "The team setup changed in another window. Reload and retry.",
+  "error.team.teamOrganizationActionRejected":
+    "The team setup change was rejected. Check your targets, project links, and preset limits, then try again.",
   "error.team.libraryFoldersUnsupported": "Library folders are not supported by this connection.",
   "error.team.workflowFoldersUnsupported": "Workflow folders are not supported by this connection.",
   "error.team.agentNotificationLevelsUnsupported":

@@ -17,10 +17,16 @@ import type { AgentProfile } from "../../data";
 import { useText } from "../../text";
 import { DeleteIcon, EditIcon } from "./SidebarIcons";
 import { SidebarMoveToSubmenu } from "./SidebarMoveToSubmenu";
+import { SidebarProjectSubmenu } from "./SidebarProjectSubmenu";
 import type { SidebarPinnedItem } from "./sidebar-pins";
 import { useSidebarScope } from "./sidebar-scope";
 
-export function SidebarAgentContextMenu(menuProps: { agent: AgentProfile; pinned: boolean; userHidden?: boolean }) {
+export function SidebarAgentContextMenu(menuProps: {
+  agent: AgentProfile;
+  projectId?: string | undefined;
+  pinned: boolean;
+  userHidden?: boolean;
+}) {
   const { customSectionById, openDelete, props } = useSidebarScope();
   const { t } = useText();
   const ref = (): SidebarPinnedItem => ({ kind: "agent", id: menuProps.agent.id });
@@ -90,6 +96,24 @@ export function SidebarAgentContextMenu(menuProps: { agent: AgentProfile; pinned
             </ContextMenu.Item>
           )}
         </Show>
+        <Show when={!menuProps.userHidden && props.onNewAgentThread}>
+          {(start) => (
+            <ContextMenu.Item onSelectAfterClose={() => start()(menuProps.agent.id)}>
+              <MessageCirclePlus class="agent-context-icon size-4" aria-hidden="true" />
+              <span>{t("sidebar.agentMenu.newThread")}</span>
+            </ContextMenu.Item>
+          )}
+        </Show>
+        <Show when={!menuProps.userHidden && props.onOpenAgentWindow}>
+          {(open) => (
+            <ContextMenu.Item onSelect={() => open()(menuProps.agent.id)}>
+              <AppWindow class="agent-context-icon size-4" aria-hidden="true" />
+              <span>{t("sidebar.agentMenu.openWindow")}</span>
+            </ContextMenu.Item>
+          )}
+        </Show>
+        <SidebarMoveToSubmenu chatId={menuProps.agent.id} />
+        <SidebarProjectSubmenu projectId={menuProps.projectId} kind="agent" id={menuProps.agent.id} />
         <ContextMenu.Separator />
         <ContextMenu.Item onSelect={() => props.onEditAgent(menuProps.agent.id)}>
           <EditIcon />

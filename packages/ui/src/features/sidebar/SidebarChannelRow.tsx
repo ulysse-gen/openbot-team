@@ -12,7 +12,12 @@ import { sidebarUnreadBadge } from "./sidebar-agent-states";
 import { sidebarAgentStateLabel, sidebarMessageTime } from "./sidebar-filtering";
 import { useSidebarScope } from "./sidebar-scope";
 
-export function SidebarChannelRow(rowProps: { channel: ChannelSummary; waiting?: boolean }) {
+export function SidebarChannelRow(rowProps: {
+  channel: ChannelSummary;
+  waiting?: boolean;
+  alternate?: boolean;
+  projectId?: string;
+}) {
   const {
     dragOffset,
     draggedChatId,
@@ -32,7 +37,8 @@ export function SidebarChannelRow(rowProps: { channel: ChannelSummary; waiting?:
     return current ? sidebarAgentStateLabel(current, t, format) : "";
   };
   const waitLabel = () => (stateLabel() ? `. ${stateLabel()}` : "");
-  const draggable = () => !rowProps.channel.archived && chatsDraggable() && !props.compact && !rowProps.waiting;
+  const draggable = () =>
+    !rowProps.channel.archived && !rowProps.alternate && chatsDraggable() && !props.compact && !rowProps.waiting;
   const [menuOpen, setMenuOpen] = createSignal(false);
   const title = () => rowProps.channel.title.trim();
   const previewPending = () => props.channelPreviewsPending === true && !rowProps.channel.lastMessage;
@@ -58,7 +64,7 @@ export function SidebarChannelRow(rowProps: { channel: ChannelSummary; waiting?:
           "agent-row channel-row",
           {
             "agent-row-active": active(),
-            "sidebar-agent-row-dragging": draggedChatId() === rowProps.channel.id,
+            "sidebar-agent-row-dragging": !rowProps.alternate && draggedChatId() === rowProps.channel.id,
           },
         ]}
         aria-label={`${rowProps.channel.name}${title() ? `, ${title()}` : ""}${labelPreview()}${waitLabel()}`}
@@ -110,7 +116,7 @@ export function SidebarChannelRow(rowProps: { channel: ChannelSummary; waiting?:
           </Show>
         }
       >
-        <SidebarChannelContextMenu channel={rowProps.channel} pinned={false} />
+        <SidebarChannelContextMenu projectId={rowProps.projectId} channel={rowProps.channel} pinned={false} />
       </Show>
     </ContextMenu.Root>
   );
@@ -120,12 +126,12 @@ export function SidebarChannelRow(rowProps: { channel: ChannelSummary; waiting?:
       class={[
         "sidebar-agent-item",
         {
-          "sidebar-agent-item-dragging": draggedChatId() === rowProps.channel.id,
-          "sidebar-drag-shifting": dragOffset(rowProps.channel.id).y !== 0,
+          "sidebar-agent-item-dragging": !rowProps.alternate && draggedChatId() === rowProps.channel.id,
+          "sidebar-drag-shifting": !rowProps.alternate && dragOffset(rowProps.channel.id).y !== 0,
         },
       ]}
-      style={`--sidebar-drag-y: ${dragOffset(rowProps.channel.id).y}px;`}
-      data-chat-id={rowProps.waiting ? undefined : rowProps.channel.id}
+      style={`--sidebar-drag-y: ${rowProps.alternate ? 0 : dragOffset(rowProps.channel.id).y}px;`}
+      data-chat-id={rowProps.alternate || rowProps.waiting ? undefined : rowProps.channel.id}
       draggable={draggable() ? "true" : "false"}
       onDragStart={(event: DragEvent & { currentTarget: HTMLElement }) => startChatDragging(event, rowProps.channel.id)}
       onDragEnd={endChatDragging}

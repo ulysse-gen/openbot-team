@@ -68,6 +68,7 @@ export type ChannelSettingsAgents = Pick<
   | "deleteChannelRoutine"
   | "testChannelRoutine"
   | "listChannelRoutineRuns"
+  | "deleteChannel"
 >;
 
 const DEFAULT_CHANNEL_PAGE_LIMIT = 100;
@@ -118,7 +119,7 @@ export async function routeChannels(
     if (!canAdministerServer(member.role))
       throw new HttpError(403, sourceText("error.team.membersCannotDeleteChannels"));
     const body = await readJson(request);
-    await runCauseEffect(channels.deleteChannel(channelId(body)));
+    await runCauseEffect(agents.deleteChannel(channelId(body)));
     return empty(204);
   }
   if (settings) return routeChannelSettings(context, agents, channels, channelHiddenAgentIds);

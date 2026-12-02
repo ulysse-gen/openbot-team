@@ -243,6 +243,7 @@ import { STORAGE_USER_FILES_CAPABILITY } from "./storage-user-files-v1";
 import { STORAGE_WORKFLOW_FILES_CAPABILITY } from "./storage-workflow-files-v1";
 import { TEAM_SUBAGENTS_CAPABILITY } from "./subagents-v1";
 import { SYNC_CAPABILITY } from "./sync-v1";
+import { TEAM_ORGANIZATION_CAPABILITY } from "./team-organization-v1";
 import { THREAD_MESSAGE_SEARCH_CAPABILITY } from "./thread-message-search-v1";
 import { TEAM_UI_BLOCK_AUTO_ANSWER_CAPABILITY } from "./ui-block-auto-answer-v1";
 import { TEAM_UI_BLOCK_LOCATION_CAPABILITY } from "./ui-block-location-v1";
@@ -929,6 +930,7 @@ const TEAM_CAPABILITY_REGISTRY = [
   [PUSH_NOTIFICATION_VOICE_CALL_CAPABILITY, V10],
   [AGENT_PLAN_STEPS_CAPABILITY, V10],
   [HOST_AGENT_LIMIT_CAPABILITY, V10],
+  [TEAM_ORGANIZATION_CAPABILITY, V10],
   [LARGE_AGENT_LISTS_CAPABILITY, V10],
   [PROVIDER_ACCOUNT_POOL_MODELS_CAPABILITY, V10],
   [AGENT_MODEL_INPUTS_CAPABILITY, V10],

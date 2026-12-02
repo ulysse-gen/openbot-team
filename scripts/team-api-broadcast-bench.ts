@@ -335,6 +335,7 @@ const fakeAgents: TeamApiAgents = {
   commitAgentDuplication: unused("commitAgentDuplication"),
   updateAgent: unused("updateAgent"),
   deleteAgent: unused("deleteAgent"),
+  deleteChannel: unused("deleteChannel"),
   getMemorySelection: unused("getMemorySelection"),
   setMemoryInclusion: unused("setMemoryInclusion"),
   listMemories: unused("listMemories"),

@@ -177,6 +177,55 @@ export function SidebarFilterMenu() {
               </DropdownMenu.Portal>
             </DropdownMenu.Sub>
           </Show>
+          <Show when={props.projectMenu?.projects().length}>
+            <DropdownMenu.Separator />
+            <DropdownMenu.Sub overlap gutter={4}>
+              <DropdownMenu.SubTrigger>
+                <Folder class="agent-context-icon size-4" aria-hidden="true" />
+                <span>{t("app.team.setup.projects")}</span>
+                <ChevronRight class="sidebar-filter-sub-chevron size-4" aria-hidden="true" />
+              </DropdownMenu.SubTrigger>
+              <DropdownMenu.Portal>
+                <DropdownMenu.SubContent
+                  class="ui-action-menu sidebar-filter-menu-content"
+                  aria-label={t("app.team.setup.projects")}
+                >
+                  <DropdownMenu.RadioGroup
+                    value={listFilter().projectId ?? ""}
+                    onChange={(value) => set({ projectId: value || undefined })}
+                  >
+                    <DropdownMenu.RadioItem value="" closeOnSelect>
+                      <MenuMark on={!listFilter().projectId} />
+                      <span>{t("app.team.setup.allProjects")}</span>
+                    </DropdownMenu.RadioItem>
+                    <For each={props.projectMenu?.projects()}>
+                      {(project) => (
+                        <DropdownMenu.RadioItem value={project.id} closeOnSelect>
+                          <MenuMark on={listFilter().projectId === project.id} />
+                          <span>{project.name}</span>
+                          <span class="ui-menu-trailing">{listFilterCount({ projectId: project.id })}</span>
+                        </DropdownMenu.RadioItem>
+                      )}
+                    </For>
+                  </DropdownMenu.RadioGroup>
+                </DropdownMenu.SubContent>
+              </DropdownMenu.Portal>
+            </DropdownMenu.Sub>
+          </Show>
+          <Show when={props.projectMenu?.projects().length}>
+            <DropdownMenu.Separator />
+            <DropdownMenu.CheckboxItem
+              checked={props.projectMenu?.grouped() ?? false}
+              closeOnSelect
+              onChange={(grouped) => {
+                if (grouped) setListFilter(SIDEBAR_NO_LIST_FILTER);
+                props.projectMenu?.setGrouped(grouped);
+              }}
+            >
+              <MenuMark on={props.projectMenu?.grouped() ?? false} />
+              <span>{t("app.team.setup.groupProjectChats")}</span>
+            </DropdownMenu.CheckboxItem>
+          </Show>
           <Show when={props.onChatOrderChange}>
             {(onChatOrderChange) => (
               <>

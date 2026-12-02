@@ -1,4 +1,4 @@
-:where(.wfn-stage, .wfn-menu, .wfn-popover) {
+:where(.wfn-stage, .wfn-menu, .wfn-popover, .wfn-canvas-theme) {
   --wfn-card: var(--openbot-bg-canvas);
   --wfn-field: var(--openbot-bg-surface-raised);
   --wfn-ring: color-mix(in srgb, var(--openbot-text-primary) 6%, transparent);
@@ -17,7 +17,7 @@
   --openbot-focus-ring: 0 0 0 1px var(--openbot-text-muted);
 }
 
-:root[data-openbot-color-scheme="light"] :where(.wfn-stage, .wfn-menu, .wfn-popover) {
+:root[data-openbot-color-scheme="light"] :where(.wfn-stage, .wfn-menu, .wfn-popover, .wfn-canvas-theme) {
   --wfn-card: var(--openbot-bg-surface);
   --wfn-field: var(--openbot-bg-control-hover);
 }

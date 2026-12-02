@@ -194,6 +194,7 @@ interface HostServiceOptions {
   agentsReady: NonNullable<ForwardedApiOptions["agentsReady"]>;
   skills: NonNullable<ForwardedApiOptions["skills"]>;
   sidebarLayout: NonNullable<ForwardedApiOptions["sidebarLayout"]>;
+  teamOrganization?: ForwardedApiOptions["teamOrganization"];
   mailbox: ForwardedApiOptions["mailbox"];
   attachmentPreviews?: ForwardedApiOptions["attachmentPreviews"];
   browser: ForwardedApiOptions["browser"];
@@ -559,6 +560,7 @@ export class HostService extends EventEmitter<HostEvents> {
       },
       skills: options.skills,
       sidebarLayout: options.sidebarLayout,
+      ...(options.teamOrganization === undefined ? {} : { teamOrganization: options.teamOrganization }),
       mailbox: options.mailbox,
       ...(options.attachmentPreviews === undefined ? {} : { attachmentPreviews: options.attachmentPreviews }),
       browser: options.browser,

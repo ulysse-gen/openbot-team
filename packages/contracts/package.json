@@ -6,6 +6,7 @@
   "exports": {
     "./live-activity-relay": "./src/live-activity-relay.ts",
     "./notification-relay": "./src/notification-relay.ts",
+    "./team-organization": "./src/team-organization.ts",
     "./agent-mention-rank": "./src/agent-mention-rank.ts",
     "./agent-providers": "./src/agent-providers.ts",
     "./feedback": "./src/feedback.ts",
@@ -418,6 +419,7 @@
     "./team-protocol/v9-webrtc-adapter": "./src/team-protocol/v9-webrtc-adapter.ts",
     "./team-protocol/v10": "./src/team-protocol/v10.ts",
     "./team-protocol/v10-webrtc-adapter": "./src/team-protocol/v10-webrtc-adapter.ts",
+    "./team-protocol/team-organization-v1": "./src/team-protocol/team-organization-v1.ts",
     "./watch-protocol": "./src/watch-protocol.ts",
     "./signal-protocol/watch-relay": "./src/signal-protocol/watch-relay.ts",
     "./team-protocol/watch-relay-v1": "./src/team-protocol/watch-relay-v1.ts"

@@ -15,6 +15,7 @@ export interface SidebarListFilter {
   unread: boolean;
   working: boolean;
   folders: readonly string[];
+  projectId?: string | undefined;
 }
 
 export const SIDEBAR_NO_LIST_FILTER: SidebarListFilter = { show: "all", unread: false, working: false, folders: [] };
@@ -34,7 +35,13 @@ export interface SidebarFolderNode {
 }
 
 export function sidebarListFilterIsSet(filter: SidebarListFilter): boolean {
-  return filter.show !== "all" || filter.unread || filter.working || filter.folders.length > 0;
+  return (
+    filter.show !== "all" ||
+    filter.unread ||
+    filter.working ||
+    filter.folders.length > 0 ||
+    filter.projectId !== undefined
+  );
 }
 
 export function sidebarChatMatchesFilter(chat: SidebarChatFacts, filter: SidebarListFilter): boolean {

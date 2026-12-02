@@ -195,6 +195,8 @@ import {
   workspaceAccessEnforced,
 } from "@openbot/contracts/ipc";
 import type { DynamicRecord } from "@openbot/contracts/runtime-values";
+import type { TeamOrganizationAction, TeamOrganizationSnapshot } from "@openbot/contracts/team-organization";
+import { TEAM_WORKER_REVIEW_COOLDOWN_MS } from "@openbot/contracts/team-organization";
 import { AGENT_THREAD_READS_LIMIT } from "@openbot/contracts/team-protocol/agent-thread-reads-v1";
 import { browserPermissionRequests } from "@openbot/contracts/team-protocol/browser-permissions-v1";
 import { CLAUDE_API_KEY_ACCOUNT_ID } from "@openbot/contracts/team-protocol/claude-api-key-v1";
@@ -412,6 +414,11 @@ import { type RoutineDueSource, RoutineTimer } from "./routine-timer";
 import type { SidebarLayoutStore } from "./sidebar-layout-store";
 import { shortenDiagnostic } from "./stderr-diagnostics";
 import { extractJsonObject } from "./structured-output";
+import {
+  TeamOrganizationActionRejected,
+  TeamOrganizationRevisionConflict,
+  type TeamOrganizationStore,
+} from "./team-organization-store";
 import type { UserBrowsingLog } from "./user-browsing-log";
 import type { VaultItems } from "./vault-items";
 import { type CreditMediaGateway, CreditMediaWorkflows } from "./workflows/credit-media";
@@ -455,6 +462,7 @@ interface AgentServiceEvents {
   workflowRun: [end: WorkflowRunEnd];
   creditMedia: [report: CreditMediaReport];
   liveVoice: [event: VoiceLiveEvent, memberId: string | null];
+  teamOrganizationChanged: [snapshot: TeamOrganizationSnapshot];
 }
 
 export interface AgentServiceOptions {
@@ -504,6 +512,7 @@ export interface AgentServiceOptions {
   personCanAdminister?: ((personId: string) => boolean) | undefined;
   mcpServerOwners?: McpServerOwnerHooks | undefined;
   sidebarLayout?: AgentSidebar | null;
+  teamOrganization?: TeamOrganizationStore | null;
   libraryFolders?: AgentLibraryFolders | null;
   credentials?: ProviderClientContext;
   offProviders?: readonly AgentProvider[];
@@ -663,6 +672,10 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
   readonly #removal: AgentRemoval;
   readonly #tools: OpenBotToolRouter;
   readonly #sidebarLayout: AgentSidebar | null;
+  readonly #teamOrganization: TeamOrganizationStore | null;
+  readonly #removeTeamOrganizationListener: (() => void) | null;
+  readonly #teamCleanupQueued = new Set<string>();
+  readonly #teamCleanupWakers = new Map<string, Deferred.Deferred<void>>();
   readonly #libraryFolders: AgentLibraryFolders | null;
   readonly #localSkillTools: (() => LocalSkillTools) | undefined;
   readonly #routineFlowTools: (() => RoutineFlowTools) | undefined;
@@ -702,6 +715,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       prepareAgentWorkspace = () => Effect.void,
       hostedSites = null,
       sidebarLayout = null,
+      teamOrganization = null,
       libraryFolders = null,
       credentials = NO_PROVIDER_CREDENTIALS,
       localSkillTools,
@@ -746,6 +760,9 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         })
       : null;
     this.#sidebarLayout = sidebarLayout;
+    this.#teamOrganization = teamOrganization;
+    this.#removeTeamOrganizationListener =
+      teamOrganization?.onChanged((snapshot) => this.emit("teamOrganizationChanged", snapshot)) ?? null;
     this.#libraryFolders = libraryFolders;
     this.#profileSave = new ProfileSave(store, {
       create: (input, configure, sender) =>
@@ -2267,6 +2284,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       drain: this.#drain,
       tables: this.#tables,
       sidebarLayout: this.#sidebarLayout,
+      teamOrganization: this.#teamOrganization,
       libraryFolders: this.#libraryFolders,
       ...(this.#localSkillTools === undefined ? {} : { localSkillTools: this.#localSkillTools }),
       ...(this.#routineFlowTools === undefined ? {} : { routineFlowTools: this.#routineFlowTools }),
@@ -2353,7 +2371,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
             };
           }),
         preferredProvider: () => this.preferredProvider(),
-        createAgent: (input, configure) =>
+        createAgent: (input, configure, requesterIds) =>
           this.createAgent(
             input,
             configure
@@ -2369,12 +2387,17 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
             undefined,
             false,
             true,
+            requesterIds,
           ).pipe(toToolOperationFailed),
         updateAgent: (input, initiatingAgentId) =>
           this.updateAgent(input, initiatingAgentId).pipe(toToolOperationFailed),
         setAvatar: (agentId, image) => this.setAvatar(agentId, image).pipe(toToolOperationFailed),
         ensureAgentDeletable: (agentId) => this.ensureAgentDeletable(agentId).pipe(toToolOperationFailed),
         deleteAgent: (agentId) => this.#deleteAgentAndPlaces(agentId).pipe(toToolOperationFailed),
+        deleteTemporaryProjectAgent: (agentId) =>
+          this.#deleteTemporaryProjectAgent(agentId).pipe(toToolOperationFailed),
+        scheduleProjectAgentCleanup: (agentId, allowStarting) =>
+          this.#scheduleProjectAgentCleanup(agentId, allowStarting),
         enabledMcpServers: (agentId) => this.enabledMcpServers(agentId),
         computerUseMissingPermissions: () => options.computerUseMissingPermissions?.() ?? [],
         emitError: (code, error, agentId) => this.#emitError(code, error, agentId),
@@ -2482,6 +2505,36 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
 
   listAgents(): AgentSummary[] {
     return this.#duplication.visibleAgents(this.#store.list());
+  }
+
+  getTeamOrganization(): TeamOrganizationSnapshot {
+    if (!this.#teamOrganization) throw new Error(sourceText("error.team.teamOrganizationUnsupported"));
+    return this.#teamOrganization.getSnapshot();
+  }
+
+  mutateTeamOrganization(action: TeamOrganizationAction, expectedRevision?: number) {
+    if (!this.#teamOrganization) {
+      return Effect.fail(
+        new AgentLifecycleFailed({
+          operation: "update team organization",
+          cause: new Error(sourceText("error.team.teamOrganizationUnsupported")),
+        }),
+      );
+    }
+    return this.#teamOrganization.mutate(action, expectedRevision).pipe(
+      Effect.mapError(
+        (failure) =>
+          new AgentLifecycleFailed({
+            operation: "update team organization",
+            cause:
+              failure instanceof TeamOrganizationActionRejected
+                ? new Error(sourceText("error.team.teamOrganizationActionRejected"))
+                : failure instanceof TeamOrganizationRevisionConflict
+                  ? new Error(sourceText("error.team.teamOrganizationRevisionConflict"))
+                  : failure.cause,
+          }),
+      ),
+    );
   }
 
   get sharedRoot(): string {
@@ -3710,9 +3763,10 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     sender?: ConversationMessageSender,
     welcome = false,
     agentSetup = false,
+    requesterIds?: readonly string[],
   ): Effect.fn.Return<AgentSummary, AgentLifecycleFailed> {
     const create = (key?: string) =>
-      this.#createAgent(input, configure, profileOperationId, sender, welcome, agentSetup, key);
+      this.#createAgent(input, configure, profileOperationId, sender, welcome, agentSetup, key, requesterIds);
     if (!input.operationId) return yield* create();
     const key = agentCreateKey(sender, input.operationId);
     this.#mailbox.forgetIdempotencyKeys("agent-create:", new Date(Date.now() - USER_SEND_RETRY_WINDOW_MS));
@@ -3739,6 +3793,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     welcome: boolean,
     agentSetup: boolean,
     idempotencyKey: string | undefined,
+    requesterIds: readonly string[] | undefined,
   ) {
     const initialMessage = yield* lifecycleStep("validate initial message", () => {
       const text = input.initialMessage.trim();
@@ -3769,6 +3824,9 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
           idempotencyKey,
           welcome,
           agentSetup,
+          undefined,
+          false,
+          requesterIds,
         );
         return this.#store.get(agent.id) ?? agent;
       }).pipe(
@@ -5607,6 +5665,20 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
   deleteAgent(agentId: string): Effect.Effect<void, AgentLifecycleFailed> {
     return Effect.sync(() => this.#planContinuation.cancel(agentId)).pipe(
       Effect.andThen(this.#removal.delete(agentId)),
+      Effect.andThen(() => {
+        const organization = this.#teamOrganization;
+        if (!organization) return Effect.void;
+        return organization.mutate({ type: "agent:deleted", agentId }).pipe(
+          Effect.catch((failure) =>
+            Effect.sync(() =>
+              logger.warn("Could not remove a deleted agent from its team assignments.", {
+                agentId,
+                error: failure.cause,
+              }),
+            ),
+          ),
+        );
+      }),
       Effect.mapError((failure) => new AgentLifecycleFailed({ operation: "deleteAgent", cause: failure.cause })),
     );
   }
@@ -5647,11 +5719,32 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
   }
 
   deleteChannel(channelId: string): Effect.Effect<void, AgentLifecycleFailed> {
-    return this.channels
-      .deleteChannel(channelId)
-      .pipe(
-        Effect.mapError((failure) => new AgentLifecycleFailed({ operation: "deleteChannel", cause: failure.cause })),
-      );
+    return this.channels.deleteChannel(channelId).pipe(
+      Effect.mapError((failure) => new AgentLifecycleFailed({ operation: "deleteChannel", cause: failure.cause })),
+      Effect.andThen(() => {
+        const organization = this.#teamOrganization;
+        if (!organization) return Effect.void;
+        const actions = organization
+          .getSnapshot()
+          .setup.projects.filter((project) => project.channelIds.includes(channelId))
+          .map((project) => ({
+            type: "channel:assign" as const,
+            projectId: project.id,
+            channelId,
+            assigned: false,
+          }));
+        if (actions.length === 0) return Effect.void;
+        return organization
+          .mutate({ type: "batch", actions })
+          .pipe(
+            Effect.catch((failure) =>
+              Effect.sync(() =>
+                logger.warn("Could not remove a deleted channel from team assignments.", { channelId, error: failure }),
+              ),
+            ),
+          );
+      }),
+    );
   }
 
   readonly initialize = Effect.fn("AgentService.initialize")(function* (
@@ -5677,6 +5770,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
           (failure) => new AgentLifecycleFailed({ operation: "initialize mailbox", cause: failure.cause }),
         ),
       );
+    yield* this.#recoverTeamOrganization();
     yield* lifecycleStep("restore channel links", () => {
       const ownChatLinks = new Set(
         this.#store.list().flatMap((agent) => {
@@ -6444,6 +6538,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
 
   readonly stop = Effect.fn("AgentService.stop")(function* (this: AgentService) {
     this.#stopping = true;
+    this.#removeTeamOrganizationListener?.();
     yield* this.#memoryReview.dispose();
     const channelStop = yield* Effect.forkChild(
       this.channels
@@ -7366,6 +7461,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     agentSetup = false,
     relayed?: LiveVoiceRelayed,
     lateAnswer = false,
+    requesterIds?: readonly string[],
   ) {
     const validateRecipient = yield* lifecycleStep("prepare message delivery", () =>
       this.#mailbox.prepareDelivery([input.agentId]),
@@ -7406,6 +7502,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       .enqueue({
         sender: { kind: "user" },
         ...(sender ? { senderMember: sender } : {}),
+        ...(requesterIds?.length ? { requesterIds: [...new Set(requesterIds)] } : {}),
         ...(task ? { taskId: task.taskId } : {}),
         recipientAgentIds: [agent.id],
         text: input.text,
@@ -8151,10 +8248,302 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     if (event.type === "usage-changed") for (const provider of AGENT_PROVIDERS) this.#refreshPoolInUse(provider);
     this.#liveVoice?.observe(event);
     if (event.type === "turn-started") this.#steerAfterTurnStart(event.agentId, event.threadId);
+    if (event.type === "turn-completed" || event.type === "queue-changed") {
+      const agentId = event.type === "turn-completed" ? event.agentId : event.snapshot.agentId;
+      if (event.type === "queue-changed" || (event.status === "completed" && event.continues !== true)) {
+        this.#scheduleProjectAgentCleanup(agentId);
+      }
+    }
     if (this.channels?.event(event) || this.messaging?.event(event, this.#scope) || this.#tasks?.event(event)) return;
     this.emit("event", event, memberId);
     if (event.type === "status") this.#providerStatusChanged(event.status);
   }
+
+  #deleteTemporaryProjectAgent(
+    agentId: string,
+    cancelQueuedMessages = true,
+  ): Effect.Effect<void, AgentLifecycleFailed> {
+    return Effect.gen({ self: this }, function* () {
+      yield* this.#removal.ensureTemporaryAgentDeletable(agentId).pipe(
+        Effect.mapError(
+          (failure) =>
+            new AgentLifecycleFailed({
+              operation: "preflight temporary project agent deletion",
+              cause: failure.cause,
+            }),
+        ),
+      );
+      if (this.#runsTurn(agentId) || this.#mailbox.hasStartedDelivery(agentId)) {
+        return yield* Effect.fail(
+          new AgentLifecycleFailed({
+            operation: "delete temporary project agent",
+            cause: new Error("The temporary agent still has active work."),
+          }),
+        );
+      }
+      const queuedDeliveryIds = this.#mailbox.queuedDeliveryIds(agentId);
+      if (queuedDeliveryIds.length > 0 && !cancelQueuedMessages) {
+        return yield* Effect.fail(
+          new AgentLifecycleFailed({
+            operation: "delete temporary project agent",
+            cause: new Error("The temporary agent still has queued work."),
+          }),
+        );
+      }
+      for (const deliveryId of queuedDeliveryIds) {
+        yield* this.cancelQueuedMessage(agentId, deliveryId);
+      }
+      if (this.#store.get(agentId)) yield* this.#deleteAgentAndPlaces(agentId);
+      const organization = this.#teamOrganization;
+      if (!organization) return;
+      const stillAssigned = organization
+        .getSnapshot()
+        .setup.projects.some(
+          (project) =>
+            project.members.some((member) => member.agentId === agentId) ||
+            project.instances.some((instance) => instance.agentId === agentId),
+        );
+      if (stillAssigned) {
+        yield* organization
+          .mutate({ type: "agent:deleted", agentId })
+          .pipe(
+            Effect.mapError(
+              (cause) => new AgentLifecycleFailed({ operation: "remove temporary agent assignment", cause }),
+            ),
+          );
+      }
+    });
+  }
+
+  #scheduleProjectAgentCleanup(agentId: string, allowStarting = false): void {
+    const organization = this.#teamOrganization;
+    if (!organization) return;
+    const queued = this.#teamCleanupQueued.has(agentId);
+    if (queued) {
+      const waker = this.#teamCleanupWakers.get(agentId);
+      if (waker) Effect.runFork(Deferred.succeed(waker, undefined));
+      return;
+    }
+    const initial = organization
+      .getSnapshot()
+      .setup.projects.flatMap((project) => project.instances)
+      .find(
+        (instance) =>
+          instance.agentId === agentId &&
+          (instance.status === "completed" || (allowStarting && instance.status === "starting")),
+      );
+    if (!initial) return;
+    this.#teamCleanupQueued.add(agentId);
+    const cleanup = Effect.gen({ self: this }, function* () {
+      let attempt = 0;
+      while (!this.#stopping) {
+        const current = this.#teamOrganization?.getSnapshot();
+        const instance = current?.setup.projects
+          .flatMap((project) => project.instances)
+          .find(
+            (entry) =>
+              entry.agentId === agentId &&
+              (entry.status === "completed" || (allowStarting && entry.status === "starting")),
+          );
+        if (!instance) return;
+        const completedAt = instance.completedAt ? Date.parse(instance.completedAt) : Number.NaN;
+        const deleteAt =
+          instance.status === "completed"
+            ? Date.parse(
+                instance.deleteAfter ??
+                  (Number.isFinite(completedAt)
+                    ? new Date(completedAt + TEAM_WORKER_REVIEW_COOLDOWN_MS).toISOString()
+                    : ""),
+              )
+            : Date.now();
+        if (Number.isFinite(deleteAt) && deleteAt > Date.now()) {
+          const waker = Deferred.makeUnsafe<void>();
+          this.#teamCleanupWakers.set(agentId, waker);
+          yield* Effect.race(Effect.sleep(deleteAt - Date.now()), Deferred.await(waker));
+          if (this.#teamCleanupWakers.get(agentId) === waker) this.#teamCleanupWakers.delete(agentId);
+          continue;
+        }
+        if (
+          this.#runsTurn(agentId) ||
+          this.#mailbox.hasStartedDelivery(agentId) ||
+          this.#mailbox.queuedDeliveryIds(agentId).length > 0
+        ) {
+          yield* Effect.sleep("30 seconds");
+          continue;
+        }
+        const deleted = yield* Effect.result(this.#deleteTemporaryProjectAgent(agentId, false));
+        if (Result.isSuccess(deleted)) return;
+        attempt += 1;
+        logger.warn("Could not clean up a temporary project agent yet; cleanup will retry.", { agentId, attempt });
+        yield* Effect.sleep(Math.min(attempt, 5) * 30_000);
+      }
+    }).pipe(
+      Effect.ensuring(
+        Effect.sync(() => {
+          this.#teamCleanupQueued.delete(agentId);
+          this.#teamCleanupWakers.delete(agentId);
+        }),
+      ),
+    );
+    Effect.runFork(cleanup.pipe(Effect.forkIn(this.#scope, { startImmediately: true })));
+  }
+
+  readonly #recoverTeamOrganization = Effect.fn("AgentService.recoverTeamOrganization")(function* (this: AgentService) {
+    const organization = this.#teamOrganization;
+    if (!organization) return;
+    const snapshot = organization.getSnapshot();
+    for (const project of snapshot.setup.projects) {
+      for (const instance of project.instances) {
+        if (instance.status === "starting") {
+          if (instance.agentId && this.#store.get(instance.agentId)) {
+            const assignment = project.globalPresets.find(({ presetId }) => presetId === instance.presetId);
+            const preset = project.presets.find(({ id }) => id === instance.presetId);
+            const reportsTo = assignment?.reportsTo ?? preset?.reportsTo ?? null;
+            const managerAgentId = instance.managerAgentId ?? null;
+            const recovered = yield* Effect.result(
+              organization.mutate({
+                type: "instance:activate",
+                projectId: project.id,
+                instanceId: instance.id,
+                agentId: instance.agentId,
+                reportsTo,
+                managerAgentId,
+              }),
+            );
+            if (Result.isSuccess(recovered)) continue;
+
+            const completedAt = new Date().toISOString();
+            const deleteAfter = new Date(Date.now() + TEAM_WORKER_REVIEW_COOLDOWN_MS).toISOString();
+            const retained = yield* Effect.result(
+              organization.mutate({
+                type: "instance:complete",
+                instanceId: instance.id,
+                completedAt,
+                deleteAfter,
+              }),
+            );
+            if (Result.isSuccess(retained)) this.#scheduleProjectAgentCleanup(instance.agentId);
+            else {
+              logger.warn("Could not retain a starting temporary project agent for review.", {
+                agentId: instance.agentId,
+                error: retained.failure,
+              });
+            }
+            continue;
+          }
+          if (instance.agentId) {
+            yield* organization
+              .mutate({ type: "agent:deleted", agentId: instance.agentId })
+              .pipe(
+                Effect.catch((failure) =>
+                  Effect.sync(() =>
+                    logger.warn("Could not clear a stale temporary agent request.", { error: failure }),
+                  ),
+                ),
+              );
+            continue;
+          }
+          yield* organization
+            .mutate({ type: "instance:remove", instanceId: instance.id })
+            .pipe(
+              Effect.catch((failure) =>
+                Effect.sync(() => logger.warn("Could not clear a stale temporary agent request.", { error: failure })),
+              ),
+            );
+          continue;
+        }
+        if (instance.status === "active" && (!instance.agentId || !this.#store.get(instance.agentId))) {
+          yield* organization
+            .mutate(
+              instance.agentId
+                ? { type: "agent:deleted", agentId: instance.agentId }
+                : { type: "instance:remove", instanceId: instance.id },
+            )
+            .pipe(
+              Effect.catch((failure) =>
+                Effect.sync(() => logger.warn("Could not clear a missing temporary agent.", { error: failure })),
+              ),
+            );
+          continue;
+        }
+        if (instance.status !== "completed") continue;
+        if (!instance.agentId || !this.#store.get(instance.agentId)) {
+          if (instance.agentId) {
+            yield* organization
+              .mutate({ type: "agent:deleted", agentId: instance.agentId })
+              .pipe(
+                Effect.catch((failure) =>
+                  Effect.sync(() =>
+                    logger.warn("Could not clear a completed agent that no longer exists.", { error: failure }),
+                  ),
+                ),
+              );
+          } else {
+            yield* organization
+              .mutate({ type: "instance:remove", instanceId: instance.id })
+              .pipe(
+                Effect.catch((failure) =>
+                  Effect.sync(() => logger.warn("Could not clear a completed agent request.", { error: failure })),
+                ),
+              );
+          }
+          continue;
+        }
+        const completedAt = instance.completedAt ?? new Date().toISOString();
+        const deleteAfter =
+          instance.deleteAfter ?? new Date(Date.parse(completedAt) + TEAM_WORKER_REVIEW_COOLDOWN_MS).toISOString();
+        if (!instance.completedAt || !instance.deleteAfter) {
+          yield* organization
+            .mutate({ type: "instance:complete", instanceId: instance.id, completedAt, deleteAfter })
+            .pipe(
+              Effect.catch((failure) =>
+                Effect.sync(() =>
+                  logger.warn("Could not restore a completed agent's review period.", { error: failure }),
+                ),
+              ),
+            );
+        }
+        this.#scheduleProjectAgentCleanup(instance.agentId);
+      }
+    }
+    const latest = organization.getSnapshot();
+    const staleMemberIds = new Set(
+      latest.setup.projects.flatMap((project) =>
+        project.members.flatMap(({ agentId }) => (this.#store.get(agentId) ? [] : [agentId])),
+      ),
+    );
+    for (const agentId of staleMemberIds) {
+      yield* organization
+        .mutate({ type: "agent:deleted", agentId })
+        .pipe(
+          Effect.catch((failure) =>
+            Effect.sync(() => logger.warn("Could not clear a missing project member.", { agentId, error: failure })),
+          ),
+        );
+    }
+    const channelIds = new Set(this.channels.store.ids());
+    const staleChannelAssignments = latest.setup.projects.flatMap((project) =>
+      project.channelIds
+        .filter((channelId) => !channelIds.has(channelId))
+        .map((channelId) => ({
+          type: "channel:assign" as const,
+          projectId: project.id,
+          channelId,
+          assigned: false,
+        })),
+    );
+    if (staleChannelAssignments.length > 0) {
+      yield* organization
+        .mutate({ type: "batch", actions: staleChannelAssignments })
+        .pipe(
+          Effect.catch((failure) =>
+            Effect.sync(() =>
+              logger.warn("Could not clear deleted channels from team assignments.", { error: failure }),
+            ),
+          ),
+        );
+    }
+  });
 
   readonly #forgetExecutionThread = Effect.fn("AgentService.forgetExecutionThread")(function* (
     this: AgentService,

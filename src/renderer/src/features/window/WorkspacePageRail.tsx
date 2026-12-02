@@ -1,4 +1,5 @@
 import { isUpdateActivePhase } from "@openbot/contracts/ipc";
+import { TEAM_ORGANIZATION_CAPABILITY } from "@openbot/contracts/team-organization";
 import { AGENT_TASKS_CAPABILITY } from "@openbot/contracts/team-protocol/agent-tasks-v1";
 import { CRM_CAPABILITY } from "@openbot/contracts/team-protocol/crm-v1";
 import { creditsRailWallet } from "@openbot/ui/features/credits/credits-store";
@@ -21,6 +22,7 @@ import { useServerActions } from "../servers/server-actions";
 import {
   activeServerHasProviderSettings,
   serverCanAdminister,
+  serverRoleCanAdminister,
   serverSupportsCapability,
 } from "../servers/server-capabilities";
 import { useServerSettings } from "../servers/server-settings";
@@ -135,6 +137,12 @@ export function WorkspacePageRail(props: { hidden: boolean }) {
         windowPage.showAgents();
         if (layout.sidebarClosed()) layout.setSidebarClosed(false);
       }}
+      onTeam={
+        serverRoleCanAdminister(activeServer()) &&
+        serverSupportsCapability(activeServer(), TEAM_ORGANIZATION_CAPABILITY)
+          ? () => windowPage.openTeam()
+          : undefined
+      }
       onWorkflows={() => windowPage.openWorkflows(null)}
       onPreloadWorkflows={() => void WorkflowsPage.preload()}
       onSchedule={windowPage.openSchedule}

@@ -1686,6 +1686,11 @@ if (!hasSingleInstanceLock) {
       });
       service.on("event", (event) => trace.observeAgentEvent(event));
       service.on("event", (event) => forwardAgentEvent("local", event));
+      service.on("teamOrganizationChanged", (snapshot) => {
+        for (const window of BrowserWindow.getAllWindows()) {
+          sendToRenderer(window, IPC_ENDPOINTS.agent.teamOrganizationChanged, snapshot);
+        }
+      });
       service.on("event", (event) => {
         if (event.type === "agents-changed") Effect.runFork(built.agentTerminals.agentsChanged());
       });

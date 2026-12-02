@@ -69,6 +69,10 @@ export const navItems: ReadonlyArray<SettingsNavItem> = [
         titleKey: "settings.compactMessageActions.title",
         descriptionKey: "settings.compactMessageActions.description",
       },
+      {
+        titleKey: "app.team.settings.allServers.title",
+        descriptionKey: "app.team.settings.allServers.description",
+      },
       { titleKey: "settings.externalLinks.title", descriptionKey: "settings.externalLinks.description" },
       { titleKey: "settings.analytics.title", descriptionKey: "settings.analytics.description" },
     ],

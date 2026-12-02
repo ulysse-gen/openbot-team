@@ -38,6 +38,7 @@ import type { RoutineFlowsHandle } from "../../backend/routine-flows/routine-flo
 import type { SidebarLayoutStore } from "../../backend/sidebar-layout-store";
 import type { StorageUsageService } from "../../backend/storage-usage";
 import type { TeamChatStore } from "../../backend/team-chat-store";
+import type { TeamOrganizationStore } from "../../backend/team-organization-store";
 import type { WorkflowsHandle } from "../../backend/workflows/workflows";
 import type { AcpRegistry } from "../acp-registry";
 import type { AgentAccessStore } from "../agent-access-store";
@@ -201,6 +202,7 @@ type TeamApiAgentMethods = Pick<
   | "compactChannelContext"
   | "channelCompactAvailable"
   | "deleteChannelHistory"
+  | "deleteChannel"
   | "compactAgentContext"
   | "compactTaskContext"
   | "agentIdForRequest"
@@ -745,6 +747,7 @@ export interface TeamApiOptions {
   agentsReady?: (() => Effect.Effect<void>) | undefined;
   skills?: Pick<SkillMarketplaceService, "listInstalledForChatTags"> | undefined;
   sidebarLayout?: TeamApiSidebarLayout | undefined;
+  teamOrganization?: TeamOrganizationStore | undefined;
   mailbox: TeamApiMailbox;
   attachmentPreviews?: TeamApiAttachmentPreviews | undefined;
   browser: TeamApiBrowser;

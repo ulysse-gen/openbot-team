@@ -24,6 +24,7 @@ import {
   type DuplicateAgentResult,
   isAgentEvent,
   isTeamRealtimeEvent,
+  LOCAL_SERVER_ID,
   type SidebarLayoutSnapshot,
   type TeamMemberSummary,
   type TeamPresenceSnapshot,
@@ -612,6 +613,7 @@ import { routeSkillSuggestionSave } from "./team-api/route-skill-suggestion-save
 import { routeSkillsAdmin } from "./team-api/route-skills-admin";
 import { routeStorage } from "./team-api/route-storage";
 import { routeTeam } from "./team-api/route-team";
+import { routeTeamOrganization } from "./team-api/route-team-organization";
 import { routeThreadMessageSearch } from "./team-api/route-thread-message-search";
 import { routeUsageCredits } from "./team-api/route-usage-credits";
 import { routeVault } from "./team-api/route-vault";
@@ -1567,6 +1569,14 @@ export class TeamApiServer {
       )
         return;
       if ((await routeSidebarFolders(context, this.#options.sidebarLayout, this.#options.agents, hidden)) === "handled")
+        return;
+      if (
+        (await routeTeamOrganization(
+          context,
+          this.#options.teamOrganization,
+          this.#options.store.getIdentity()?.serverId ?? LOCAL_SERVER_ID,
+        )) === "handled"
+      )
         return;
       if (
         (await routeLibraryFolders(

@@ -55,6 +55,11 @@ import {
 import { isDynamicRecord } from "@openbot/contracts/runtime-values";
 import { TEAM_API_ROUTES } from "@openbot/contracts/team-api-routes";
 import {
+  decodeTeamOrganizationApiMutation,
+  decodeTeamOrganizationSnapshot,
+  TEAM_ORGANIZATION_CAPABILITY,
+} from "@openbot/contracts/team-organization";
+import {
   AGENT_ACTIVE_QUEUES_CAPABILITY,
   AGENT_ACTIVE_QUEUES_ROUTES,
   decodeAgentActiveQueues,
@@ -809,6 +814,29 @@ export function agentIpcHandlers({
             : runCauseEffect(
                 remoteServers.request(serverId, TEAM_API_ROUTES.sidebarLayout.state, decodeSidebarLayoutSnapshot),
               )),
+      }),
+      getTeamOrganization: scopedQueryHandler({
+        local: () => service.getTeamOrganization(),
+        remote: (serverId) => {
+          if (!remoteServers.supportsCapability(serverId, TEAM_ORGANIZATION_CAPABILITY))
+            throw new Error(sourceText("error.team.teamOrganizationUnsupported"));
+          return runCauseEffect(
+            remoteServers.request(serverId, TEAM_API_ROUTES.teamOrganization.state, decodeTeamOrganizationSnapshot),
+          );
+        },
+      }),
+      mutateTeamOrganization: scopedHandler(decodeTeamOrganizationApiMutation, {
+        local: (mutation) => runCauseEffect(service.mutateTeamOrganization(mutation.action, mutation.expectedRevision)),
+        remote: (mutation, serverId) => {
+          if (!remoteServers.supportsCapability(serverId, TEAM_ORGANIZATION_CAPABILITY))
+            throw new Error(sourceText("error.team.teamOrganizationUnsupported"));
+          return runCauseEffect(
+            remoteServers.request(serverId, TEAM_API_ROUTES.teamOrganization.actions, decodeTeamOrganizationSnapshot, {
+              method: "POST",
+              body: mutation,
+            }),
+          );
+        },
       }),
       mutateSidebarLayout: scopedHandler(parseSidebarFolderAction, {
         local: (action) => runCauseEffect(sidebarLayout.mutate(action, service.sidebarChatIds())),

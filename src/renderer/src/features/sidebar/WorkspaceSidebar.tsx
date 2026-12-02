@@ -39,6 +39,7 @@ import { serverUpdateBadge, showServerUpdate } from "../servers/server-update-fl
 import { useServers } from "../servers/servers-context";
 import { useSettings } from "../settings/settings-context";
 import { usePresence } from "../team/team-context";
+import { createProjectMenu } from "../team-overview/team-project-menu";
 import { SidebarUpdateIsland } from "../updates/SidebarUpdateIsland";
 import { useWindowPage } from "../window/window-page-context";
 import { createCommunityCardVisibility } from "./community-card";
@@ -58,6 +59,12 @@ export function WorkspaceSidebar(props: { peopleEnabled: boolean }) {
   const windowPage = useWindowPage();
   const serverScope = useServerScope();
   const { activeServer, activeServerId, activeServerSupportsCapability } = useServers();
+  const teamSetupAvailable = () =>
+    activeServerSupportsCapability("team-organization-v1") && serverRoleCanAdminister(activeServer());
+  const projectMenu = createProjectMenu(
+    (projectId) => windowPage.openTeam({ kind: "project", projectId }),
+    teamSetupAvailable,
+  );
   const [chatWindows, setChatWindows] = createSignal<ChatWindowTarget[]>([]);
   onSettled(() => {
     const unsubscribe = appPort().onChatWindows(setChatWindows);
@@ -271,6 +278,16 @@ export function WorkspaceSidebar(props: { peopleEnabled: boolean }) {
           return server && badge ? { ...badge, onOpen: () => void showServerUpdate(server.id) } : undefined;
         })()}
         topbarDetail={<DevWorktreeLabel />}
+        onCreateProject={
+          platform.landingPreview || !teamSetupAvailable() ? undefined : () => windowPage.openTeam({ kind: "new" })
+        }
+        onCreateTeam={
+          platform.landingPreview || !teamSetupAvailable() ? undefined : () => windowPage.openTeam({ kind: "new-team" })
+        }
+        onCreateProjectPreset={
+          platform.landingPreview || !teamSetupAvailable() ? undefined : () => windowPage.openTeam({ kind: "preset" })
+        }
+        projectMenu={platform.landingPreview || !teamSetupAvailable() ? undefined : projectMenu}
         serverMenu={
           platform.appInfo()
             ? {
