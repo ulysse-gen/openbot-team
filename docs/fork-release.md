@@ -104,3 +104,4 @@ an older official build on the same profile afterwards.
 - `dist:linux:fork` — the Linux build chain with `--publish always`.
 - `scripts/fork-release.sh` — one-command local release.
 - `docs/fork-release.md` — this document.
+- `docs/fork-contribution.md` — integration, PR, and branch rules.
