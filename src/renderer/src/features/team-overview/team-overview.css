@@ -235,3 +235,27 @@
   border-top: 1px solid var(--openbot-border);
   padding-top: var(--openbot-space-3);
 }
+
+.team-member-list {
+  display: grid;
+  gap: var(--openbot-space-2);
+}
+
+.team-chart {
+  display: grid;
+  gap: var(--openbot-space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.team-chart .team-chart {
+  margin-inline-start: var(--openbot-space-2);
+  padding-inline-start: var(--openbot-space-4);
+  border-inline-start: 1px solid var(--openbot-border);
+}
+
+.team-chart li > span {
+  display: inline-block;
+  padding: var(--openbot-space-1) var(--openbot-space-2);
+}

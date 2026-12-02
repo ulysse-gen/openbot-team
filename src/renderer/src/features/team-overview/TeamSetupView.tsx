@@ -4,6 +4,7 @@ import { createMemo, createSignal, For, onSettled, Show } from "solid-js";
 import { useAuth } from "../account/account-context";
 import { useServers } from "../servers/servers-context";
 import { TeamPresetEditor } from "./TeamPresetEditor";
+import { TeamProjectMembers } from "./TeamProjectMembers";
 import {
   type AgentPreset,
   readTeamSetup,
@@ -31,7 +32,9 @@ function TeamSetupWorkspace(props: { storageKey: string; serverId: string }) {
   const [projectName, setProjectName] = createSignal("");
   const [selectedProject, selectProject] = createSignal<string>();
   const projects = createMemo(() => setup()?.projects.filter((project) => project.serverId === props.serverId) ?? []);
-  const currentProject = createMemo(() => projects().find((project) => project.id === selectedProject()));
+  const currentProject = createMemo(
+    () => projects().find((project) => project.id === selectedProject()) ?? projects()[0],
+  );
 
   function load(): void {
     try {
@@ -73,6 +76,7 @@ function TeamSetupWorkspace(props: { storageKey: string; serverId: string }) {
       serverId: props.serverId,
       name,
       presets: [],
+      members: [],
       globalPresets: [],
     };
     if (save((current) => ({ ...current, projects: [...current.projects, project] }))) {
@@ -120,7 +124,7 @@ function TeamSetupWorkspace(props: { storageKey: string; serverId: string }) {
                     type="button"
                     size="sm"
                     variant="outline"
-                    aria-pressed={selectedProject() === project.id ? "true" : "false"}
+                    aria-pressed={currentProject()?.id === project.id ? "true" : "false"}
                     onClick={() => selectProject(project.id)}
                   >
                     {project.name}
@@ -228,6 +232,10 @@ function ProjectPresets(props: {
 
   return (
     <div class="team-setup-project">
+      <TeamProjectMembers
+        members={props.project()?.members ?? []}
+        save={(update) => props.save((project) => ({ ...project, members: update(project.members) }))}
+      />
       <PresetList
         title={t("app.team.setup.projectPresets")}
         presets={props.project()?.presets ?? []}
@@ -253,16 +261,25 @@ function ProjectPresets(props: {
           </Button>
         </div>
       </Show>
-      <For each={props.project()?.globalPresets} fallback={<p>{t("app.team.setup.noEnabledPresets")}</p>}>
-        {(entry) => (
+      <For
+        each={props.project()?.globalPresets.map((entry) => entry.presetId)}
+        fallback={<p>{t("app.team.setup.noEnabledPresets")}</p>}
+      >
+        {(id) => (
           <ProjectInstructions
-            name={presetName(entry.presetId)}
-            value={entry.instructions}
+            name={presetName(id)}
+            value={props.project()?.globalPresets.find((entry) => entry.presetId === id)?.instructions ?? ""}
+            remove={() =>
+              props.save((project) => ({
+                ...project,
+                globalPresets: project.globalPresets.filter((entry) => entry.presetId !== id),
+              }))
+            }
             save={(instructions) =>
               props.save((project) => ({
                 ...project,
                 globalPresets: project.globalPresets.map((current) =>
-                  current.presetId === entry.presetId ? { ...current, instructions } : current,
+                  current.presetId === id ? { ...current, instructions } : current,
                 ),
               }))
             }
@@ -273,9 +290,15 @@ function ProjectPresets(props: {
   );
 }
 
-function ProjectInstructions(props: { name: string; value: string; save: (value: string) => boolean }) {
+function ProjectInstructions(props: {
+  name: string;
+  value: string;
+  save: (value: string) => boolean;
+  remove: () => boolean;
+}) {
   const { t } = useText();
   const [draft, setDraft] = createSignal<string>();
+  const [confirmRemoval, setConfirmRemoval] = createSignal(false);
   return (
     <form
       class="team-setup-form"
@@ -294,6 +317,21 @@ function ProjectInstructions(props: { name: string; value: string; save: (value:
         <Button type="submit" size="sm" disabled={draft() === undefined}>
           {t("app.team.setup.save")}
         </Button>
+        <Show
+          when={confirmRemoval()}
+          fallback={
+            <Button type="button" size="sm" variant="ghost" onClick={() => setConfirmRemoval(true)}>
+              {t("app.team.setup.removePreset")}
+            </Button>
+          }
+        >
+          <Button type="button" size="sm" variant="outline" onClick={props.remove}>
+            {t("app.team.setup.confirmRemoval")}
+          </Button>
+          <Button type="button" size="sm" variant="ghost" onClick={() => setConfirmRemoval(false)}>
+            {t("app.team.setup.cancel")}
+          </Button>
+        </Show>
       </div>
     </form>
   );

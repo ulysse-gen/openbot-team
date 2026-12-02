@@ -15,6 +15,7 @@ const projectSchema = z.object({
   name: z.string(),
   globalPresets: z.array(z.object({ presetId: z.string(), instructions: z.string() })),
   presets: z.array(presetSchema),
+  members: z.array(z.object({ agentId: z.string(), reportsTo: z.string().nullable() })).default([]),
 });
 
 const setupSchema = z.object({
