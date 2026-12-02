@@ -1,4 +1,14 @@
-import { Button, Input, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, Textarea } from "@openbot/ui";
+import {
+  Button,
+  ConfirmDialog,
+  Input,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+  Textarea,
+} from "@openbot/ui";
 import { useText } from "@openbot/ui/text";
 import { createMemo, createSignal, createStore, For, onSettled, Show } from "solid-js";
 import { useAuth } from "../account/account-context";
@@ -15,23 +25,26 @@ import {
   writeTeamSetup,
 } from "./team-setup-storage";
 
-export function TeamSetupView() {
+export function TeamSetupView(props: { section: "projects" | "presets" }) {
   const { signedInAccount } = useAuth();
   const { activeServerId } = useServers();
   const key = () => teamSetupKey(signedInAccount()?.id ?? "signed-out");
   return (
     <Show keyed when={key()}>
-      {(storageKey) => <TeamSetupWorkspace storageKey={storageKey} serverId={activeServerId()} />}
+      {(storageKey) => (
+        <TeamSetupWorkspace storageKey={storageKey} serverId={activeServerId()} section={props.section} />
+      )}
     </Show>
   );
 }
 
-function TeamSetupWorkspace(props: { storageKey: string; serverId: string }) {
+function TeamSetupWorkspace(props: { storageKey: string; serverId: string; section: "projects" | "presets" }) {
   const { t } = useText();
   const [setup, setSetup] = createSignal<TeamSetup>();
   const [error, setError] = createSignal(false);
   const [projectName, setProjectName] = createSignal("");
   const [selectedProject, selectProject] = createSignal<string>();
+  const [pendingRemoval, setPendingRemoval] = createSignal<TeamProject>();
   const projects = createMemo(() => setup()?.projects.filter((project) => project.serverId === props.serverId) ?? []);
   const currentProject = createMemo(
     () => projects().find((project) => project.id === selectedProject()) ?? projects()[0],
@@ -86,14 +99,81 @@ function TeamSetupWorkspace(props: { storageKey: string; serverId: string }) {
 
   return (
     <section class="team-setup" aria-label={t("app.team.setup.title")}>
-      <h2>{t("app.team.setup.title")}</h2>
-      <p>{t("app.team.setup.local")}</p>
       <Show when={error()}>
         <p role="alert">{t("app.team.setup.storageError")}</p>
       </Show>
       <Show when={setup()}>
-        <div class="team-setup-grid">
-          <section class="team-overview-column">
+        <Show
+          when={props.section === "presets"}
+          fallback={
+            <div class="team-project-layout">
+              <section class="team-project-index" aria-label={t("app.team.setup.projects")}>
+                <h3>{t("app.team.setup.projects")}</h3>
+                <form class="team-project-create" onSubmit={createProject}>
+                  <Input
+                    required
+                    aria-label={t("app.team.setup.projectName")}
+                    placeholder={t("app.team.setup.projectName")}
+                    value={projectName()}
+                    onInput={(event) => setProjectName(event.currentTarget.value)}
+                  />
+                  <Button type="submit" size="sm">
+                    {t("app.team.setup.createProject")}
+                  </Button>
+                </form>
+                <div class="team-project-list">
+                  <For each={projects()}>
+                    {(project) => (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        class="team-project-list-item"
+                        aria-current={currentProject()?.id === project.id ? "true" : "false"}
+                        onClick={() => selectProject(project.id)}
+                      >
+                        {project.name}
+                      </Button>
+                    )}
+                  </For>
+                </div>
+              </section>
+              <div class="team-project-content">
+                <Show when={currentProject()?.id} keyed fallback={<p>{t("app.team.setup.chooseProject")}</p>}>
+                  {(id) => (
+                    <>
+                      <header class="team-setup-heading">
+                        <h2>{currentProject()?.name}</h2>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="ghost"
+                          onClick={() => setPendingRemoval(currentProject())}
+                        >
+                          {t("app.team.setup.removeProject")}
+                        </Button>
+                      </header>
+                      <ProjectPresets
+                        project={() => currentProject()}
+                        globalPresets={setup()?.globalPresets ?? []}
+                        save={(update) =>
+                          save((current) => ({
+                            ...current,
+                            projects: current.projects.map((project) =>
+                              project.id === id ? update(project) : project,
+                            ),
+                          }))
+                        }
+                      />
+                    </>
+                  )}
+                </Show>
+              </div>
+            </div>
+          }
+        >
+          <div class="team-preset-library">
+            <p>{t("app.team.setup.local")}</p>
             <PresetList
               title={t("app.team.setup.globalPresets")}
               presets={setup()?.globalPresets ?? []}
@@ -101,52 +181,30 @@ function TeamSetupWorkspace(props: { storageKey: string; serverId: string }) {
                 save((current) => ({ ...current, globalPresets: upsertPreset(current.globalPresets, preset) }))
               }
             />
-          </section>
-          <section class="team-overview-column">
-            <h3>{t("app.team.setup.projects")}</h3>
-            <form class="team-setup-actions" onSubmit={createProject}>
-              <Input
-                required
-                aria-label={t("app.team.setup.projectName")}
-                placeholder={t("app.team.setup.projectName")}
-                value={projectName()}
-                onInput={(event) => setProjectName(event.currentTarget.value)}
-              />
-              <Button type="submit" size="sm">
-                {t("app.team.setup.createProject")}
-              </Button>
-            </form>
-            <div class="team-setup-actions">
-              <For each={projects()}>
-                {(project) => (
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    aria-pressed={currentProject()?.id === project.id ? "true" : "false"}
-                    onClick={() => selectProject(project.id)}
-                  >
-                    {project.name}
-                  </Button>
-                )}
-              </For>
-            </div>
-            <Show when={currentProject()?.id} keyed fallback={<p>{t("app.team.setup.chooseProject")}</p>}>
-              {(id) => (
-                <ProjectPresets
-                  project={() => currentProject()}
-                  globalPresets={setup()?.globalPresets ?? []}
-                  save={(update) =>
-                    save((current) => ({
-                      ...current,
-                      projects: current.projects.map((project) => (project.id === id ? update(project) : project)),
-                    }))
-                  }
-                />
-              )}
-            </Show>
-          </section>
-        </div>
+          </div>
+        </Show>
+      </Show>
+      <Show when={pendingRemoval()} keyed>
+        {(project) => (
+          <ConfirmDialog
+            open={true}
+            onCancel={() => setPendingRemoval(undefined)}
+            onConfirm={() => {
+              if (
+                save((current) => ({
+                  ...current,
+                  projects: current.projects.filter((entry) => entry.id !== project.id),
+                }))
+              ) {
+                setPendingRemoval(undefined);
+              }
+            }}
+            title={t("app.team.setup.removeProject")}
+            description={t("app.team.setup.removeProjectDescription", { name: project.name })}
+            confirmLabel={t("common.remove")}
+            initialFocus="cancel"
+          />
+        )}
       </Show>
     </section>
   );

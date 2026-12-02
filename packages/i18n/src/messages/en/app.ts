@@ -51,6 +51,7 @@ export const messages = defineMessages("app", {
   "app.rail.agents": "Agents",
   "app.rail.team": "Team",
   "app.team.title": "Team",
+  "app.team.activity": "Activity",
   "app.team.setup.members": "Project team",
   "app.team.setup.chooseAgent": "Select an agent",
   "app.team.setup.addAgent": "Add agent",
@@ -62,6 +63,9 @@ export const messages = defineMessages("app", {
   "app.team.setup.removeAgent": "Remove agent",
   "app.team.setup.noMembers": "No agents added to this project.",
   "app.team.setup.reportingLines": "Reporting lines",
+  "app.team.setup.removeProject": "Remove project",
+  "app.team.setup.removeProjectDescription":
+    "Remove {name} and its setup from this desktop. Its agents and chats stay available.",
   "app.team.setup.removePreset": "Remove from project",
   "app.team.setup.confirmRemoval": "Remove preset and project instructions",
   "app.team.setup.title": "Team setup",

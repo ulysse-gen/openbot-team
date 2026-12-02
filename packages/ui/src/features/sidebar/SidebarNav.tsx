@@ -77,6 +77,7 @@ export function SidebarNav() {
         <SidebarUnreadGroup />
         <SidebarSectionList />
         <SidebarHiddenGroup />
+        <Show when={!props.compact && !listFiltered()}>{props.navigationExtra}</Show>
         <Show when={props.showingArchivedChannels}>
           <section class="sidebar-chat-group sidebar-section" aria-label={t("sidebar.deletedChannels.title")}>
             <h2 class="sidebar-section-name">{t("sidebar.deletedChannels.title")}</h2>

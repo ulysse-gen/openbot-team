@@ -271,20 +271,16 @@ export function WorkspaceSidebar(props: { peopleEnabled: boolean }) {
           const badge = server ? serverUpdateBadge(server.id) : null;
           return server && badge ? { ...badge, onOpen: () => void showServerUpdate(server.id) } : undefined;
         })()}
-        topbarDetail={
-          <>
-            <DevWorktreeLabel />
-            <Show when={!layout.leftPanelCompact() && !platform.landingPreview}>
-              <TeamSidebarProjects
-                serverId={activeServerId()}
-                openTeam={windowPage.openTeam}
-                openAgent={(id) => {
-                  windowPage.showAgents();
-                  selectAgent(id);
-                }}
-              />
-            </Show>
-          </>
+        topbarDetail={<DevWorktreeLabel />}
+        navigationExtra={
+          <Show when={!platform.landingPreview}>
+            <TeamSidebarProjects
+              serverId={activeServerId()}
+              openAgent={(id) => {
+                if (selectAgent(id)) windowPage.showAgents();
+              }}
+            />
+          </Show>
         }
         serverMenu={
           platform.appInfo()

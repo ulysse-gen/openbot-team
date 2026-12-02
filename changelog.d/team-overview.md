@@ -4,3 +4,11 @@
 - Add agents to a project, set their order, and see who reports to whom.
 - Open project agents from the Agents sidebar.
 - Save a repository location and shared instructions for a project.
+
+### Fixed
+
+- Make the Team page respond to mouse and keyboard input.
+
+### Changed
+
+- Use standard OpenBot tabs for projects, global presets, and activity. Browse project members in the Agents list.

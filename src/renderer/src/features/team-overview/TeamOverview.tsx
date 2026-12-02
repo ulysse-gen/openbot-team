@@ -1,6 +1,8 @@
 import type { AgentEvent } from "@openbot/contracts/ipc";
+import { SlidingTabs } from "@openbot/ui";
 import type { AgentProfile } from "@openbot/ui/data";
 import { AgentAvatar } from "@openbot/ui/features/agents/AgentAvatar";
+import { PageHeader } from "@openbot/ui/features/window/PageHeader";
 import { useText } from "@openbot/ui/text";
 import { createEffect, createMemo, createSignal, For, onSettled, Show } from "solid-js";
 import { useTeamOverviewAllServers } from "../../team-overview-all-servers-preference";
@@ -11,6 +13,8 @@ import { agentsPort } from "../agents/agents-port";
 import { useChannels } from "../channels/channels-context";
 import { useServers } from "../servers/servers-context";
 import { useSidebar } from "../sidebar/sidebar-context";
+import { createPageHeaderFrame } from "../window/page-header-frame";
+import { useWindowPage } from "../window/window-page-context";
 import { TeamSetupView } from "./TeamSetupView";
 import {
   emptyTeamOverviewServerData,
@@ -27,7 +31,54 @@ import {
   teamOverviewCounts,
 } from "./team-overview-model";
 
+type TeamSection = "projects" | "presets" | "activity";
+
 export function TeamOverview() {
+  const { t } = useText();
+  const windowPage = useWindowPage();
+  const frame = createPageHeaderFrame();
+  const { activeServer } = useServers();
+  const [section, setSection] = createSignal<TeamSection>("projects");
+  return (
+    <section class="team-page" aria-labelledby="team-page-title">
+      <PageHeader
+        title={t("app.team.title")}
+        headingId="team-page-title"
+        hostName={activeServer()?.name}
+        onBack={windowPage.showAgents}
+        frame={frame()}
+      />
+      <SlidingTabs.Root
+        class="team-page-body"
+        value={section()}
+        onChange={(value) => {
+          if (value === "projects" || value === "presets" || value === "activity") setSection(value);
+        }}
+      >
+        <div class="team-page-toolbar">
+          <SlidingTabs.List aria-label={t("app.team.title")}>
+            <SlidingTabs.Trigger value="projects">{t("app.team.setup.projects")}</SlidingTabs.Trigger>
+            <SlidingTabs.Trigger value="presets">{t("app.team.setup.globalPresets")}</SlidingTabs.Trigger>
+            <SlidingTabs.Trigger value="activity">{t("app.team.activity")}</SlidingTabs.Trigger>
+          </SlidingTabs.List>
+        </div>
+        <SlidingTabs.ContentSlot class="team-page-panels">
+          <SlidingTabs.Content value="projects" class="team-page-panel">
+            <TeamSetupView section="projects" />
+          </SlidingTabs.Content>
+          <SlidingTabs.Content value="presets" class="team-page-panel">
+            <TeamSetupView section="presets" />
+          </SlidingTabs.Content>
+          <SlidingTabs.Content value="activity" class="team-page-panel">
+            <TeamActivity />
+          </SlidingTabs.Content>
+        </SlidingTabs.ContentSlot>
+      </SlidingTabs.Root>
+    </section>
+  );
+}
+
+function TeamActivity() {
   const { t } = useText();
   const { agentList } = useAgents();
   const { sidebarLayout } = useSidebar();
@@ -264,14 +315,10 @@ export function TeamOverview() {
   };
 
   return (
-    <section class="team-overview" aria-labelledby="team-overview-title">
-      <header class="team-overview-header">
-        <h1 id="team-overview-title">{t("app.team.title")}</h1>
-        <Show when={allServers()}>
-          <span class="team-overview-scope">{t("app.team.scope.allServers")}</span>
-        </Show>
-      </header>
-      <TeamSetupView />
+    <section class="team-overview" aria-label={t("app.team.activity")}>
+      <Show when={allServers()}>
+        <span class="team-overview-scope">{t("app.team.scope.allServers")}</span>
+      </Show>
       <dl class="team-overview-stats">
         <For each={stats()}>
           {(stat) => (
