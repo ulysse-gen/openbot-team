@@ -2079,15 +2079,21 @@ requests map to OpenBot's approval cards.
 
 The client starts a private settings file in the provider state directory with plugins off, the
 session database in that directory, and MCP on. It gives ZCode OpenBot's local MCP bridge, so the
-agent gets the OpenBot tools, and the workspace MCP servers. The model list comes from the signed-in
-account's ZCode registry: the client opens a temporary deferred session, closes it, and maps each
-model's context window, output limit, input modalities, reasoning levels and default effort. With
-ZCode 0.18 that is GLM-5.4, GLM-5.3, GLM-5.3-Flash, GLM-5.2 and GLM-5-Turbo, and newer registry
-models appear without an OpenBot release. The client sends the selected model and reasoning level
+agent gets the OpenBot tools, and the workspace MCP servers. Background profile generation uses a
+separate process with a temporary home and database, an empty tool allowlist, and planning enabled
+on the prompt. It requires read-only filesystem confinement outside that temporary directory.
+OpenBot uses Seatbelt on macOS and Bubblewrap on Linux. If confinement is unavailable, the profile
+request fails before it sends its prompt.
+
+The client opens a deferred session, reads the native registry's available models, and closes the
+session. The registry decides model eligibility for the account. OpenBot maps each model's context
+window, output limit, input modalities, reasoning levels and default effort. The client sends the
+selected model and reasoning level
 together in `session/send`'s `modelSelection`, so a level is always present, and sends images as
 local attachments only for models whose registry entry supports them. `session/compact` waits for
-its background turn while the client hides that turn from the thread. Token usage updates both the
-usage report and the context meter.
+the successful completion of the native compaction turn, including a completion that arrives before
+the request reply. OpenBot hides this turn from the thread. The usage report records token totals
+per turn. The context meter reads the native session's context occupancy.
 
 Usage comes from the same login: `zcode-usage.ts` reads `oauth:zai:access_token` (or the BigModel
 token) from `~/.zcode/v2/credentials.json`, decrypts it with the OS keyring entry that ZCode uses

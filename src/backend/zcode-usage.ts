@@ -39,8 +39,16 @@ function isQuotaResponse(value: unknown): value is QuotaResponse {
 
 export function zcodeCredentialsPath(env: NodeJS.ProcessEnv = process.env, home = homedir()): string {
   const effective = { ...process.env, ...env };
-  const assigned = effective.ZCODE_CLI_CREDENTIALS_FILE?.trim() || effective.ZCODE_CREDENTIALS_FILE?.trim();
-  if (assigned && isAbsolute(assigned)) return assigned;
+  const cliFile = effective.ZCODE_CLI_CREDENTIALS_FILE?.trim();
+  if (cliFile) {
+    if (cliFile === "~" || cliFile.startsWith("~/")) return join(home, cliFile.slice(1));
+    return resolve(cliFile);
+  }
+  const assigned = effective.ZCODE_CREDENTIALS_FILE?.trim();
+  if (assigned) {
+    if (!isAbsolute(assigned)) throw new Error("ZCODE_CREDENTIALS_FILE must be an absolute file path.");
+    return assigned;
+  }
   return join(zcodeDataDirectory(effective, home), "v2", "credentials.json");
 }
 

@@ -895,10 +895,7 @@ export class ProviderRuntime implements ProviderPort {
 
   #signInVariables(provider: AgentProvider): Readonly<Record<string, string>> {
     if (provider === "antigravity") return this.#credentials.providerEnvironment?.("antigravity") ?? {};
-    if (provider === "zcode") {
-      const base = { ...this.#credentials.serverEnvironment, ...this.#credentials.accountEnvironment };
-      return { ...base, ...this.#credentials.agentEnvironment?.({ ...process.env, ...base }) };
-    }
+    if (provider === "zcode") return zcodeEnvironment(this.#credentials, this.#cli.get(provider));
     return {};
   }
 
@@ -1085,7 +1082,7 @@ export class ProviderRuntime implements ProviderPort {
               yield* readKimiUsage(isPythonKimiCli(cli), env).pipe(toProviderOperationFailed, deadline),
             );
           } else if (provider === "zcode") {
-            const zcodeUsage = yield* readZCodeUsage().pipe(
+            const zcodeUsage = yield* readZCodeUsage(zcodeEnvironment(this.#credentials, this.#cli.get(provider))).pipe(
               Effect.mapError((cause) => new ProviderOperationFailed({ cause })),
               deadline,
             );
@@ -1273,7 +1270,7 @@ export class ProviderRuntime implements ProviderPort {
 
   #accountLimits(provider: AgentProvider) {
     if (provider === "zcode")
-      return readZCodeUsage(zcodeEnvironment(this.#credentials)).pipe(
+      return readZCodeUsage(zcodeEnvironment(this.#credentials, this.#cli.get(provider))).pipe(
         Effect.map((usage): AccountUsageLimit[] => usage.limits),
         Effect.mapError((cause) => new ProviderOperationFailed({ cause })),
         Effect.catch(() => Effect.succeed<AccountUsageLimit[]>([])),
@@ -1530,7 +1527,7 @@ export class ProviderRuntime implements ProviderPort {
 
   #watchSignInFiles(): void {
     for (const driver of BUILT_IN_PROVIDER_DRIVERS) {
-      const paths = driver.signInFiles?.(this.#credentials) ?? [];
+      const paths = driver.signInFiles?.(this.#credentials, this.#cli.get(driver.id)) ?? [];
       if (paths.length > 0 && !this.#signInFiles.has(driver.id))
         this.#signInFiles.set(driver.id, { paths, seen: signInFileVersion(paths) });
     }

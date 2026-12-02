@@ -125,6 +125,7 @@ import {
   clineStatePaths,
   codexHomeDirectory,
   confineSpawnTarget,
+  confineZCodeProfile,
   copilotHomeDirectory,
   copilotStatePaths,
   cursorConfinedEnv,
@@ -590,7 +591,7 @@ function steeringFields(model: ModelListResponse["data"][number]): Pick<AgentMod
 export interface BuiltInProviderDriver {
   id: AgentProviderId;
   signIn: ProviderSignIn;
-  signInFiles?(context: ProviderClientContext): readonly string[];
+  signInFiles?(context: ProviderClientContext, cli?: AgentCliInfo): readonly string[];
   rechecksFirstSignInFailure?: boolean;
   codeSignIn?: ProviderCodeSignIn;
   accounts?: ProviderAccountSupport;
@@ -727,7 +728,7 @@ export const BUILT_IN_PROVIDER_DRIVERS: readonly BuiltInProviderDriver[] = [
     signIn: { kind: "cli-command", command: ZCODE_BROWSER_SIGN_IN },
     codeSignIn: { kind: "cli", flow: "link", command: ZCODE_LINK_SIGN_IN },
     signOut: { argv: ["logout"], env: () => ({}), timeoutMs: 30_000 },
-    signInFiles: (context) => [zcodeCredentialsPath(zcodeEnvironment(context))],
+    signInFiles: (context, cli) => [zcodeCredentialsPath(zcodeEnvironment(context, cli))],
     resolveCli: resolveZCodeCli,
     createClient: (cli, timeout, context, confinement) => {
       const env = zcodeEnvironment(context, cli);
@@ -742,7 +743,6 @@ export const BUILT_IN_PROVIDER_DRIVERS: readonly BuiltInProviderDriver[] = [
       return new ZCodeAgentClient(cli, {
         requestTimeoutMs: timeout,
         env,
-        extraEnv: () => ({ ...context.agentEnvironment?.() }),
         ...(confinement
           ? {
               confine: (target) => {
@@ -767,6 +767,7 @@ export const BUILT_IN_PROVIDER_DRIVERS: readonly BuiltInProviderDriver[] = [
       return new ZCodeAgentClient(cli, {
         requestTimeoutMs: timeout,
         env: zcodeEnvironment(context, cli),
+        confine: (target) => confineZCodeProfile(target, providerStateDirectory),
         providerStateDirectory,
         profileGeneration: true,
         removeProviderStateDirectoryOnStop: true,

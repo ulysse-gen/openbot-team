@@ -527,6 +527,43 @@ export function confineSpawnTarget(
   throw new ProcessConfinementUnavailableError(sourceText("error.agent.workspaceOnlyMacOnly"));
 }
 
+export function confineZCodeProfile(target: SpawnTarget, stateDirectory: string): SpawnTarget {
+  const state = realpathSync(stateDirectory);
+  if (process.platform === "darwin") {
+    if (!existsSync(SANDBOX_EXEC)) throw new ProcessConfinementUnavailableError(unavailable("macOS sandbox-exec"));
+    return {
+      command: SANDBOX_EXEC,
+      args: ["-p", seatbeltProfile([state], [], undefined, [], [], [], []), target.command, ...target.args],
+      windowsVerbatimArguments: false,
+    };
+  }
+  if (process.platform === "linux") {
+    return {
+      command: "bwrap",
+      args: [
+        "--unshare-user",
+        "--disable-userns",
+        "--unshare-pid",
+        "--ro-bind",
+        "/",
+        "/",
+        "--bind",
+        state,
+        state,
+        "--dev",
+        "/dev",
+        "--proc",
+        "/proc",
+        "--",
+        target.command,
+        ...target.args,
+      ],
+      windowsVerbatimArguments: false,
+    };
+  }
+  throw new ProcessConfinementUnavailableError(unavailable("ZCode profile sandbox"));
+}
+
 export function canConfineProcesses(platform: NodeJS.Platform = process.platform): boolean {
   return platform === "darwin";
 }
