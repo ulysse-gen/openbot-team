@@ -1,4 +1,4 @@
-import { Bot, Button, CheckCheck, ContextMenu, FolderPlus, Hash } from "@openbot/ui";
+import { Bot, Button, CheckCheck, ContextMenu, FolderInput, FolderPlus, Hash } from "@openbot/ui";
 import { For, Show } from "solid-js";
 import { useText } from "../../text";
 import { SidebarChannelRow } from "./SidebarChannelRow";
@@ -19,6 +19,7 @@ export function SidebarNav() {
     orderedPeople,
     handleListDragLeave,
     layoutMutable,
+    listFilter,
     listFiltered,
     pending,
     props,
@@ -76,9 +77,10 @@ export function SidebarNav() {
         <SidebarWaitingGroup />
         <SidebarUnreadGroup />
         <SidebarSectionList />
-        <SidebarHiddenGroup />
-        <Show when={!props.compact && !listFiltered()}>{props.navigationExtra}</Show>
-        <Show when={props.showingArchivedChannels}>
+        <Show when={!listFilter().projectId}>
+          <SidebarHiddenGroup />
+        </Show>
+        <Show when={props.showingArchivedChannels && !listFilter().projectId}>
           <section class="sidebar-chat-group sidebar-section" aria-label={t("sidebar.deletedChannels.title")}>
             <h2 class="sidebar-section-name">{t("sidebar.deletedChannels.title")}</h2>
             <For each={props.deletedChannels} fallback={<p>{t("sidebar.deletedChannels.empty")}</p>}>
@@ -94,6 +96,7 @@ export function SidebarNav() {
         when={
           props.createSupported !== false ||
           props.onCreateChannel ||
+          props.onCreateProject ||
           layoutMutable() ||
           props.onMarkAllRead ||
           props.onChatOrderChange ||
@@ -115,6 +118,14 @@ export function SidebarNav() {
                   <Hash class="agent-context-icon size-4" aria-hidden="true" />
                   <span>{t("sidebar.new.channel")}</span>
                 </ContextMenu.Item>
+              </Show>
+              <Show when={props.onCreateProject}>
+                {(createProject) => (
+                  <ContextMenu.Item onSelectAfterClose={createProject()}>
+                    <FolderInput class="agent-context-icon size-4" aria-hidden="true" />
+                    <span>{t("app.team.setup.createProject")}</span>
+                  </ContextMenu.Item>
+                )}
               </Show>
               <Show when={layoutMutable()}>
                 <ContextMenu.Item onSelectAfterClose={() => startCreateSection()}>

@@ -24,6 +24,8 @@ export type WindowPage =
   | "credits"
   | "pricing";
 
+export type TeamPageTarget = { kind: "new" } | { kind: "preset" } | { kind: "project"; projectId: string };
+
 export type WindowPageKind = "agents" | "settings" | "titled";
 
 export function windowPageKind(page: WindowPage): WindowPageKind {
@@ -61,6 +63,7 @@ const context = createSimpleContext({
     );
     const [settingsMounts, setSettingsMounts] = createSignal<SettingsPagePlacement | undefined>();
     const [teamOpen, setTeamOpen] = createSignal(false);
+    const [teamTarget, setTeamTarget] = createSignal<TeamPageTarget>();
     const [serverSettingsQuery, setServerSettingsQuery] = createSignal("");
     const [openFirstServerSectionRequest, setOpenFirstServerSectionRequest] = createSignal(0);
 
@@ -221,7 +224,9 @@ const context = createSimpleContext({
         settings.setSkillsMarketplaceOpen(false);
         usage.dismissUsage();
       },
-      openTeam() {
+      teamTarget,
+      openTeam(target?: TeamPageTarget) {
+        setTeamTarget(target);
         leavePricing();
         closeCredits();
         settings.setAppSettingsOpen(false);

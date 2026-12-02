@@ -38,6 +38,20 @@ export function sidebarChatOrderSortsSections(order: SidebarChatOrder | undefine
   return order === "recent" || order === "unread-first";
 }
 
+export interface SidebarProjectSummary {
+  id: string;
+  name: string;
+  chatIds: readonly string[];
+}
+
+export interface SidebarProjectMenu {
+  projects(): readonly SidebarProjectSummary[];
+  open(projectId: string): void;
+  move(projectId: string, chatId: string, direction: -1 | 1): void;
+  entries(chat: { kind: "agent" | "channel"; id: string }): { id: string; name: string; included: boolean }[];
+  toggle(projectId: string, chat: { kind: "agent" | "channel"; id: string }): void;
+}
+
 export interface SidebarProps {
   deleteSupported?: boolean | undefined;
   marketplaceSupported?: boolean | undefined;
@@ -59,7 +73,9 @@ export interface SidebarProps {
   chatHistory?: SidebarChatHistory | undefined;
   serverUpdate?: { version: string; running: boolean; onOpen: () => void } | undefined;
   topbarDetail?: JSX.Element | undefined;
-  navigationExtra?: JSX.Element | undefined;
+  onCreateProject?: (() => void) | undefined;
+  onCreateProjectPreset?: (() => void) | undefined;
+  projectMenu?: SidebarProjectMenu | undefined;
   agents: AgentProfile[];
   activeAgentId: string;
   showPeople?: boolean | undefined;

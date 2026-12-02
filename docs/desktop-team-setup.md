@@ -1,20 +1,28 @@
 # Set up a team on desktop
 
-Open **Team → Projects** and select the server for your project. Create a project and add existing agents
-under **Project team**. Use the arrows to set their order. Choose a manager for each agent to
-build the reporting tree. The same agent can belong to more than one project. Use the Agents
-sidebar to organize your chats into folders. Expand a project in the **Projects** section of the Agents list to browse
-its members and open their chats. In **Project details**, save the repository URL or path and
-any shared project instructions. A project can also be used for work that has no repository.
+Open **Team** to see a graph of the active server's projects. Project blocks open the
+project editor. Agent and channel blocks open their chats. Dashed arrows show project
+membership. Solid arrows connect a manager to the agents that report to them. Right-click
+an agent block and select **Reports to** to change its manager.
 
-Create a preset in **Team → Global presets** to reuse its base instructions across projects. To make
-it part of a project, select the preset under **Global presets in this project** and click **Add to
-project**. Add project instructions there. Those instructions apply only to this project. Use
-**Project presets** to write a preset that belongs to one project.
+To create a project or a global preset, use **+** in the Agents sidebar. In a project,
+save the repository URL or path and any shared instructions. Choose an existing sidebar
+folder to group it with other projects in the graph. Use **Sort projects** to sort by
+name or folder. In manual order, right-click a project block to move it up or down.
 
-The concurrent agent limit starts at one. Increase it to record how many instances should run at
-once. A global preset's limit applies across the projects that use it.
+Right-click an agent or channel in Agents and use **Assign to project** to add or remove
+its membership. This also works for chats that are already in a folder. To view a
+project's chats, choose it in the sidebar's **Filter → Projects** menu or add its tab
+from **Edit tabs**. The regular chat order applies. In a project's manual order,
+right-click an agent to move it up or down, or use the arrows in **Project team**.
+Choose a manager in **Project team** to change the reporting lines.
 
-The desktop saves this setup in the current app profile for your account. Projects are grouped by
-server. This version records project setup and capacity. Agent tools, queues, and instance creation
-do not use these settings yet.
+In **Team → Global presets**, create a preset to reuse its base instructions across
+projects. To enable it in a project, choose it under **Global presets in this project**
+and click **Add to project**. You can add instructions specific to that project.
+Use **Project presets** to create a preset for one project. Concurrent capacity starts
+at one. A global preset's capacity is shared across the projects that use it.
+
+The desktop saves this setup in the current app profile for your account. Projects are
+scoped by server. The graph shows the configuration. Agent tools, queues, and instance
+creation do not use these settings yet.

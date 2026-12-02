@@ -12,3 +12,4 @@
 ### Changed
 
 - Use standard OpenBot tabs for projects, global presets, and activity. Browse project members in the Agents list.
+- Open the Team graph to see project membership and reporting lines. Use the Agents menus to create projects and assign agents and channels.

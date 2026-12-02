@@ -1,0 +1,92 @@
+import { toast } from "@openbot/ui";
+import type { SidebarProjectMenu } from "@openbot/ui/features/sidebar/sidebar-types";
+import { useText } from "@openbot/ui/text";
+import { createEffect, createSignal } from "solid-js";
+import { useAuth } from "../account/account-context";
+import { useServers } from "../servers/servers-context";
+import { moveProjectMember, removeProjectMember } from "./team-project-members";
+import { readTeamSetup, type TeamSetup, teamSetupKey, watchTeamSetup, writeTeamSetup } from "./team-setup-storage";
+
+export function createLocalTeamSetup() {
+  const { signedInAccount } = useAuth();
+  const { activeServerId } = useServers();
+  const key = () => teamSetupKey(signedInAccount()?.id ?? "signed-out");
+  const [data, setData] = createSignal<TeamSetup>();
+  createEffect(key, (storageKey) => {
+    const refresh = () => {
+      try {
+        setData(readTeamSetup(storageKey));
+      } catch {
+        setData(undefined);
+      }
+    };
+    refresh();
+    return watchTeamSetup(storageKey, refresh);
+  });
+  return { key, data, serverId: activeServerId };
+}
+
+export function createProjectMenu(open: (projectId: string) => void): SidebarProjectMenu {
+  const { t } = useText();
+  const { key, data, serverId } = createLocalTeamSetup();
+  const projects = () => (data()?.projects ?? []).filter((project) => project.serverId === serverId());
+  function save(
+    update: (project: TeamSetup["projects"][number]) => TeamSetup["projects"][number],
+    projectId: string,
+  ): void {
+    try {
+      const storageKey = key();
+      const setup = readTeamSetup(storageKey);
+      writeTeamSetup(storageKey, {
+        ...setup,
+        projects: setup.projects.map((project) =>
+          project.id === projectId && project.serverId === serverId() ? update(project) : project,
+        ),
+      });
+    } catch {
+      toast.error(t("app.team.setup.storageError"));
+    }
+  }
+  return {
+    projects: () =>
+      projects().map((project) => ({
+        id: project.id,
+        name: project.name,
+        chatIds: [...project.members.map((member) => member.agentId), ...project.channelIds],
+      })),
+    open,
+    move: (projectId, id, direction) =>
+      save(
+        (project) => ({
+          ...project,
+          members: moveProjectMember(project.members, id, direction),
+        }),
+        projectId,
+      ),
+    entries: (chat) =>
+      (data()?.projects ?? [])
+        .filter((project) => project.serverId === serverId())
+        .map((project) => ({
+          id: project.id,
+          name: project.name,
+          included:
+            chat.kind === "agent"
+              ? project.members.some((member) => member.agentId === chat.id)
+              : project.channelIds.includes(chat.id),
+        })),
+    toggle: (projectId, chat) => {
+      save((project) => {
+        if (chat.kind === "channel") {
+          const channelIds = project.channelIds.includes(chat.id)
+            ? project.channelIds.filter((id) => id !== chat.id)
+            : [...project.channelIds, chat.id];
+          return { ...project, channelIds };
+        }
+        const members = project.members.some((member) => member.agentId === chat.id)
+          ? removeProjectMember(project.members, chat.id)
+          : [...project.members, { agentId: chat.id, reportsTo: null }];
+        return { ...project, members };
+      }, projectId);
+    },
+  };
+}

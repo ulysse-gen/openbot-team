@@ -22,7 +22,7 @@ export function createSidebarTabStore(deps: {
   const tabsSupported = () => props.onTabIdsChange !== undefined;
   const chosenTabIds = () => props.tabIds ?? SIDEBAR_DEFAULT_TAB_IDS;
   const tabs = createMemo((): SidebarTab[] =>
-    tabsSupported() ? sidebarTabsFor(chosenTabIds(), deps.filterFolders()) : [],
+    tabsSupported() ? sidebarTabsFor(chosenTabIds(), deps.filterFolders(), props.projectMenu?.projects()) : [],
   );
   const [chosenTab, setChosenTab] = createSignal(SIDEBAR_ALL_TAB_ID);
   const activeTab = createMemo((): SidebarTab | undefined => {

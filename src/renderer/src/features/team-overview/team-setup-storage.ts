@@ -19,12 +19,15 @@ const projectSchema = z.object({
   instructions: z.string().default(""),
   globalPresets: z.array(z.object({ presetId: z.string(), instructions: z.string() })),
   presets: z.array(presetSchema),
+  folderId: z.string().nullable().default(null),
+  channelIds: z.array(z.string()).default([]),
   members: z.array(z.object({ agentId: z.string(), reportsTo: z.string().nullable() })).default([]),
 });
 
 const setupSchema = z.object({
   globalPresets: z.array(presetSchema),
   projects: z.array(projectSchema),
+  graphOrder: z.enum(["manual", "name", "folder"]).default("manual"),
 });
 
 export type AgentPreset = z.infer<typeof presetSchema>;
@@ -37,7 +40,7 @@ export function teamSetupKey(accountId: string): string {
 
 export function readTeamSetup(key: string): TeamSetup {
   const saved = window.localStorage.getItem(key);
-  return saved ? setupSchema.parse(JSON.parse(saved)) : { globalPresets: [], projects: [] };
+  return saved ? setupSchema.parse(JSON.parse(saved)) : { globalPresets: [], projects: [], graphOrder: "manual" };
 }
 
 export function writeTeamSetup(key: string, setup: TeamSetup): void {

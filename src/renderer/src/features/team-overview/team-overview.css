@@ -242,7 +242,7 @@
   border-inline-start: 1px solid var(--openbot-border);
 }
 
-.team-chart li > span {
+.team-chart :where(li) > span {
   display: inline-block;
   padding: var(--openbot-space-1) var(--openbot-space-2);
 }
@@ -339,49 +339,153 @@
   }
 }
 
-.sidebar-projects > h2 {
-  margin: 0;
-  padding: var(--openbot-space-1) var(--openbot-space-3);
+.team-graph {
+  display: flex;
+  min-height: 100%;
+  height: 100%;
+  flex-direction: column;
 }
 
-.sidebar-projects summary {
+.team-graph-toolbar,
+.team-graph-zoom,
+.team-graph-legend {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: var(--openbot-space-2);
-  padding: var(--openbot-space-2) var(--openbot-space-3);
-  border-radius: var(--openbot-radius-md);
+}
+
+.team-graph-toolbar {
+  padding: var(--openbot-space-2) var(--openbot-space-6);
+  border-block-end: 1px solid var(--openbot-border);
+}
+
+.team-graph-zoom {
+  margin-inline-start: auto;
+}
+
+.team-graph-legend,
+.team-graph-zoom span {
+  color: var(--openbot-text-muted);
+  font-size: var(--openbot-text-sm);
+}
+
+.team-graph-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--openbot-space-1);
+}
+
+.team-graph-legend span::before {
+  content: "";
+  width: var(--openbot-space-3);
+  border-block-start: 2px solid currentColor;
+}
+
+.team-graph-legend span:first-child::before {
+  border-block-start-style: dashed;
+}
+
+.team-graph-viewport {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  background-image: radial-gradient(circle, var(--openbot-border) 1px, transparent 1px);
+  background-size: var(--openbot-space-6) var(--openbot-space-6);
+}
+
+.team-graph-plane {
+  position: relative;
+  min-width: 100%;
+}
+
+.team-graph-lane {
+  position: absolute;
+  inset-inline: var(--openbot-space-2);
+  z-index: 0;
+  border: 1px solid var(--openbot-border);
+  border-radius: var(--openbot-radius-card);
+  color: var(--openbot-text-muted);
+  font-size: var(--openbot-text-sm);
+}
+
+.team-graph-lane > span {
+  padding-inline-start: var(--openbot-space-3);
+}
+
+.team-graph-edges {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.team-graph-edges > path {
+  fill: none;
+  stroke: var(--openbot-text-muted);
+  stroke-width: 1.5;
+}
+
+.team-graph-edges > path[data-kind="membership"] {
+  stroke-dasharray: 4 4;
+}
+
+.team-graph-node {
+  position: absolute;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: var(--openbot-space-3);
+  padding-inline: var(--openbot-space-3);
+  border: 1px solid var(--openbot-border);
+  border-radius: var(--openbot-radius-card);
+  background: var(--openbot-bg-surface);
+  color: var(--openbot-text-primary);
+  text-align: start;
   cursor: pointer;
 }
 
-.sidebar-projects summary:hover,
-.sidebar-projects details[open] > summary {
-  background: var(--openbot-bg-surface);
+.team-graph-node:hover,
+.team-graph-node:focus-visible,
+.team-graph-node[data-kind="project"] {
+  border-color: var(--openbot-border-strong);
 }
 
-.sidebar-projects summary svg {
+.team-graph-node:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
+
+.team-graph-node svg {
   width: var(--openbot-space-4);
   height: var(--openbot-space-4);
   flex: none;
   color: var(--openbot-text-muted);
 }
 
-.sidebar-projects summary span {
+.team-graph-node > span {
+  display: grid;
+  min-width: 0;
+}
+
+.team-graph-node strong {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.sidebar-projects ul {
-  padding-inline-start: var(--openbot-space-4);
+.team-graph-node small {
+  color: var(--openbot-text-muted);
+  font-size: var(--openbot-text-sm);
 }
 
-.team-sidebar-agent {
-  max-width: 100%;
-  overflow: hidden;
-}
-
-.sidebar-projects .agent-avatar {
-  width: var(--openbot-space-6);
-  height: var(--openbot-space-6);
-  flex: none;
+.team-graph-empty {
+  display: grid;
+  flex: 1;
+  place-content: center;
+  justify-items: center;
+  gap: var(--openbot-space-3);
+  padding: var(--openbot-space-6);
+  text-align: center;
 }

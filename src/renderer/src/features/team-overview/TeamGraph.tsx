@@ -1,0 +1,367 @@
+import {
+  Bot,
+  Button,
+  Check,
+  ChevronRight,
+  ContextMenu,
+  CopyPlus,
+  Folder,
+  Hash,
+  IconButton,
+  Maximize2,
+  Minus,
+  Plus,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@openbot/ui";
+import { useText } from "@openbot/ui/text";
+import { createMemo, createSignal, createUniqueId, For, Show } from "solid-js";
+import { useAgents } from "../agents/agents-context";
+import { useChannels } from "../channels/channels-context";
+import { useSidebar } from "../sidebar/sidebar-context";
+import { TEAM_NODE_HEIGHT, TEAM_NODE_WIDTH, teamEdgePath, teamGraphLayout } from "./team-graph-layout";
+import { canReportTo } from "./team-project-members";
+import { createLocalTeamSetup } from "./team-project-menu";
+import { readTeamSetup, type TeamSetup, writeTeamSetup } from "./team-setup-storage";
+
+const NODE_ICONS = { project: Folder, agent: Bot, channel: Hash, preset: CopyPlus };
+const NODE_LABELS = {
+  project: "app.team.graph.project",
+  agent: "app.team.graph.agent",
+  channel: "app.team.graph.channel",
+  preset: "app.team.graph.preset",
+} as const;
+const SORT_LABELS = {
+  manual: "app.team.graph.manual",
+  name: "app.team.graph.name",
+  folder: "app.team.graph.folder",
+} as const;
+const SORT_OPTIONS = ["manual", "name", "folder"] as const;
+
+export function TeamGraph(props: {
+  openProject: (id: string) => void;
+  openAgent: (id: string) => void;
+  openChannel: (id: string) => void;
+  openPresets: () => void;
+  newProject: () => void;
+}) {
+  const { t, format } = useText();
+  const { data, key, serverId } = createLocalTeamSetup();
+  const { agentList } = useAgents();
+  const channels = useChannels();
+  const { sidebarLayout } = useSidebar();
+  const [scale, setScale] = createSignal(1);
+  const [saveError, setSaveError] = createSignal(false);
+  const arrowId = createUniqueId();
+  let viewport: HTMLDivElement | undefined;
+
+  const agentNames = createMemo(() => new Map(agentList().map(({ id, name }) => [id, name])));
+  const channelNames = createMemo(() => new Map(channels.state.channels.map(({ id, name }) => [id, name])));
+  const agents = (id: string) => agentNames().get(id) ?? t("app.team.setup.unavailableAgent");
+  const channel = (id: string) => channelNames().get(id) ?? t("app.team.setup.unavailableChannel");
+  const preset = (id: string) =>
+    data()?.globalPresets.find((entry) => entry.id === id)?.name ?? t("app.team.graph.preset");
+  const sort = () => data()?.graphOrder ?? "manual";
+  const folderNames = createMemo(() => {
+    const sections = new Map(sidebarLayout().sections.map((entry) => [entry.id, entry]));
+    return (id: string | null) => {
+      const path: string[] = [];
+      const visited = new Set<string>();
+      let entry = id ? sections.get(id) : undefined;
+      while (entry && !visited.has(entry.id)) {
+        visited.add(entry.id);
+        path.unshift(entry.name);
+        entry = entry.parentId ? sections.get(entry.parentId) : undefined;
+      }
+      return path.join(" / ");
+    };
+  });
+
+  const projects = createMemo(() => {
+    const list = (data()?.projects ?? []).filter((project) => project.serverId === serverId());
+    if (sort() === "name") return list.sort((a, b) => a.name.localeCompare(b.name));
+    if (sort() === "folder")
+      return list.sort(
+        (a, b) => folderNames()(a.folderId).localeCompare(folderNames()(b.folderId)) || a.name.localeCompare(b.name),
+      );
+    return list;
+  });
+  const graph = createMemo(() =>
+    teamGraphLayout(projects(), {
+      agent: agents,
+      channel,
+      preset,
+      folder: (id) => folderNames()(projects().find((project) => project.id === id)?.folderId ?? null),
+    }),
+  );
+
+  function save(update: (setup: TeamSetup) => TeamSetup): void {
+    try {
+      const storageKey = key();
+      writeTeamSetup(storageKey, update(readTeamSetup(storageKey)));
+      setSaveError(false);
+    } catch {
+      setSaveError(true);
+    }
+  }
+
+  function move(id: string, direction: -1 | 1): void {
+    save((setup) => {
+      const list = [...setup.projects];
+      const sameServer = list.flatMap((project, index) => (project.serverId === serverId() ? [index] : []));
+      const at = sameServer.findIndex((index) => list[index]?.id === id);
+      const from = sameServer[at];
+      const to = sameServer[at + direction];
+      if (from === undefined || to === undefined) return setup;
+      const moved = list[from];
+      const replaced = list[to];
+      if (!moved || !replaced) return setup;
+      list[from] = replaced;
+      list[to] = moved;
+      return { ...setup, projects: list };
+    });
+  }
+
+  function setManager(projectId: string, agentId: string, managerId: string | null): void {
+    save((setup) => ({
+      ...setup,
+      projects: setup.projects.map((project) => {
+        if (project.id !== projectId || project.serverId !== serverId()) return project;
+        if (managerId !== null && !canReportTo(project.members, agentId, managerId)) return project;
+        return {
+          ...project,
+          members: project.members.map((member) =>
+            member.agentId === agentId ? { ...member, reportsTo: managerId } : member,
+          ),
+        };
+      }),
+    }));
+  }
+
+  function fit(): void {
+    if (!viewport) return;
+    setScale(Math.max(0.35, Math.min(1, viewport.clientWidth / graph().width)));
+    viewport.scrollTo({ left: 0, top: 0 });
+  }
+
+  return (
+    <section class="team-graph" aria-label={t("app.team.graph.title")}>
+      <div class="team-graph-toolbar">
+        <Select<TeamSetup["graphOrder"]>
+          options={[...SORT_OPTIONS]}
+          value={sort()}
+          onChange={(value) => {
+            if (value) save((setup) => ({ ...setup, graphOrder: value }));
+          }}
+          itemComponent={(item) => <SelectItem item={item.item}>{t(SORT_LABELS[item.item.rawValue])}</SelectItem>}
+        >
+          <SelectTrigger size="sm" aria-label={t("app.team.graph.order")}>
+            <SelectValue<TeamSetup["graphOrder"]>>
+              {(selection) => t(SORT_LABELS[selection.selectedOption()])}
+            </SelectValue>
+          </SelectTrigger>
+          <SelectContent />
+        </Select>
+        <div class="team-graph-legend">
+          <span>{t("app.team.graph.membership")}</span>
+          <span>{t("app.team.graph.reporting")}</span>
+        </div>
+        <div class="team-graph-zoom">
+          <IconButton
+            size="icon-sm"
+            variant="ghost"
+            label={t("workflow.canvas.zoom.out")}
+            disabled={scale() <= 0.35}
+            onClick={() => setScale(Math.max(0.35, scale() - 0.15))}
+          >
+            <Minus />
+          </IconButton>
+          <span>{format.percent(scale())}</span>
+          <IconButton
+            size="icon-sm"
+            variant="ghost"
+            label={t("workflow.canvas.zoom.in")}
+            disabled={scale() >= 1.6}
+            onClick={() => setScale(Math.min(1.6, scale() + 0.15))}
+          >
+            <Plus />
+          </IconButton>
+          <IconButton size="icon-sm" variant="ghost" label={t("workflow.canvas.zoom.fit")} onClick={fit}>
+            <Maximize2 />
+          </IconButton>
+        </div>
+      </div>
+      <Show when={saveError()}>
+        <p role="alert">{t("app.team.setup.storageError")}</p>
+      </Show>
+      <Show
+        when={projects().length > 0}
+        fallback={
+          <div class="team-graph-empty">
+            <Folder aria-hidden="true" />
+            <p>{t("app.team.graph.empty")}</p>
+            <Button type="button" onClick={props.newProject}>
+              <Plus aria-hidden="true" />
+              {t("app.team.setup.createProject")}
+            </Button>
+          </div>
+        }
+      >
+        <section class="team-graph-viewport" ref={viewport} tabindex={0} aria-label={t("app.team.graph.canvas")}>
+          <div
+            class="team-graph-plane"
+            style={{ width: `${graph().width}px`, height: `${graph().height}px`, zoom: scale() }}
+          >
+            <svg class="team-graph-edges" aria-hidden="true" width={graph().width} height={graph().height}>
+              <defs>
+                <marker
+                  id={arrowId}
+                  viewBox="0 0 8 8"
+                  refX="7"
+                  refY="4"
+                  markerWidth="7"
+                  markerHeight="7"
+                  orient="auto-start-reverse"
+                >
+                  <path d="M1 1L7 4L1 7" fill="none" stroke="context-stroke" />
+                </marker>
+              </defs>
+              <For each={graph().lanes}>
+                {(lane) => (
+                  <For each={lane.edges}>
+                    {(edge) => <path data-kind={edge.kind} d={teamEdgePath(edge)} marker-end={`url(#${arrowId})`} />}
+                  </For>
+                )}
+              </For>
+            </svg>
+            <For each={graph().lanes}>
+              {(lane, index) => (
+                <>
+                  <div
+                    class="team-graph-lane"
+                    style={{ top: `${lane.top}px`, height: `${lane.height}px` }}
+                    aria-hidden="true"
+                  >
+                    <Show when={sort() === "folder" && lane.folder}>
+                      <span>{lane.folder}</span>
+                    </Show>
+                  </div>
+                  <For each={lane.nodes}>
+                    {(node) => {
+                      const Icon = NODE_ICONS[node.kind];
+                      const open = () => {
+                        if (node.kind === "project") props.openProject(node.sourceId);
+                        else if (node.kind === "agent" && agentNames().has(node.sourceId))
+                          props.openAgent(node.sourceId);
+                        else if (node.kind === "channel" && channelNames().has(node.sourceId))
+                          props.openChannel(node.sourceId);
+                        else if (node.kind === "preset") {
+                          if (data()?.globalPresets.some((preset) => preset.id === node.sourceId)) props.openPresets();
+                          else props.openProject(lane.project.id);
+                        }
+                      };
+                      return (
+                        <ContextMenu.Root modal={false}>
+                          <ContextMenu.Trigger
+                            as="button"
+                            type="button"
+                            class="team-graph-node"
+                            data-kind={node.kind}
+                            aria-label={`${node.label}, ${t(NODE_LABELS[node.kind])}`}
+                            style={{
+                              left: `${node.x}px`,
+                              top: `${node.y}px`,
+                              width: `${TEAM_NODE_WIDTH}px`,
+                              height: `${TEAM_NODE_HEIGHT}px`,
+                            }}
+                            onClick={open}
+                          >
+                            <Icon aria-hidden="true" />
+                            <span>
+                              <strong>{node.label}</strong>
+                              <small>{t(NODE_LABELS[node.kind])}</small>
+                            </span>
+                          </ContextMenu.Trigger>
+                          <ContextMenu.Portal>
+                            <ContextMenu.Content class="agent-context-menu">
+                              <ContextMenu.Item onSelectAfterClose={open}>{t("common.open")}</ContextMenu.Item>
+                              <Show when={node.kind === "agent"}>
+                                <ContextMenu.Sub>
+                                  <ContextMenu.SubTrigger>
+                                    <span>{t("app.team.graph.setManager")}</span>
+                                    <ChevronRight class="agent-context-submenu-chevron size-4" aria-hidden="true" />
+                                  </ContextMenu.SubTrigger>
+                                  <ContextMenu.Portal>
+                                    <ContextMenu.SubContent
+                                      class="ui-action-menu agent-context-menu agent-context-submenu"
+                                      aria-label={t("app.team.graph.setManager")}
+                                    >
+                                      <ContextMenu.Item
+                                        onSelectAfterClose={() => setManager(lane.project.id, node.sourceId, null)}
+                                      >
+                                        <Show
+                                          when={
+                                            !lane.project.members.find((member) => member.agentId === node.sourceId)
+                                              ?.reportsTo
+                                          }
+                                        >
+                                          <Check class="agent-context-icon size-4" aria-hidden="true" />
+                                        </Show>
+                                        <span>{t("app.team.setup.projectRoot")}</span>
+                                      </ContextMenu.Item>
+                                      <For
+                                        each={lane.project.members.filter((member) =>
+                                          canReportTo(lane.project.members, node.sourceId, member.agentId),
+                                        )}
+                                      >
+                                        {(manager) => (
+                                          <ContextMenu.Item
+                                            onSelectAfterClose={() =>
+                                              setManager(lane.project.id, node.sourceId, manager.agentId)
+                                            }
+                                          >
+                                            <Show
+                                              when={
+                                                lane.project.members.find((member) => member.agentId === node.sourceId)
+                                                  ?.reportsTo === manager.agentId
+                                              }
+                                            >
+                                              <Check class="agent-context-icon size-4" aria-hidden="true" />
+                                            </Show>
+                                            <span>{agents(manager.agentId)}</span>
+                                          </ContextMenu.Item>
+                                        )}
+                                      </For>
+                                    </ContextMenu.SubContent>
+                                  </ContextMenu.Portal>
+                                </ContextMenu.Sub>
+                              </Show>
+                              <Show when={node.kind === "project" && sort() === "manual"}>
+                                <ContextMenu.Item disabled={index() === 0} onSelect={() => move(node.sourceId, -1)}>
+                                  {t("app.team.graph.moveUp")}
+                                </ContextMenu.Item>
+                                <ContextMenu.Item
+                                  disabled={index() === graph().lanes.length - 1}
+                                  onSelect={() => move(node.sourceId, 1)}
+                                >
+                                  {t("app.team.graph.moveDown")}
+                                </ContextMenu.Item>
+                              </Show>
+                            </ContextMenu.Content>
+                          </ContextMenu.Portal>
+                        </ContextMenu.Root>
+                      );
+                    }}
+                  </For>
+                </>
+              )}
+            </For>
+          </div>
+        </section>
+      </Show>
+    </section>
+  );
+}

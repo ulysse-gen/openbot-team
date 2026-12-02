@@ -9,11 +9,15 @@ import {
   SelectValue,
   Textarea,
 } from "@openbot/ui";
+import { SettingsField } from "@openbot/ui/components/SettingsPanel";
 import { useText } from "@openbot/ui/text";
-import { createMemo, createSignal, createStore, For, onSettled, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, createStore, For, onSettled, Show } from "solid-js";
 import { useAuth } from "../account/account-context";
 import { useServers } from "../servers/servers-context";
+import { useSidebar } from "../sidebar/sidebar-context";
+import { type TeamPageTarget, useWindowPage } from "../window/window-page-context";
 import { TeamPresetEditor } from "./TeamPresetEditor";
+import { TeamProjectChannels } from "./TeamProjectChannels";
 import { TeamProjectMembers } from "./TeamProjectMembers";
 import {
   type AgentPreset,
@@ -28,22 +32,42 @@ import {
 export function TeamSetupView(props: { section: "projects" | "presets" }) {
   const { signedInAccount } = useAuth();
   const { activeServerId } = useServers();
+  const { teamTarget } = useWindowPage();
   const key = () => teamSetupKey(signedInAccount()?.id ?? "signed-out");
   return (
     <Show keyed when={key()}>
       {(storageKey) => (
-        <TeamSetupWorkspace storageKey={storageKey} serverId={activeServerId()} section={props.section} />
+        <TeamSetupWorkspace
+          storageKey={storageKey}
+          serverId={activeServerId()}
+          section={props.section}
+          target={teamTarget()}
+        />
       )}
     </Show>
   );
 }
 
-function TeamSetupWorkspace(props: { storageKey: string; serverId: string; section: "projects" | "presets" }) {
+function TeamSetupWorkspace(props: {
+  storageKey: string;
+  serverId: string;
+  section: "projects" | "presets";
+  target?: TeamPageTarget | undefined;
+}) {
   const { t } = useText();
   const [setup, setSetup] = createSignal<TeamSetup>();
   const [error, setError] = createSignal(false);
   const [projectName, setProjectName] = createSignal("");
-  const [selectedProject, selectProject] = createSignal<string>();
+  const [selectedProject, selectProject] = createSignal(() =>
+    props.target?.kind === "project" ? props.target.projectId : undefined,
+  );
+  let createInput: HTMLInputElement | undefined;
+  createEffect(
+    () => props.target,
+    (target) => {
+      if (target?.kind === "project") selectProject(target.projectId);
+    },
+  );
   const [pendingRemoval, setPendingRemoval] = createSignal<TeamProject>();
   const projects = createMemo(() => setup()?.projects.filter((project) => project.serverId === props.serverId) ?? []);
   const currentProject = createMemo(
@@ -61,6 +85,9 @@ function TeamSetupWorkspace(props: { storageKey: string; serverId: string; secti
 
   onSettled(() => {
     load();
+    if (props.section === "projects" && props.target?.kind === "new") {
+      requestAnimationFrame(() => createInput?.focus());
+    }
     return watchTeamSetup(props.storageKey, load);
   });
 
@@ -89,6 +116,8 @@ function TeamSetupWorkspace(props: { storageKey: string; serverId: string; secti
       instructions: "",
       presets: [],
       members: [],
+      channelIds: [],
+      folderId: null,
       globalPresets: [],
     };
     if (save((current) => ({ ...current, projects: [...current.projects, project] }))) {
@@ -111,9 +140,12 @@ function TeamSetupWorkspace(props: { storageKey: string; serverId: string; secti
                 <h3>{t("app.team.setup.projects")}</h3>
                 <form class="team-project-create" onSubmit={createProject}>
                   <Input
+                    ref={(element) => {
+                      createInput = element;
+                    }}
                     required
-                    aria-label={t("app.team.setup.projectName")}
-                    placeholder={t("app.team.setup.projectName")}
+                    aria-label={t("app.team.setup.newProjectName")}
+                    placeholder={t("app.team.setup.newProjectName")}
                     value={projectName()}
                     onInput={(event) => setProjectName(event.currentTarget.value)}
                   />
@@ -176,6 +208,7 @@ function TeamSetupWorkspace(props: { storageKey: string; serverId: string; secti
             <p>{t("app.team.setup.local")}</p>
             <PresetList
               title={t("app.team.setup.globalPresets")}
+              openNew={props.target?.kind === "preset"}
               presets={setup()?.globalPresets ?? []}
               save={(preset) =>
                 save((current) => ({ ...current, globalPresets: upsertPreset(current.globalPresets, preset) }))
@@ -216,9 +249,14 @@ function upsertPreset(presets: AgentPreset[], preset: AgentPreset): AgentPreset[
     : [...presets, preset];
 }
 
-function PresetList(props: { title: string; presets: AgentPreset[]; save: (preset: AgentPreset) => boolean }) {
+function PresetList(props: {
+  title: string;
+  openNew?: boolean;
+  presets: AgentPreset[];
+  save: (preset: AgentPreset) => boolean;
+}) {
   const { t } = useText();
-  const [editing, setEditing] = createSignal<string | true>();
+  const [editing, setEditing] = createSignal<string | true | undefined>(() => (props.openNew ? true : undefined));
   return (
     <>
       <div class="team-setup-heading">
@@ -294,6 +332,10 @@ function ProjectPresets(props: {
         members={props.project()?.members ?? []}
         save={(update) => props.save((project) => ({ ...project, members: update(project.members) }))}
       />
+      <TeamProjectChannels
+        ids={props.project()?.channelIds ?? []}
+        save={(update) => props.save((project) => ({ ...project, channelIds: update(project.channelIds) }))}
+      />
       <PresetList
         title={t("app.team.setup.projectPresets")}
         presets={props.project()?.presets ?? []}
@@ -353,6 +395,12 @@ function ProjectDetails(props: {
   save: (update: (project: TeamProject) => TeamProject) => boolean;
 }) {
   const { t } = useText();
+  const { sidebarLayout } = useSidebar();
+  const root = "team-project-no-folder";
+  const nameOf = (id: string) =>
+    id === root
+      ? t("app.team.graph.noFolder")
+      : (sidebarLayout().sections.find((folder) => folder.id === id)?.name ?? t("app.team.graph.noFolder"));
   type Details = Pick<TeamProject, "name" | "repository" | "instructions">;
   const [draft, setDraft] = createStore<Partial<Details>>({});
   const field = (key: keyof Details) => draft[key] ?? props.project[key];
@@ -380,8 +428,7 @@ function ProjectDetails(props: {
   return (
     <form class="team-setup-form" onSubmit={submit}>
       <h3>{t("app.team.setup.projectDetails")}</h3>
-      <label>
-        {t("app.team.setup.projectName")}
+      <SettingsField label={t("app.team.setup.projectName")}>
         <Input
           required
           value={field("name")}
@@ -391,9 +438,8 @@ function ProjectDetails(props: {
             })
           }
         />
-      </label>
-      <label>
-        {t("app.team.setup.repository")}
+      </SettingsField>
+      <SettingsField label={t("app.team.setup.repository")}>
         <Input
           value={field("repository")}
           onInput={(event) =>
@@ -402,9 +448,8 @@ function ProjectDetails(props: {
             })
           }
         />
-      </label>
-      <label>
-        {t("app.team.setup.projectBrief")}
+      </SettingsField>
+      <SettingsField label={t("app.team.setup.projectBrief")}>
         <Textarea
           rows={3}
           value={field("instructions")}
@@ -414,7 +459,29 @@ function ProjectDetails(props: {
             })
           }
         />
-      </label>
+      </SettingsField>
+      <Show when={sidebarLayout().sections.length > 0}>
+        <div class="team-setup-actions">
+          <span>{t("app.team.graph.folder")}</span>
+          <Select<string>
+            options={[root, ...sidebarLayout().sections.map((entry) => entry.id)]}
+            value={
+              sidebarLayout().sections.some(({ id }) => id === props.project.folderId)
+                ? (props.project.folderId ?? root)
+                : root
+            }
+            onChange={(value) => {
+              if (value) props.save((project) => ({ ...project, folderId: value === root ? null : value }));
+            }}
+            itemComponent={(item) => <SelectItem item={item.item}>{nameOf(item.item.rawValue)}</SelectItem>}
+          >
+            <SelectTrigger size="sm" aria-label={t("app.team.graph.folder")}>
+              <SelectValue<string>>{(selection) => nameOf(selection.selectedOption())}</SelectValue>
+            </SelectTrigger>
+            <SelectContent />
+          </Select>
+        </div>
+      </Show>
       <div class="team-setup-actions">
         <Button
           type="submit"

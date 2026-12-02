@@ -1,4 +1,4 @@
-import { Bot, Button, DropdownMenu, FolderPlus, Hash } from "@openbot/ui";
+import { Bot, Button, CopyPlus, DropdownMenu, FolderInput, FolderPlus, Hash } from "@openbot/ui";
 import { Show } from "solid-js";
 import { useText } from "../../text";
 import { SidebarFilterMenu } from "./SidebarFilterMenu";
@@ -24,11 +24,25 @@ export function SidebarSearch() {
         <span class="sidebar-search-placeholder">{t("common.search")}</span>
       </Button>
       <SidebarFilterMenu />
-      <Show when={props.createSupported !== false || props.onCreateChannel || layoutMutable()}>
+      <Show
+        when={
+          props.createSupported !== false ||
+          props.onCreateChannel ||
+          props.onCreateProject ||
+          props.onCreateProjectPreset ||
+          layoutMutable()
+        }
+      >
         <DropdownMenu.Root placement="bottom-end" gutter={4}>
           <DropdownMenu.Trigger
             class="sidebar-icon-button sidebar-new-button no-drag"
-            aria-label={props.onCreateChannel ? t("sidebar.new.menuWithChannel") : t("sidebar.new.menu")}
+            aria-label={
+              props.onCreateProject
+                ? t("app.team.setup.newMenu")
+                : props.onCreateChannel
+                  ? t("sidebar.new.menuWithChannel")
+                  : t("sidebar.new.menu")
+            }
             aria-hidden={props.compact ? "true" : undefined}
             tabindex={props.compact ? -1 : 0}
           >
@@ -47,6 +61,22 @@ export function SidebarSearch() {
                   <Hash aria-hidden="true" />
                   {t("sidebar.new.channel")}
                 </DropdownMenu.Item>
+              </Show>
+              <Show when={props.onCreateProject}>
+                {(createProject) => (
+                  <DropdownMenu.Item onSelectAfterClose={createProject()}>
+                    <FolderInput aria-hidden="true" />
+                    {t("app.team.setup.createProject")}
+                  </DropdownMenu.Item>
+                )}
+              </Show>
+              <Show when={props.onCreateProjectPreset}>
+                {(createPreset) => (
+                  <DropdownMenu.Item onSelectAfterClose={createPreset()}>
+                    <CopyPlus aria-hidden="true" />
+                    {t("app.team.setup.newGlobalPreset")}
+                  </DropdownMenu.Item>
+                )}
               </Show>
               <Show when={layoutMutable()}>
                 <DropdownMenu.Item onSelectAfterClose={() => startCreateSection()}>

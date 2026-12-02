@@ -4,7 +4,13 @@ import { useText } from "../../text";
 import { MenuMark } from "./SidebarFilterMenu";
 import { SIDEBAR_NO_LIST_FILTER, sidebarFolderTreeIds } from "./sidebar-list-filter";
 import { useSidebarScope } from "./sidebar-scope";
-import { SIDEBAR_ALL_TAB_ID, SIDEBAR_UNREAD_TAB_ID, type SidebarTab, sidebarFolderTabId } from "./sidebar-tabs";
+import {
+  SIDEBAR_ALL_TAB_ID,
+  SIDEBAR_UNREAD_TAB_ID,
+  type SidebarTab,
+  sidebarFolderTabId,
+  sidebarProjectTabId,
+} from "./sidebar-tabs";
 
 const TAB_SCROLL_MARGIN = 16;
 
@@ -69,6 +75,22 @@ function SidebarEditTabsMenu() {
               )}
             </For>
           </Show>
+          <Show when={props.projectMenu?.projects().length}>
+            <DropdownMenu.Separator />
+            <For each={props.projectMenu?.projects()}>
+              {(project) => (
+                <DropdownMenu.CheckboxItem
+                  checked={chosen(sidebarProjectTabId(project.id))}
+                  closeOnSelect={false}
+                  onChange={() => sidebarTabs.toggleTab(sidebarProjectTabId(project.id))}
+                >
+                  <MenuMark on={chosen(sidebarProjectTabId(project.id))} />
+                  <Folder class="agent-context-icon size-4" aria-hidden="true" />
+                  <span>{project.name}</span>
+                </DropdownMenu.CheckboxItem>
+              )}
+            </For>
+          </Show>
         </DropdownMenu.Content>
       </DropdownMenu.Portal>
     </DropdownMenu.Root>
@@ -82,7 +104,7 @@ function SidebarTabTrigger(props: { tab: SidebarTab }) {
   const name = () => {
     if (props.tab.id === SIDEBAR_ALL_TAB_ID) return t("sidebar.tabs.all");
     if (props.tab.id === SIDEBAR_UNREAD_TAB_ID) return t("sidebar.filter.unread");
-    return props.tab.folder?.name ?? t("sidebar.section.unassigned");
+    return props.tab.project?.name ?? props.tab.folder?.name ?? t("sidebar.section.unassigned");
   };
   return (
     <SlidingTabs.Trigger value={props.tab.id} class="sidebar-tab" tabindex={sidebar.compact ? -1 : undefined}>
