@@ -39,8 +39,9 @@ jq --arg v "$version" '.version = $v' package.json > package.json.tmp && mv pack
 bun install --frozen-lockfile
 
 # The updater offers only versions that are strictly newer than the feed's latest.
-latest="$(gh api "repos/$repo/releases/latest" -q .tag_name 2>/dev/null | sed 's/^v//' || true)"
-if [[ -n "$latest" ]]; then
+# gh api exits 0 even on 404 and prints the error JSON, so accept only real tags.
+latest="$(gh api "repos/$repo/releases/latest" -q .tag_name 2>/dev/null | head -1 | sed 's/^v//')"
+if [[ "$latest" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-fork\.[0-9]+)?$ ]]; then
   NEW_VERSION="$version" FEED_LATEST="$latest" bun -e 'const s=require("semver");if(!s.gt(process.env.NEW_VERSION,process.env.FEED_LATEST)){console.error(`Refusing: ${process.env.NEW_VERSION} is not newer than the current feed latest ${process.env.FEED_LATEST}; the updater would never offer it.`);process.exit(1)}'
 fi
 
