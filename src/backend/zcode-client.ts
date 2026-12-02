@@ -1406,6 +1406,7 @@ function isNamespace(value: unknown): value is DynamicToolNamespace {
 
 function zcodeProfileEnvironment(env: NodeJS.ProcessEnv, home: string, state: string): NodeJS.ProcessEnv {
   const credentialFile = zcodeCredentialsPath(env);
+  if (!credentialFile) throw new Error("ZCODE_CREDENTIALS_FILE must be an absolute file path.");
   const defaultSecret = join(dirname(credentialFile), "credential-secret");
   const secretFile = env.ZCODE_CREDENTIAL_SECRET_FILE || (existsSync(defaultSecret) ? defaultSecret : undefined);
   const providerFile =

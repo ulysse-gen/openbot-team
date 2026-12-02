@@ -37,7 +37,7 @@ function isQuotaResponse(value: unknown): value is QuotaResponse {
   return typeof value === "object" && value !== null && !Array.isArray(value) && "code" in value;
 }
 
-export function zcodeCredentialsPath(env: NodeJS.ProcessEnv = process.env, home = homedir()): string {
+export function zcodeCredentialsPath(env: NodeJS.ProcessEnv = process.env, home = homedir()): string | null {
   const effective = { ...process.env, ...env };
   const cliFile = effective.ZCODE_CLI_CREDENTIALS_FILE?.trim();
   if (cliFile) {
@@ -45,11 +45,8 @@ export function zcodeCredentialsPath(env: NodeJS.ProcessEnv = process.env, home 
     return resolve(cliFile);
   }
   const assigned = effective.ZCODE_CREDENTIALS_FILE?.trim();
-  if (assigned) {
-    if (!isAbsolute(assigned)) throw new Error("ZCODE_CREDENTIALS_FILE must be an absolute file path.");
-    return assigned;
-  }
-  return join(zcodeDataDirectory(effective, home), "v2", "credentials.json");
+  if (assigned) return isAbsolute(assigned) ? assigned : null;
+  return resolve(zcodeDataDirectory(effective, home), "v2", "credentials.json");
 }
 
 export function zcodeSignedIn(env: NodeJS.ProcessEnv = process.env, home = homedir()): boolean {
@@ -65,7 +62,8 @@ export function zcodeActiveProvider(env: NodeJS.ProcessEnv = process.env): ZCode
   return active === "zai" || active === "zai_cn" || active === "bigmodel" ? active : null;
 }
 
-function readCredentials(path: string): Record<string, string> | null {
+function readCredentials(path: string | null): Record<string, string> | null {
+  if (!path) return null;
   try {
     const parsed = JSON.parse(readFileSync(path, "utf8"));
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null;
@@ -185,6 +183,7 @@ export function readZCodeUsage(env: NodeJS.ProcessEnv = process.env): Effect.Eff
   return Effect.gen(function* () {
     const effective = { ...process.env, ...env };
     const filePath = zcodeCredentialsPath(effective);
+    if (!filePath) return yield* Effect.fail(new Error("ZCODE_CREDENTIALS_FILE must be an absolute file path."));
     const credentials = readCredentials(filePath);
     if (!signedInFromCredentials(credentials) || !credentials)
       return yield* Effect.fail(new Error("Z.ai is not signed in."));

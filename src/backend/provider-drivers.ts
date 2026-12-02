@@ -728,7 +728,10 @@ export const BUILT_IN_PROVIDER_DRIVERS: readonly BuiltInProviderDriver[] = [
     signIn: { kind: "cli-command", command: ZCODE_BROWSER_SIGN_IN },
     codeSignIn: { kind: "cli", flow: "link", command: ZCODE_LINK_SIGN_IN },
     signOut: { argv: ["logout"], env: () => ({}), timeoutMs: 30_000 },
-    signInFiles: (context, cli) => [zcodeCredentialsPath(zcodeEnvironment(context, cli))],
+    signInFiles: (context, cli) => {
+      const file = zcodeCredentialsPath(zcodeEnvironment(context, cli));
+      return file ? [file] : [];
+    },
     resolveCli: resolveZCodeCli,
     createClient: (cli, timeout, context, confinement) => {
       const env = zcodeEnvironment(context, cli);
@@ -748,7 +751,8 @@ export const BUILT_IN_PROVIDER_DRIVERS: readonly BuiltInProviderDriver[] = [
               confine: (target) => {
                 const paths = zcodeStatePaths(env);
                 const writable = stateDirectory ? [stateDirectory] : [];
-                const protectedPaths = [...paths.protected, ...paths.writable, zcodeCredentialsPath(env)];
+                const credentials = zcodeCredentialsPath(env);
+                const protectedPaths = [...paths.protected, ...paths.writable, ...(credentials ? [credentials] : [])];
                 if (stateDirectory) mkdirSync(stateDirectory, { recursive: true, mode: 0o700 });
                 return confineSpawnTarget(target, confinement, { ...paths, writable, protected: protectedPaths });
               },
