@@ -39,6 +39,7 @@ import { serverUpdateBadge, showServerUpdate } from "../servers/server-update-fl
 import { useServers } from "../servers/servers-context";
 import { useSettings } from "../settings/settings-context";
 import { usePresence } from "../team/team-context";
+import { TeamSidebarProjects } from "../team-overview/TeamSidebarProjects";
 import { SidebarUpdateIsland } from "../updates/SidebarUpdateIsland";
 import { useWindowPage } from "../window/window-page-context";
 import { createCommunityCardVisibility } from "./community-card";
@@ -270,7 +271,21 @@ export function WorkspaceSidebar(props: { peopleEnabled: boolean }) {
           const badge = server ? serverUpdateBadge(server.id) : null;
           return server && badge ? { ...badge, onOpen: () => void showServerUpdate(server.id) } : undefined;
         })()}
-        topbarDetail={<DevWorktreeLabel />}
+        topbarDetail={
+          <>
+            <DevWorktreeLabel />
+            <Show when={!layout.leftPanelCompact() && !platform.landingPreview}>
+              <TeamSidebarProjects
+                serverId={activeServerId()}
+                openTeam={windowPage.openTeam}
+                openAgent={(id) => {
+                  windowPage.showAgents();
+                  selectAgent(id);
+                }}
+              />
+            </Show>
+          </>
+        }
         serverMenu={
           platform.appInfo()
             ? {

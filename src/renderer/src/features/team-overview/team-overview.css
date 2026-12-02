@@ -259,3 +259,23 @@
   display: inline-block;
   padding: var(--openbot-space-1) var(--openbot-space-2);
 }
+
+.team-sidebar-trigger {
+  align-self: flex-start;
+}
+
+.team-sidebar-projects {
+  max-width: min(24rem, 90vw);
+  max-height: 60vh;
+  overflow: auto;
+  padding: var(--openbot-space-2);
+}
+
+.team-sidebar-projects summary {
+  padding: var(--openbot-space-1) var(--openbot-space-2);
+  cursor: pointer;
+}
+
+.team-sidebar-projects ul {
+  padding-inline-start: var(--openbot-space-4);
+}

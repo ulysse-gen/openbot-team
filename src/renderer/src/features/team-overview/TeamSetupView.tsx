@@ -11,6 +11,7 @@ import {
   type TeamProject,
   type TeamSetup,
   teamSetupKey,
+  watchTeamSetup,
   writeTeamSetup,
 } from "./team-setup-storage";
 
@@ -47,11 +48,7 @@ function TeamSetupWorkspace(props: { storageKey: string; serverId: string }) {
 
   onSettled(() => {
     load();
-    const refresh = (event: StorageEvent) => {
-      if (event.key === null || event.key === props.storageKey) load();
-    };
-    window.addEventListener("storage", refresh);
-    return () => window.removeEventListener("storage", refresh);
+    return watchTeamSetup(props.storageKey, load);
   });
 
   function save(update: (current: TeamSetup) => TeamSetup): boolean {

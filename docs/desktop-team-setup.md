@@ -3,7 +3,8 @@
 Open **Team** and select the server for your project. Create a project and add existing agents
 under **Project team**. Use the arrows to set their order. Choose a manager for each agent to
 build the reporting tree. The same agent can belong to more than one project. Use the Agents
-sidebar to organize your chats into folders.
+sidebar to organize your chats into folders. Open **Projects** in the sidebar to browse
+project members and open their chats.
 
 Create a preset under **Global presets** to reuse its base instructions across projects. To make
 it part of a project, select the preset under **Global presets in this project** and click **Add to

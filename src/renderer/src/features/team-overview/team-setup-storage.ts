@@ -2,6 +2,8 @@ import { z } from "zod";
 
 export const DEFAULT_PRESET_CAPACITY = 1;
 
+const TEAM_SETUP_CHANGED = "openbot:team-setup-changed";
+
 const presetSchema = z.object({
   id: z.string(),
   name: z.string(),
@@ -38,4 +40,17 @@ export function readTeamSetup(key: string): TeamSetup {
 
 export function writeTeamSetup(key: string, setup: TeamSetup): void {
   window.localStorage.setItem(key, JSON.stringify(setup));
+  window.dispatchEvent(new Event(TEAM_SETUP_CHANGED));
+}
+
+export function watchTeamSetup(key: string, refresh: () => void): () => void {
+  const onStorage = (event: StorageEvent) => {
+    if (event.key === null || event.key === key) refresh();
+  };
+  window.addEventListener("storage", onStorage);
+  window.addEventListener(TEAM_SETUP_CHANGED, refresh);
+  return () => {
+    window.removeEventListener("storage", onStorage);
+    window.removeEventListener(TEAM_SETUP_CHANGED, refresh);
+  };
 }
