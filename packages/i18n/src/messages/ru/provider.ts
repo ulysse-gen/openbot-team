@@ -228,12 +228,6 @@ export const messages = {
   "provider.openrouterKey.descriptionHost":
     "Сохраните ключ API OpenRouter на хосте, чтобы использовать модели OpenRouter. OpenBot запускает их в загруженном Pi CLI.",
   "provider.openrouterKey.label": "Ключ API OpenRouter",
-  "provider.zaiKey.title": "Ключ API Z.ai",
-  "provider.zaiKey.description":
-    "Сохраните ключ API Z.ai на этом компьютере, чтобы использовать модели GLM. OpenBot запускает их в CLI Pi, которую загружает.",
-  "provider.zaiKey.descriptionHost":
-    "Сохраните ключ API Z.ai на хосте, чтобы использовать модели GLM. OpenBot запускает их в CLI Pi, которую загружает.",
-  "provider.zaiKey.label": "Ключ API Z.ai",
 
   "provider.openCodeKey.title": "Вход в OpenCode Go",
   "provider.openCodeKey.description": "Бесплатным моделям аккаунт не нужен. Ключ открывает платные модели Go.",

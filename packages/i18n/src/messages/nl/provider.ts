@@ -206,12 +206,6 @@ export const messages = {
   "provider.openrouterKey.descriptionHost":
     "Sla een OpenRouter-API-sleutel op de host op om de modellen van OpenRouter te gebruiken. OpenBot draait ze in de Pi CLI die het downloadt.",
   "provider.openrouterKey.label": "OpenRouter-API-sleutel",
-  "provider.zaiKey.title": "Z.ai-API-sleutel",
-  "provider.zaiKey.description":
-    "Sla een Z.ai-API-sleutel op deze computer op om de GLM-modellen te gebruiken. OpenBot draait ze in de Pi-CLI die het downloadt.",
-  "provider.zaiKey.descriptionHost":
-    "Sla een Z.ai-API-sleutel op de host op om de GLM-modellen te gebruiken. OpenBot draait ze in de Pi-CLI die het downloadt.",
-  "provider.zaiKey.label": "Z.ai-API-sleutel",
   "provider.openCodeKey.title": "Inloggen bij OpenCode Go",
   "provider.openCodeKey.description":
     "Gratis modellen hebben geen account nodig. Een sleutel ontgrendelt de betaalde Go-modellen.",

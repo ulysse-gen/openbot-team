@@ -207,12 +207,6 @@ export const messages = {
   "provider.openrouterKey.descriptionHost":
     "在主機上儲存 OpenRouter API 金鑰，即可使用 OpenRouter 提供的模型。OpenBot 會在它下載的 Pi CLI 中執行這些模型。",
   "provider.openrouterKey.label": "OpenRouter API 金鑰",
-  "provider.zaiKey.title": "Z.ai API 金鑰",
-  "provider.zaiKey.description":
-    "在此電腦上儲存 Z.ai API 金鑰，即可使用 GLM 模型。OpenBot 會在其下載的 Pi CLI 中執行這些模型。",
-  "provider.zaiKey.descriptionHost":
-    "在主機上儲存 Z.ai API 金鑰，即可使用 GLM 模型。OpenBot 會在其下載的 Pi CLI 中執行這些模型。",
-  "provider.zaiKey.label": "Z.ai API 金鑰",
 
   "provider.openCodeKey.title": "登入 OpenCode Go",
   "provider.openCodeKey.description": "免費模型無需帳號，填寫金鑰可解鎖付費的 Go 模型。",

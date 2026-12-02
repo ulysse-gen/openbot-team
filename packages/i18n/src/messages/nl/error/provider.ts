@@ -613,6 +613,8 @@ export const messages = {
     "OpenBot heeft de {provider} gevonden die je hebt geïnstalleerd, maar die is niet gestart. Werk {provider} bij of installeer hem opnieuw en probeer het dan opnieuw.",
   "error.provider.nativeManagedNotStarted":
     "{provider} is niet gestart op de computer waarop deze server draait. Start OpenBot opnieuw op die computer. Start hij dan nog steeds niet, kies dan Help > Meld een probleem.",
+  "error.provider.zcodeOutdated": "ZCode {version} is too old. Install ZCode 0.18.0 or later.",
+  "error.provider.zcodeLoginRequired": "Sign in with Z.ai to use ZCode.",
   "error.provider.nativeVersionUnreadable": "De versie van de {provider} CLI kon niet worden gelezen.",
   "error.provider.piSessionBusy": "Wacht tot de huidige Pi-beurt klaar is.",
   "error.provider.acpSessionBusy": "{provider} rondt nog een gestopte beurt af. Probeer het zo opnieuw.",

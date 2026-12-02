@@ -48,7 +48,7 @@ export const messages = {
   "onboarding.provider.inceptionKey": "Inception API 키로 쓰는 Mercury 모델",
   "onboarding.provider.deepseekKey": "DeepSeek API 키로 쓰는 DeepSeek 모델",
   "onboarding.provider.openrouterKey": "OpenRouter API 키로 쓰는 다양한 모델",
-  "onboarding.provider.zaiKey": "Z.ai API 키로 사용하는 GLM 모델",
+  "onboarding.provider.zcode": "Z.ai 계정으로 GLM 모델 사용",
   "onboarding.provider.tryFree": "무료로 사용해 보기",
   "onboarding.provider.noSignIn": "로그인 필요 없음",
   "onboarding.provider.more": "더 많은 제공자",

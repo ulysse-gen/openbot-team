@@ -2063,20 +2063,32 @@ models, with bare ids such as `deepseek-v4-pro`. The Pi client loads no key exte
 the user's own `deepseek` models, for example from `DEEPSEEK_API_KEY` in Pi's environment.
 Peers see DeepSeek from v8, as Inception.
 
-## Z.ai
+## ZCode
 
-Z.ai works as DeepSeek does: a key-only provider on Pi's managed CLI (`cliProvider: "pi"`), with the
-key as its only sign-in (`KEY_ONLY_PROVIDERS` in contracts). The key is stored as the `zai` API key.
-Pi has a built-in `zai` provider, but its endpoint is the GLM Coding Plan endpoint
-(`https://api.z.ai/api/coding/paas/v4`), which Z.ai limits to officially supported tools. So the
-extension from `pi-key-providers.ts` registers `zai` with the standard pay-as-you-go endpoint
-`https://api.z.ai/api/paas/v4` (OpenAI chat-completions compatible), the `Authorization` header (as
-for DeepSeek, so the saved key is the one sent), and its own model list: `glm-5.3`, `glm-5.3-flash`
-and `glm-5.3-flashx` (the two Flash models take images), `glm-5.2`, `glm-5.1`, `glm-5`, `glm-4.7` and
-`glm-4.6`. Costs are zero, as pricing is not read. The `thinkingLevelMap` is set only for GLM-5.2 and
-GLM-5.3, as the Z.ai docs describe; the other models get no levels. `PI_CATALOG_KEY_VARIABLES` has
-`zai: null`, so OpenBot does not refresh the Pi catalog with the key, as for Inception. Peers do not
-see Z.ai (`isKeyOnlyProvider`), as for Inception and DeepSeek.
+ZCode is a local-only provider for Z.ai's ZCode CLI, the `zcode` command. OpenBot does not bundle
+it: the CLI must be installed and signed in. `resolveZCodeCli` accepts ZCode runtime 0.18.0 or later.
+Connect runs `zcode login zai`, which opens the Z.ai page in the browser and writes
+`~/.zcode/v2/credentials.json`; a joined server uses the CLI's `--no-browser` link flow. OpenBot
+watches that file for the sign-in and starts `zcode app-server` in the CLI's standalone auth mode, so
+the CLI keeps and refreshes its own credentials. The app-server speaks ZCode Protocol over NDJSON
+(`src/backend/zcode-client.ts`): `session/create`, `session/resume`, `session/send`,
+`session/subscribe`, `session/stop`, `session/compact` and `session/close` map to OpenBot's
+`thread/*` and `turn/*` requests. ZCode events map to Codex-style `turn/started`, `item/*`,
+`openbot/usage` and `turn/completed` notifications, and the app-server's permission and user-input
+requests map to OpenBot's approval cards.
+
+The client starts a private settings file in the provider state directory with plugins off, the
+session database in that directory, and MCP on. It gives ZCode OpenBot's local MCP bridge, so the
+agent gets the OpenBot tools, and the workspace MCP servers. The model list is GLM-5.4, GLM-5.3,
+GLM-5.3-Flash, GLM-5.3-FlashX, GLM-5.2, GLM-5.1, GLM-5, GLM-4.7 and GLM-4.6. The client sends the
+selected model with `session/setModel` when it differs from the CLI's default.
+
+Usage comes from the same login: `zcode-usage.ts` reads `oauth:zai:access_token` (or the BigModel
+token) from `~/.zcode/v2/credentials.json`, decrypts it with the OS keyring entry that ZCode uses
+(`ZCode Credential Encryption`, or `ZCODE_CREDENTIAL_SECRET`/`credential-secret` on a headless
+host), and calls `api.z.ai/api/monitor/usage/quota/limit` (or the BigModel endpoint). The two
+`CREDIT_LIMIT` windows become the 5-hour and weekly bars in the sidebar, like ChatGPT and Claude.
+Peers do not see ZCode (`LOCAL_ONLY_PROVIDERS`).
 
 ## OpenRouter
 

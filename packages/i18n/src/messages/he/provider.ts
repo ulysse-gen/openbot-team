@@ -216,12 +216,6 @@ export const messages = {
   "provider.openrouterKey.descriptionHost":
     "אפשר לשמור מפתח OpenRouter API במארח כדי להשתמש במודלים ש-OpenRouter מספקת. OpenBot מריץ אותם ב-Pi CLI שהוא מוריד.",
   "provider.openrouterKey.label": "מפתח OpenRouter API",
-  "provider.zaiKey.title": "מפתח API של Z.ai",
-  "provider.zaiKey.description":
-    "שמרו מפתח API של Z.ai במחשב הזה כדי להשתמש במודלי GLM. OpenBot מריץ אותם ב-Pi CLI שהוא מוריד.",
-  "provider.zaiKey.descriptionHost":
-    "שמרו מפתח API של Z.ai בשרת המארח כדי להשתמש במודלי GLM. OpenBot מריץ אותם ב-Pi CLI שהוא מוריד.",
-  "provider.zaiKey.label": "מפתח API של Z.ai",
   "provider.openCodeKey.title": "התחברות ל-OpenCode Go",
   "provider.openCodeKey.description": "מודלים חינמיים לא דורשים חשבון. מפתח פותח את מודלי Go בתשלום.",
   "provider.openCodeKey.unreadable": "המפתח השמור אינו קריא. יש להדביק אותו שוב, או להסיר אותו.",

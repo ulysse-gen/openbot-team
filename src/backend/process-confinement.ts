@@ -341,6 +341,21 @@ export function customAgentStatePaths(): ProviderStatePaths {
   return { writable: [], protected: [] };
 }
 
+export function zcodeDataDirectory(env: NodeJS.ProcessEnv = process.env, home = homedir()): string {
+  const configured = env.ZCODE_DATA_BASE_DIR?.trim();
+  if (configured)
+    return configured === "~" || configured.startsWith("~/") ? join(home, configured.slice(1)) : configured;
+  return join(home, ".zcode");
+}
+
+export function zcodeStatePaths(env: NodeJS.ProcessEnv = process.env, home = homedir()): ProviderStatePaths {
+  const root = zcodeDataDirectory(env, home);
+  return {
+    writable: [join(root, "cli"), join(root, "v2")],
+    protected: [join(root, "v2", "provider_config.json")],
+  };
+}
+
 export function piAgentDirectory(env: NodeJS.ProcessEnv = process.env, home = homedir()): string {
   return env.PI_CODING_AGENT_DIR?.trim() || join(home, ".pi", "agent");
 }

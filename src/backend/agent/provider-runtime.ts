@@ -104,6 +104,7 @@ import { startProviderTerminalLogin } from "../provider-terminal-login";
 import { recordRestartActivity } from "../restart-activity";
 import { shortenDiagnostic } from "./../stderr-diagnostics";
 import { stopProcessTree } from "../windows-process-tree";
+import { readZCodeUsage } from "../zcode-usage";
 import { normalizeAccountUsage, usageWindowHasReset, usageWindowResetSince } from "./account-usage";
 import { captureBrowser, signInPageByOpenBot } from "./browser-capture";
 import { CliCodeLoginFailed, type CliCodePrompt, PROMPT_TIMEOUT_MS, startCliCodeLogin } from "./cli-code-login";
@@ -1077,6 +1078,12 @@ export class ProviderRuntime implements ProviderPort {
             usage = normalizeAccountUsage(
               yield* readKimiUsage(isPythonKimiCli(cli), env).pipe(toProviderOperationFailed, deadline),
             );
+          } else if (provider === "zcode") {
+            const zcodeUsage = yield* readZCodeUsage().pipe(
+              Effect.mapError((cause) => new ProviderOperationFailed({ cause })),
+              deadline,
+            );
+            usage = zcodeUsage;
           } else {
             if (!agentProviderDescriptor(provider).reportsUsage) return null;
             const codexType = provider === "codex" ? this.#accounts.get(provider)?.type : undefined;
@@ -1259,6 +1266,12 @@ export class ProviderRuntime implements ProviderPort {
   }).bind(this);
 
   #accountLimits(provider: AgentProvider) {
+    if (provider === "zcode")
+      return readZCodeUsage().pipe(
+        Effect.map((usage): AccountUsageLimit[] => usage.limits),
+        Effect.mapError((cause) => new ProviderOperationFailed({ cause })),
+        Effect.catch(() => Effect.succeed<AccountUsageLimit[]>([])),
+      );
     if (
       !this.#providerAccounts ||
       !ProviderAccounts.support(provider) ||
