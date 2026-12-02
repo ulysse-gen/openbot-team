@@ -155,6 +155,7 @@ export interface AccountRateLimitsReadResult {
   sharedQuotaWith?: AgentProviderId | undefined;
   rateLimitsByLimitId?: Record<string, AccountRateLimitResult | undefined> | null | undefined;
   rateLimitResetCredits?: { availableCount: number } | null | undefined;
+  signedInEmail?: string | undefined;
 }
 
 export interface ThreadItem {
@@ -332,6 +333,7 @@ export function decodeAccountRateLimitsReadResult(value: unknown): AccountRateLi
   const rateLimitsByLimitId = decodeRateLimitsById(record.rateLimitsByLimitId);
   const rateLimitResetCredits = decodeRateLimitResetCredits(record.rateLimitResetCredits);
   const groups = decodeRateLimitGroups(record.groups);
+  const signedInEmail = optionalString(record, "signedInEmail");
   const { sharedQuotaWith } = record;
   if (sharedQuotaWith !== undefined && !isAgentProvider(sharedQuotaWith))
     throw new Error("Invalid rate limit shared quota provider.");
@@ -342,6 +344,7 @@ export function decodeAccountRateLimitsReadResult(value: unknown): AccountRateLi
     ...(groups === undefined ? {} : { groups }),
     ...(sharedQuotaWith === undefined ? {} : { sharedQuotaWith }),
     ...(rateLimitResetCredits === undefined ? {} : { rateLimitResetCredits }),
+    ...(signedInEmail ? { signedInEmail } : {}),
   };
 }
 

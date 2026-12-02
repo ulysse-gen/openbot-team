@@ -18,10 +18,15 @@ electronFuses:
   onlyLoadAppFromAsar: true
   loadBrowserProcessSpecificV8Snapshot: false
   grantFileProtocolExtraPrivileges: false
+# Fork builds check for updates from the fork's own releases, not nightly-labs/openbot.
+# releaseType `release` publishes immediately: a draft release is invisible to electron-updater,
+# and so is a prerelease-flagged one — the updater finds the feed via /releases/latest, which
+# serves only full releases. Fork tags carry -fork.N but must stay full releases.
 publish:
   provider: github
-  owner: nightly-labs
-  repo: openbot
+  owner: ulysse-gen
+  repo: openbot-team
+  releaseType: release
 files:
   - out/**/*
   - package.json
