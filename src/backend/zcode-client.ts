@@ -281,9 +281,10 @@ export class ZCodeAgentClient extends EventEmitter<ClientEvents> implements Agen
 
   start(): void {
     if (this.#running) return;
-    this.#running = true;
+    if (this.#process) throw new Error("Stop the previous ZCode process before starting it again.");
     this.#stopping = false;
     this.#spawn();
+    this.#running = true;
   }
 
   readonly stop = Effect.fn("ZCodeAgentClient.stop")(function* (this: ZCodeAgentClient) {
@@ -299,13 +300,9 @@ export class ZCodeAgentClient extends EventEmitter<ClientEvents> implements Agen
     this.#process = null;
     if (child) yield* providerCall(() => this.#kill(child));
     yield* this.#bridge.close().pipe(Effect.ignore);
-    if (this.#options.removeProviderStateDirectoryOnStop && this.#options.providerStateDirectory) {
-      try {
-        rmSync(this.#options.providerStateDirectory, { recursive: true, force: true });
-      } catch {
-        /* Profile state is best-effort cleanup after its isolated client exits. */
-      }
-    }
+    const stateDirectory = this.#options.providerStateDirectory;
+    if (this.#options.removeProviderStateDirectoryOnStop && stateDirectory)
+      yield* providerSync(() => rmSync(stateDirectory, { recursive: true, force: true })).pipe(Effect.ignore);
   });
 
   readonly releaseThread = Effect.fn("ZCodeAgentClient.releaseThread")(function* (this: ZCodeAgentClient, id: string) {
@@ -553,9 +550,7 @@ export class ZCodeAgentClient extends EventEmitter<ClientEvents> implements Agen
               modelId: model,
               options: { reasoningLevel: actualEffort },
             }
-          : actualCatalog.models.length === 0
-            ? startSelection
-            : null;
+          : null;
       if (model && !selectedModel && !resume)
         return yield* providerFailure(new Error(`ZCode does not have a usable provider for ${model}.`));
       if (selectedModel && !resume) {
@@ -791,7 +786,7 @@ export class ZCodeAgentClient extends EventEmitter<ClientEvents> implements Agen
   });
 
   notify(_method: string, _params?: unknown): void {
-    /* ZCode app-server does not need client notifications. */
+    return;
   }
 
   readonly #compact = Effect.fn("ZCodeAgentClient.compact")(function* (this: ZCodeAgentClient, thread: ZCodeThread) {
@@ -849,20 +844,20 @@ export class ZCodeAgentClient extends EventEmitter<ClientEvents> implements Agen
   }
 
   #reply(id: RequestId, result: unknown): void {
-    if (!this.#process) return;
+    if (!this.#running || !this.#process) return;
     try {
       this.#send({ id, result });
     } catch {
-      /* the app-server closed while the reply was in flight */
+      return;
     }
   }
 
   #replyError(id: RequestId, error: RpcError): void {
-    if (!this.#process) return;
+    if (!this.#running || !this.#process) return;
     try {
       this.#send({ id, error });
     } catch {
-      /* the app-server closed while the reply was in flight */
+      return;
     }
   }
 
@@ -946,16 +941,21 @@ export class ZCodeAgentClient extends EventEmitter<ClientEvents> implements Agen
       emit: (message) => this.emit("diagnostic", message),
     });
     child.stdout.on("data", (chunk: Buffer) => {
+      if (!this.#running || this.#process !== child) return;
       try {
         for (const message of this.#decoder.push(chunk)) this.#handleMessage(message);
-      } catch (error) {
-        this.#fail(error instanceof Error ? error : new Error(String(error)));
+      } catch {
+        this.#fail(new Error("ZCode app-server sent an invalid protocol message."));
       }
     });
     child.stderr.on("data", (chunk: Buffer) => diagnostics.push(chunk.toString("utf8")));
-    child.once("error", (error: Error) => this.#fail(error));
+    child.once("error", (error: Error) => {
+      if (this.#process === child) this.#fail(error);
+    });
     child.once("exit", (code: number | null, signal: NodeJS.Signals | null) => {
       diagnostics.flush();
+      if (this.#process !== child) return;
+      this.#process = null;
       if (this.#stopping) return;
       this.#fail(new Error(`ZCode app-server exited (${code ?? signal ?? "unknown"}).`));
     });
@@ -1360,7 +1360,6 @@ export class ZCodeAgentClient extends EventEmitter<ClientEvents> implements Agen
     for (const thread of this.#threads.values()) {
       if (thread.turn) this.#finishTurn(thread, "failed", error.message);
     }
-    this.#process = null;
     this.emit("exit", error);
   }
 
@@ -1504,11 +1503,11 @@ function zcodeCatalog(model: DynamicRecord | null): { models: ZCodeModel[]; prov
   const items = getArray(model, "available");
   const preferred = (item: unknown) => getString(getObject(item, "ref"), "providerId") === currentProvider;
   for (const item of [...items.filter(preferred), ...items.filter((entry) => !preferred(entry))]) {
-    if (!isRecord(item)) continue;
+    if (!isRecord(item) || getString(item, "disabledReason") !== null) continue;
     const ref = getObject(item, "ref");
     const id = getString(ref, "modelId");
     const providerId = getString(ref, "providerId");
-    if (!id || !providerId || seen.has(id) || item.entitled === false || item.available === false) continue;
+    if (!id || !providerId || seen.has(id)) continue;
     seen.add(id);
     const known = zcodeModel(id);
     const reasoning = getObject(item, "reasoning");

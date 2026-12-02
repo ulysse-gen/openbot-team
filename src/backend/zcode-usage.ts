@@ -144,9 +144,7 @@ async function accessToken(
     try {
       const token = await decryptCredential(value, filePath, env);
       if (token) return { token, family };
-    } catch {
-      /* Try the other family. */
-    }
+    } catch {}
   }
   return null;
 }

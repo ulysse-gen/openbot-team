@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { execFileSync, spawn } from "node:child_process";
+import { type ChildProcessWithoutNullStreams, execFileSync, spawn } from "node:child_process";
+import { once } from "node:events";
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -244,20 +245,27 @@ try {
   } finally {
     await Effect.runPromise(regular.stop());
   }
+  for (const plan of ["start", "coding"] as const) {
+    await verifyPlanCatalog(plan);
+    checks.push(`native disabledReason filters the ${plan} plan catalog before deduplication`);
+  }
+  checks.push("client.stop terminated the live app-server after invalid NDJSON");
   await Effect.runPromise(client.releaseThread(String(threadId)));
-} finally {
   await Effect.runPromise(client.stop());
-  await server.stop(true);
-  rmSync(root, { recursive: true, force: true });
+  assert.equal(existsSync(state), false);
+  checks.push("client.stop removed profile state before fixture cleanup");
+} finally {
+  try {
+    await Effect.runPromise(client.stop());
+  } finally {
+    await server.stop(true);
+    rmSync(root, { recursive: true, force: true });
+  }
 }
-assert.equal(existsSync(state), false);
-checks.push("profile state removed");
 mkdirSync(".openbot-build", { recursive: true });
 writeFileSync(".openbot-build/zcode-provider-smoke.json", JSON.stringify({ version: cli.version, checks }, null, 2));
 process.stdout.write(`${checks.join("\n")}\n`);
 
-// Keep the real native events and delay the compact reply until the terminal event is delivered.
-// Remove active-turn metadata from both snapshots to exercise the fast completion path.
 function bufferFastCompaction(
   options: Parameters<ProcessLaunch>[0],
   relay: { rejectSubscription: boolean; closed: boolean },
@@ -304,4 +312,79 @@ function bufferFastCompaction(
     }
   });
   return Object.assign(child, { stdout: output });
+}
+
+async function verifyPlanCatalog(plan: "start" | "coding"): Promise<void> {
+  const start = "account:zai-start-plan";
+  const coding = "account:zai-individual-coding-plan";
+  const active = plan === "start" ? start : coding;
+  const inactive = plan === "start" ? coding : start;
+  const models = ["GLM-5.2", "GLM-5-Turbo"];
+  let child: ChildProcessWithoutNullStreams | undefined;
+  const output = new PassThrough();
+  const client = new ZCodeAgentClient(cli, {
+    requestTimeoutMs: 20000,
+    env: { HOME: state, ZCODE_DATA_BASE_DIR: state, ZCODE_PERSONAL_PROVIDER_CONFIG_FILE: configPath },
+    providerStateDirectory: join(root, plan),
+    launchProcess(options) {
+      const process = spawn(options.command, options.args, { env: options.env, stdio: ["pipe", "pipe", "pipe"] });
+      const lines = createInterface({ input: process.stdout });
+      lines.on("line", (line) => {
+        const message = decodeRecordResponse(JSON.parse(line));
+        const result = isDynamicRecord(message.result) ? message.result : null;
+        const settings = isDynamicRecord(result?.settings) ? result.settings : null;
+        if (!settings || !isDynamicRecord(settings.model)) {
+          output.write(`${line}\n`);
+          return;
+        }
+        const available = [
+          ...models.map((modelId) => ({
+            ref: { providerId: inactive, modelId },
+            label: `${inactive}/${modelId}`,
+            disabledReason: "Plan is unavailable",
+          })),
+          {
+            ref: { providerId: inactive, modelId: "GLM-5.3" },
+            label: "GLM-5.3",
+            disabledReason: "Plan is unavailable",
+          },
+          ...models.map((modelId) => ({ ref: { providerId: active, modelId }, label: `${active}/${modelId}` })),
+        ];
+        output.write(
+          `${JSON.stringify({
+            ...message,
+            result: { ...result, settings: { ...settings, model: { current: { providerId: inactive }, available } } },
+          })}\n`,
+        );
+      });
+      child = Object.assign(process, { stdout: output });
+      return child;
+    },
+  });
+  try {
+    client.start();
+    const { data } = await Effect.runPromise(client.request("model/list", {}, decodeRecordResponse, 20000));
+    assert.ok(Array.isArray(data));
+    assert.deepEqual(
+      data.map((model) => model.displayName),
+      models.map((model) => `${active}/${model}`),
+    );
+    if (plan === "coding") {
+      assert.ok(child);
+      const failure = once(client, "exit", { signal: AbortSignal.timeout(10000) });
+      const exited = once(child, "exit", { signal: AbortSignal.timeout(10000) });
+      output.write("{invalid json}\n");
+      const [error] = await failure;
+      assert.match(error.message, /invalid protocol message/u);
+      assert.equal(child.exitCode, null);
+      assert.equal(child.signalCode, null);
+      assert.throws(() => client.start(), /stop the previous/iu);
+      await Effect.runPromise(client.stop());
+      await exited;
+    }
+  } finally {
+    await Effect.runPromise(client.stop());
+    if (child?.exitCode === null && child.signalCode === null) child.kill("SIGKILL");
+    output.end();
+  }
 }
