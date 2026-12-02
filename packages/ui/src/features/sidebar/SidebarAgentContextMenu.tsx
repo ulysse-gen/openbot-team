@@ -32,6 +32,8 @@ export function SidebarAgentContextMenu(menuProps: {
   const ref = (): SidebarPinnedItem => ({ kind: "agent", id: menuProps.agent.id });
   const unread = () => props.unreadAgentIds?.has(menuProps.agent.id) ?? false;
   const muted = () => props.mutedAgentIds?.has(menuProps.agent.id) ?? false;
+  const hasOpenActions = () =>
+    !menuProps.userHidden && (props.onNewAgentThread !== undefined || props.onOpenAgentWindow !== undefined);
   const restoreLabel = () => {
     const assigned = props.layout.agentAssignments[menuProps.agent.id];
     const section = assigned ? customSectionById().get(assigned) : undefined;
@@ -40,6 +42,25 @@ export function SidebarAgentContextMenu(menuProps: {
   return (
     <ContextMenu.Portal>
       <ContextMenu.Content class="agent-context-menu" aria-label={t("sidebar.agentMenu.label")}>
+        <Show when={hasOpenActions()}>
+          <Show when={props.onNewAgentThread}>
+            {(start) => (
+              <ContextMenu.Item onSelectAfterClose={() => start()(menuProps.agent.id)}>
+                <MessageCirclePlus class="agent-context-icon size-4" aria-hidden="true" />
+                <span>{t("sidebar.agentMenu.newThread")}</span>
+              </ContextMenu.Item>
+            )}
+          </Show>
+          <Show when={props.onOpenAgentWindow}>
+            {(open) => (
+              <ContextMenu.Item onSelect={() => open()(menuProps.agent.id)}>
+                <AppWindow class="agent-context-icon size-4" aria-hidden="true" />
+                <span>{t("sidebar.agentMenu.openWindow")}</span>
+              </ContextMenu.Item>
+            )}
+          </Show>
+          <ContextMenu.Separator />
+        </Show>
         <ContextMenu.Item
           data-cuelume-tap="toggle"
           onSelect={() => (menuProps.pinned ? props.onUnpin(ref()) : props.onPin(ref()))}
@@ -93,6 +114,7 @@ export function SidebarAgentContextMenu(menuProps: {
         </Show>
         <SidebarMoveToSubmenu chatId={menuProps.agent.id} />
         <SidebarProjectSubmenu projectId={menuProps.projectId} kind="agent" id={menuProps.agent.id} />
+        <ContextMenu.Separator />
         <ContextMenu.Item onSelect={() => props.onEditAgent(menuProps.agent.id)}>
           <EditIcon />
           <span>{t("sidebar.agentMenu.edit")}</span>
@@ -110,6 +132,7 @@ export function SidebarAgentContextMenu(menuProps: {
             </span>
           </ContextMenu.Item>
         </Show>
+        <SidebarMoveToSubmenu chatId={menuProps.agent.id} />
         <Show when={!menuProps.userHidden && props.onHideAgent}>
           <ContextMenu.Item onSelectAfterClose={() => props.onHideAgent?.(menuProps.agent.id)}>
             <Moon class="agent-context-icon size-4" aria-hidden="true" />

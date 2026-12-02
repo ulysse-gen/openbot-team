@@ -1,3 +1,8 @@
+import {
+  decodeExtensionSignInAnswer,
+  decodeExtensionSignInDenial,
+  decodeExtensionSignInRequests,
+} from "@openbot/contracts/extension-sign-in";
 import { ATTACHMENT_LIMITS, INPUT_LIMITS } from "@openbot/contracts/input-limits";
 import {
   type AgentIpcRequest,
@@ -185,6 +190,7 @@ import {
   decodeApprovalAutomationPreference,
   decodeAppSetupState,
   decodeBillingDetails,
+  decodeBillingPlanChangePreview,
   decodeBillingState,
   decodeBitwardenConnectorStatus,
   decodeBusyMessageModePreference,
@@ -265,6 +271,7 @@ import {
   decodeBrowserBounds,
   decodeBrowserControlState,
   decodeBrowserDisplayState,
+  decodeBrowserElementNotes,
   decodeBrowserLiveViewEvent,
   decodeBrowserLocalSignInResult,
   decodeBrowserPictureInPictureEvent,
@@ -330,6 +337,18 @@ import {
   decodeDynamicIslandPreference,
   decodeDynamicIslandPresentation,
 } from "./dynamic-island-decoding";
+import {
+  decodeEmailAccountResult,
+  decodeEmailApplyResult,
+  decodeEmailDetectResult,
+  decodeEmailDraftResult,
+  decodeEmailEnhanceResult,
+  decodeEmailListPage,
+  decodeEmailOverview,
+  decodeEmailSendResult,
+  decodeEmailSettings,
+  decodeEmailThread,
+} from "./email-decoding";
 import { decodeHostReleaseStatusFromMain } from "./host-release-decoding";
 import { decodeMacAutomationResults } from "./mac-automation-decoding";
 import {
@@ -364,6 +383,7 @@ import {
   decodeGithubSkillSourceFromMain,
   decodeInstalledSkill,
   decodeInstalledSkillsFromMain,
+  decodeLibrarySkillsFromMain,
   decodeMarketplaceAgentDetail,
   decodeMarketplaceAgentPage,
   decodeNullablePluginCatalog,
@@ -988,6 +1008,22 @@ const openbotApi: OpenBotDesktopApi = {
     settings: decodeCrmSettings,
     setSettings: decodeCrmSettings,
   }),
+  email: bridgeGroup(IPC_ENDPOINTS.email, {
+    settings: decodeEmailSettings,
+    setSettings: decodeEmailSettings,
+    overview: decodeEmailOverview,
+    detect: decodeEmailDetectResult,
+    addAccount: decodeEmailAccountResult,
+    updateAccount: decodeEmailAccountResult,
+    removeAccount: decodeEmailApplyResult,
+    list: decodeEmailListPage,
+    thread: decodeEmailThread,
+    apply: decodeEmailApplyResult,
+    send: decodeEmailSendResult,
+    saveDraft: decodeEmailDraftResult,
+    deleteDraft: decodeEmailSendResult,
+    enhance: decodeEmailEnhanceResult,
+  }),
   routineResults: bridgeGroup(IPC_ENDPOINTS.routineResults, {
     options: decodeRoutineResultOptions,
     destination: decodeRoutineResultDestination,
@@ -1060,8 +1096,13 @@ const openbotApi: OpenBotDesktopApi = {
     listOwnerTransfers: decodeOwnerTransferList,
     acceptOwnerTransfer: decodeAcceptedOwnerTransfer,
     declineOwnerTransfer: decodeVoid,
+    listExtensionSignInRequests: decodeExtensionSignInRequests,
+    answerExtensionSignInRequest: decodeExtensionSignInAnswer,
+    denyExtensionSignInRequest: decodeExtensionSignInDenial,
+    unsnoozeExtensionSignIn: decodeVoid,
     event: decodeCentralAuthState,
     ownerTransfersChanged: decodeVoid,
+    extensionSignInRequestsChanged: decodeVoid,
   }),
   skills: bridgeGroup(IPC_ENDPOINTS.skills, {
     localList: decodeSkillDetails,
@@ -1194,6 +1235,9 @@ const openbotApi: OpenBotDesktopApi = {
     getState: decodeBillingState,
     openPortal: decodeVoid,
     buyStorage: decodeBillingState,
+    previewPlanChange: decodeBillingPlanChangePreview,
+    changePlan: decodeBillingState,
+    requestPlanMove: decodeBillingState,
     getDetails: decodeBillingDetails,
     setDetails: decodeBillingDetails,
   }),
@@ -1564,6 +1608,8 @@ const openbotApi: OpenBotDesktopApi = {
       uninstallAgentSkill: decodeVoid,
       setAgentSkillEnabled: decodeInstalledSkill,
       readGithubSkills: decodeGithubSkillSourceFromMain,
+      listLibrarySkills: decodeLibrarySkillsFromMain,
+      deleteLibrarySkills: decodeVoid,
       addMarketplaceAgent: decodeAddedAgent,
       addTemplateAgent: decodeAddedAgent,
     }),
@@ -1662,6 +1708,8 @@ const openbotApi: OpenBotDesktopApi = {
       openLocalSignIn: decodeVoid,
       finishLocalSignIn: decodeBrowserLocalSignInResult,
       answerHttpSignIn: decodeVoid,
+      changeElementNotes: decodeVoid,
+      takeElementNotes: decodeBrowserElementNotes,
     }),
     sendLiveViewInput: (input) =>
       ipcRenderer.invoke(IPC_ENDPOINTS.browserInput.sendLiveViewInput.channel, input).then(decodeVoid),
