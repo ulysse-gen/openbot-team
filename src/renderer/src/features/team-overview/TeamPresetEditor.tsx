@@ -24,6 +24,7 @@ export function TeamPresetEditor(props: {
     capacity: String(props.preset?.capacity ?? DEFAULT_PRESET_CAPACITY),
   });
   const [confirmRemoval, setConfirmRemoval] = createSignal(false);
+  const presetName = () => props.preset?.name || draft.name.trim() || t("app.team.setup.newPreset");
 
   function submit(event: SubmitEvent): void {
     event.preventDefault();
@@ -42,8 +43,7 @@ export function TeamPresetEditor(props: {
 
   return (
     <form class="team-setup-form" onSubmit={submit}>
-      <label>
-        {t("app.team.setup.presetName")}
+      <SettingsField label={t("app.team.setup.presetName")}>
         <Input
           required
           value={draft.name}
@@ -53,9 +53,8 @@ export function TeamPresetEditor(props: {
             })
           }
         />
-      </label>
-      <label>
-        {t("app.team.setup.instructions")}
+      </SettingsField>
+      <SettingsField label={t("app.team.setup.instructions")}>
         <Textarea
           required
           rows={4}
@@ -66,9 +65,8 @@ export function TeamPresetEditor(props: {
             })
           }
         />
-      </label>
-      <label>
-        {props.capacityLabel ?? t("app.team.setup.capacity")}
+      </SettingsField>
+      <SettingsField label={props.capacityLabel ?? t("app.team.setup.capacity")}>
         <Input
           required
           type="number"
@@ -82,16 +80,16 @@ export function TeamPresetEditor(props: {
             })
           }
         />
-      </label>
+      </SettingsField>
       <Show when={props.managers}>
         {(managers) => (
-          <SettingsField label={t("app.team.setup.reportsTo", { name: props.preset?.name ?? draft.name })}>
+          <SettingsField label={t("app.team.setup.reportsTo", { name: presetName() })}>
             <PresetManagerSelect
               managers={managers()}
               relationships={props.relationships ?? []}
               sourceId={props.preset?.id}
               value={draft.reportsTo}
-              label={t("app.team.setup.reportsTo", { name: props.preset?.name ?? draft.name })}
+              label={t("app.team.setup.reportsTo", { name: presetName() })}
               change={(id) =>
                 setDraft((next) => {
                   next.reportsTo = id;

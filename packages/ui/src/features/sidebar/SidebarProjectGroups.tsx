@@ -1,5 +1,15 @@
-import { Badge, buttonVariants, ContextMenu, Folder, FolderOpen, IconButton, Pencil, UsersRound } from "@openbot/ui";
-import { createEffect, createMemo, createUniqueId, For, Match, Show, Switch } from "solid-js";
+import {
+  ArrowDown,
+  ArrowUp,
+  Badge,
+  BriefcaseBusiness,
+  buttonVariants,
+  ContextMenu,
+  IconButton,
+  Pencil,
+  UsersRound,
+} from "@openbot/ui";
+import { createEffect, createMemo, createSignal, createUniqueId, For, Match, Show, Switch } from "solid-js";
 import { useText } from "../../text";
 import { SidebarAgentRow } from "./SidebarAgentRow";
 import { SidebarChannelRow } from "./SidebarChannelRow";
@@ -172,14 +182,28 @@ function SidebarProjectGroup(props: {
     }
     return ids;
   });
+  const siblings = createMemo(() =>
+    props.projects.filter(
+      (project) => project.parentId === props.project.parentId && project.folderId === props.project.folderId,
+    ),
+  );
+  const siblingIndex = () => siblings().findIndex(({ id }) => id === props.project.id);
+  const manualOrder = () =>
+    (sidebar.props.chatOrder ?? "manual") === "manual" && Boolean(sidebar.props.projectMenu?.moveProject);
+  const canDragReorder = () => manualOrder() && !sidebar.props.compact;
+  const [dropTarget, setDropTarget] = createSignal(false);
   const collapseId = () => `team-project:${props.project.id}`;
   const collapsed = () => sidebar.sectionIsCollapsed(collapseId());
-  const chatIds = createMemo(
-    () => new Set(props.projects.filter(({ id }) => descendants().has(id)).flatMap(({ chatIds }) => chatIds)),
-  );
-  const chatCount = () => chatIds().size;
+  const visibleSubtreeChats = createMemo(() => {
+    const descendantIds = descendants();
+    const owners = props.owners();
+    return sidebar
+      .filteredChats()
+      .filter(({ id }) => [...(owners.get(id) ?? [])].some((owner) => descendantIds.has(owner)));
+  });
+  const chatCount = () => visibleSubtreeChats().length;
   const unreadCount = () =>
-    [...chatIds()].reduce((count, id) => {
+    visibleSubtreeChats().reduce((count, { id }) => {
       const state = sidebar.props.agentStates[id];
       const channelUnread = sidebar.props.channels?.find(({ id: channelId }) => channelId === id)?.unreadCount ?? 0;
       return count + (state?.kind === "unread" ? state.count : 0) + channelUnread;
@@ -229,7 +253,47 @@ function SidebarProjectGroup(props: {
             title={props.project.name}
             aria-controls={bodyId}
             aria-expanded={collapsed() ? "false" : "true"}
+            draggable={canDragReorder() ? "true" : "false"}
+            data-project-drop-target={dropTarget() ? "" : undefined}
             onClick={() => sidebar.props.onToggleSection(collapseId())}
+            onDragStart={(event) => {
+              if (!canDragReorder() || !event.dataTransfer) {
+                event.preventDefault();
+                return;
+              }
+              event.stopPropagation();
+              event.dataTransfer.effectAllowed = "move";
+              event.dataTransfer.setData("application/x-openbot-project", props.project.id);
+            }}
+            onDragOver={(event) => {
+              const transfer = event.dataTransfer;
+              if (!canDragReorder() || !transfer?.types.includes("application/x-openbot-project")) return;
+              event.preventDefault();
+              event.stopPropagation();
+              transfer.dropEffect = "move";
+              setDropTarget(true);
+            }}
+            onDragLeave={(event) => {
+              event.stopPropagation();
+              if (!(event.relatedTarget instanceof Node) || !event.currentTarget.contains(event.relatedTarget))
+                setDropTarget(false);
+            }}
+            onDrop={(event) => {
+              event.preventDefault();
+              event.stopPropagation();
+              setDropTarget(false);
+              const transfer = event.dataTransfer;
+              if (!transfer) return;
+              const projectId = transfer.getData("application/x-openbot-project");
+              if (!projectId || projectId === props.project.id || !canDragReorder()) return;
+              const bounds = event.currentTarget.getBoundingClientRect();
+              sidebar.props.projectMenu?.moveProject?.(
+                projectId,
+                props.project.id,
+                event.clientY < bounds.top + bounds.height / 2 ? "before" : "after",
+              );
+            }}
+            onDragEnd={() => setDropTarget(false)}
           >
             <span class="sidebar-section-name">{props.project.name}</span>
             <Show when={collapsed() && chatCount() > 0}>
@@ -247,11 +311,7 @@ function SidebarProjectGroup(props: {
               </Show>
               <Show
                 when={props.project.kind === "team"}
-                fallback={
-                  <Show when={!collapsed()} fallback={<Folder class="sidebar-folder-icon size-4" aria-hidden="true" />}>
-                    <FolderOpen class="sidebar-folder-icon size-4" aria-hidden="true" />
-                  </Show>
-                }
+                fallback={<BriefcaseBusiness class="sidebar-folder-icon size-4" aria-hidden="true" />}
               >
                 <UsersRound class="sidebar-folder-icon size-4" aria-hidden="true" />
               </Show>
@@ -263,6 +323,29 @@ function SidebarProjectGroup(props: {
                 <Pencil class="agent-context-icon size-4" aria-hidden="true" />
                 <span>{t("app.team.setup.openProject")}</span>
               </ContextMenu.Item>
+              <Show when={manualOrder() && siblings().length > 1}>
+                <ContextMenu.Separator />
+                <ContextMenu.Item
+                  disabled={siblingIndex() <= 0}
+                  onSelectAfterClose={() => {
+                    const target = siblings()[siblingIndex() - 1];
+                    if (target) sidebar.props.projectMenu?.moveProject?.(props.project.id, target.id, "before");
+                  }}
+                >
+                  <ArrowUp class="agent-context-icon size-4" aria-hidden="true" />
+                  <span>{t("app.team.setup.moveUp", { name: props.project.name })}</span>
+                </ContextMenu.Item>
+                <ContextMenu.Item
+                  disabled={siblingIndex() < 0 || siblingIndex() >= siblings().length - 1}
+                  onSelectAfterClose={() => {
+                    const target = siblings()[siblingIndex() + 1];
+                    if (target) sidebar.props.projectMenu?.moveProject?.(props.project.id, target.id, "after");
+                  }}
+                >
+                  <ArrowDown class="agent-context-icon size-4" aria-hidden="true" />
+                  <span>{t("app.team.setup.moveDown", { name: props.project.name })}</span>
+                </ContextMenu.Item>
+              </Show>
             </ContextMenu.Content>
           </ContextMenu.Portal>
         </ContextMenu.Root>

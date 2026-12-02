@@ -376,6 +376,12 @@
   font-size: var(--openbot-text-sm);
 }
 
+.team-graph-edit-hint {
+  margin: 0;
+  color: var(--openbot-text-muted);
+  font-size: var(--openbot-text-sm);
+}
+
 .team-graph-legend span {
   display: inline-flex;
   align-items: center;
@@ -497,6 +503,10 @@
 .team-graph-node small {
   color: var(--openbot-text-muted);
   font-size: var(--openbot-text-sm);
+  line-height: 1.2;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .team-graph-empty {

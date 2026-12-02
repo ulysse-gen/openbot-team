@@ -36,6 +36,11 @@ import {
   writeTeamSetup,
 } from "./team-setup-storage";
 
+type ProjectDetailsDraft = Pick<TeamProject, "name" | "repository" | "instructions" | "parentId" | "folderId">;
+const projectDetailsDrafts = new Map<string, Partial<ProjectDetailsDraft>>();
+const projectDetailsDraftKey = (storageKey: string, project: TeamProject) =>
+  JSON.stringify([storageKey, project.serverId, project.id]);
+
 export function TeamSetupView(props: { section: "projects" | "presets" }) {
   const { signedInAccount } = useAuth();
   const { activeServerId } = useServers();
@@ -238,6 +243,7 @@ function TeamSetupWorkspace(props: {
                         </Button>
                       </header>
                       <ProjectPresets
+                        storageKey={props.storageKey}
                         project={() => currentProject()}
                         projects={projects()}
                         globalPresets={setup()?.globalPresets ?? []}
@@ -302,6 +308,7 @@ function TeamSetupWorkspace(props: {
                     .map((entry) => (entry.parentId === project.id ? { ...entry, parentId: project.parentId } : entry)),
                 }))
               ) {
+                projectDetailsDrafts.delete(projectDetailsDraftKey(props.storageKey, project));
                 setPendingRemoval(undefined);
               }
             }}
@@ -366,7 +373,8 @@ function PresetList(props: {
           {(preset) => (
             <li class="team-setup-heading">
               <span>
-                {preset.name} <span class="team-setup-count">×{preset.capacity}</span>
+                {preset.name}{" "}
+                <span class="team-setup-count">{t("app.team.setup.capacityValue", { count: preset.capacity })}</span>
               </span>
               <Button
                 type="button"
@@ -401,6 +409,7 @@ function PresetList(props: {
 }
 
 function ProjectPresets(props: {
+  storageKey: string;
   project: () => TeamProject | undefined;
   projects: TeamProject[];
   globalPresets: AgentPreset[];
@@ -446,7 +455,14 @@ function ProjectPresets(props: {
   return (
     <div class="team-setup-project">
       <Show when={props.project()}>
-        {(project) => <ProjectDetails project={project()} projects={props.projects} save={props.save} />}
+        {(project) => (
+          <ProjectDetails
+            storageKey={props.storageKey}
+            project={project()}
+            projects={props.projects}
+            save={props.save}
+          />
+        )}
       </Show>
       <TeamProjectMembers
         members={props.project()?.members ?? []}
@@ -551,6 +567,7 @@ function ProjectPresets(props: {
 }
 
 function ProjectDetails(props: {
+  storageKey: string;
   project: TeamProject;
   projects: TeamProject[];
   save: (update: (project: TeamProject) => TeamProject) => boolean;
@@ -573,8 +590,15 @@ function ProjectDetails(props: {
   const parentName = (id: string) =>
     props.projects.find((project) => project.id === id)?.name ?? t("app.team.setup.topLevel");
   type TextFields = Pick<TeamProject, "name" | "repository" | "instructions">;
-  type Details = TextFields & Pick<TeamProject, "parentId" | "folderId">;
-  const [draft, setDraft] = createStore<Partial<Details>>({});
+  const draftKey = projectDetailsDraftKey(props.storageKey, props.project);
+  const [draft, setDraft] = createStore<Partial<ProjectDetailsDraft>>({
+    ...(projectDetailsDrafts.get(draftKey) ?? {}),
+  });
+  const updateDraft = (update: (draft: Partial<ProjectDetailsDraft>) => void) =>
+    setDraft((next) => {
+      update(next);
+      projectDetailsDrafts.set(draftKey, { ...next });
+    });
   const field = (key: keyof TextFields) => draft[key] ?? props.project[key];
 
   function submit(event: SubmitEvent): void {
@@ -588,9 +612,14 @@ function ProjectDetails(props: {
         ...(draft.repository === undefined ? {} : { repository: draft.repository.trim() }),
         ...(draft.instructions === undefined ? {} : { instructions: draft.instructions }),
         ...(draft.parentId === undefined ? {} : { parentId: draft.parentId }),
-        ...(draft.folderId === undefined ? {} : { folderId: draft.folderId }),
+        ...(pickedParent() !== null
+          ? { folderId: null }
+          : draft.folderId === undefined
+            ? {}
+            : { folderId: draft.folderId }),
       }))
     ) {
+      projectDetailsDrafts.delete(draftKey);
       setDraft((next) => {
         delete next.name;
         delete next.repository;
@@ -612,7 +641,7 @@ function ProjectDetails(props: {
           required
           value={field("name")}
           onInput={(event) =>
-            setDraft((next) => {
+            updateDraft((next) => {
               next.name = event.currentTarget.value;
             })
           }
@@ -623,7 +652,7 @@ function ProjectDetails(props: {
           <Input
             value={field("repository")}
             onInput={(event) =>
-              setDraft((next) => {
+              updateDraft((next) => {
                 next.repository = event.currentTarget.value;
               })
             }
@@ -635,7 +664,7 @@ function ProjectDetails(props: {
           rows={3}
           value={field("instructions")}
           onInput={(event) =>
-            setDraft((next) => {
+            updateDraft((next) => {
               next.instructions = event.currentTarget.value;
             })
           }
@@ -649,8 +678,9 @@ function ProjectDetails(props: {
             value={pickedParent() ?? parentRoot}
             onChange={(value) => {
               if (value && value !== (pickedParent() ?? parentRoot) && parentOptions().includes(value)) {
-                setDraft((next) => {
+                updateDraft((next) => {
                   next.parentId = value === parentRoot ? null : value;
+                  if (next.parentId !== null) next.folderId = null;
                 });
               }
             }}
@@ -663,7 +693,7 @@ function ProjectDetails(props: {
           </Select>
         </div>
       </Show>
-      <Show when={sidebarLayout().sections.length > 0}>
+      <Show when={pickedParent() === null && sidebarLayout().sections.length > 0}>
         <div class="team-setup-actions">
           <span>{t("app.team.graph.folder")}</span>
           <Select<string>
@@ -671,7 +701,7 @@ function ProjectDetails(props: {
             value={folderOptions().includes(pickedFolder() ?? root) ? (pickedFolder() ?? root) : root}
             onChange={(value) => {
               if (value && value !== (pickedFolder() ?? root)) {
-                setDraft((next) => {
+                updateDraft((next) => {
                   next.folderId = value === root ? null : value;
                 });
               }
@@ -686,6 +716,11 @@ function ProjectDetails(props: {
         </div>
       </Show>
       <div class="team-setup-actions">
+        <Show when={Object.keys(draft).length > 0}>
+          <span class="team-setup-count" role="status">
+            {t("server.settings.unsavedChanges")}
+          </span>
+        </Show>
         <Button
           type="submit"
           size="sm"
@@ -721,7 +756,7 @@ function ProjectInstructions(props: {
   return (
     <details>
       <summary>
-        {props.name} · ×{props.assignment?.capacity ?? 1}
+        {props.name} · {t("app.team.setup.capacityValue", { count: props.assignment?.capacity ?? 1 })}
       </summary>
       <form
         class="team-setup-form"

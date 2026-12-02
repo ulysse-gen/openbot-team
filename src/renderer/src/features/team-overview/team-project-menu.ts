@@ -113,6 +113,50 @@ export function createProjectMenu(
         channelIds.splice(destination, 0, id);
         return { ...project, channelIds };
       }, projectId),
+    moveProject: (projectId, targetProjectId, placement) => {
+      try {
+        const storageKey = key();
+        const setup = readTeamSetup(storageKey);
+        const source = setup.projects.find((project) => project.id === projectId && project.serverId === serverId());
+        const target = setup.projects.find(
+          (project) => project.id === targetProjectId && project.serverId === serverId(),
+        );
+        if (
+          !source ||
+          !target ||
+          source.id === target.id ||
+          source.parentId !== target.parentId ||
+          source.folderId !== target.folderId
+        )
+          return;
+        const siblings = setup.projects.filter(
+          (project) =>
+            project.serverId === serverId() &&
+            project.parentId === source.parentId &&
+            project.folderId === source.folderId,
+        );
+        const reordered = siblings.filter((project) => project.id !== source.id);
+        const targetIndex = reordered.findIndex((project) => project.id === target.id);
+        if (targetIndex < 0) return;
+        reordered.splice(targetIndex + (placement === "after" ? 1 : 0), 0, source);
+        let nextIndex = 0;
+        const projects = setup.projects.map((project) => {
+          if (
+            project.serverId === serverId() &&
+            project.parentId === source.parentId &&
+            project.folderId === source.folderId
+          ) {
+            const replacement = reordered[nextIndex];
+            nextIndex += 1;
+            return replacement ?? project;
+          }
+          return project;
+        });
+        writeTeamSetup(storageKey, { ...setup, projects }, serverId());
+      } catch (failure) {
+        reportFailure(failure);
+      }
+    },
     entries: (chat) =>
       (data()?.projects ?? [])
         .filter((project) => project.serverId === serverId())

@@ -3,8 +3,8 @@ import { type ProjectReportingMember, projectChart } from "./team-project-member
 import type { TeamProject } from "./team-setup-storage";
 
 export const TEAM_NODE_WIDTH = 192;
-export const TEAM_NODE_HEIGHT = 52;
-const ROW = 80;
+export const TEAM_NODE_HEIGHT = 88;
+const ROW = 112;
 const COLUMN = 270;
 const INSET = 24;
 const PROJECT_GAP = 32;

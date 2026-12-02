@@ -64,6 +64,17 @@ export function TeamGraph(props: {
 
   const agentNames = createMemo(() => new Map(agentList().map(({ id, name }) => [id, name])));
   const channelNames = createMemo(() => new Map(channels.state.channels.map(({ id, name }) => [id, name])));
+  const rawProjects = () => (data()?.projects ?? []).filter((project) => project.serverId === serverId());
+  const rootFolderForProject = (projectId: string): string | null => {
+    const byId = new Map(rawProjects().map((project) => [project.id, project]));
+    let project = byId.get(projectId);
+    const visited = new Set<string>();
+    while (project?.parentId && !visited.has(project.id)) {
+      visited.add(project.id);
+      project = byId.get(project.parentId);
+    }
+    return project?.folderId ?? null;
+  };
   const agents = (id: string) => agentNames().get(id) ?? t("app.team.setup.unavailableAgent");
   const channel = (id: string) => channelNames().get(id) ?? t("app.team.setup.unavailableChannel");
   const preset = (id: string) =>
@@ -85,11 +96,13 @@ export function TeamGraph(props: {
   });
 
   const projects = createMemo(() => {
-    const list = (data()?.projects ?? []).filter((project) => project.serverId === serverId());
+    const list = rawProjects();
     if (sort() === "name") return list.sort((a, b) => a.name.localeCompare(b.name));
     if (sort() === "folder")
       return list.sort(
-        (a, b) => folderNames()(a.folderId).localeCompare(folderNames()(b.folderId)) || a.name.localeCompare(b.name),
+        (a, b) =>
+          folderNames()(rootFolderForProject(a.id)).localeCompare(folderNames()(rootFolderForProject(b.id))) ||
+          a.name.localeCompare(b.name),
       );
     return list;
   });
@@ -98,7 +111,7 @@ export function TeamGraph(props: {
       agent: agents,
       channel,
       preset,
-      folder: (id) => folderNames()(projects().find((project) => project.id === id)?.folderId ?? null),
+      folder: (id) => folderNames()(rootFolderForProject(id)),
     }),
   );
 
@@ -145,7 +158,11 @@ export function TeamGraph(props: {
       if (parentId !== null && !canNestProject(available, projectId, parentId)) return setup;
       return {
         ...setup,
-        projects: setup.projects.map((project) => (project.id === projectId ? { ...project, parentId } : project)),
+        projects: setup.projects.map((project) =>
+          project.id === projectId
+            ? { ...project, parentId, ...(parentId === null ? {} : { folderId: null }) }
+            : project,
+        ),
       };
     });
   }
@@ -162,6 +179,10 @@ export function TeamGraph(props: {
           members: project.members.map((member) =>
             member.agentId === agentId ? { ...member, reportsTo: managerId } : member,
           ),
+          presets: project.presets.map((entry) => (entry.id === agentId ? { ...entry, reportsTo: managerId } : entry)),
+          globalPresets: project.globalPresets.map((entry) =>
+            entry.presetId === agentId ? { ...entry, reportsTo: managerId } : entry,
+          ),
         };
       }),
     }));
@@ -169,8 +190,22 @@ export function TeamGraph(props: {
 
   function fit(): void {
     if (!viewport) return;
-    setScale(Math.max(0.35, Math.min(1, viewport.clientWidth / graph().width)));
+    setScale(
+      Math.max(0.25, Math.min(1.6, viewport.clientWidth / graph().width, viewport.clientHeight / graph().height)),
+    );
     viewport.scrollTo({ left: 0, top: 0 });
+  }
+
+  function siblingPosition(projectId: string): { index: number; total: number } {
+    const project = projects().find((entry) => entry.id === projectId);
+    if (!project) return { index: -1, total: 0 };
+    const siblings = projects().filter(
+      (entry) =>
+        entry.serverId === project.serverId &&
+        entry.parentId === project.parentId &&
+        entry.folderId === project.folderId,
+    );
+    return { index: siblings.findIndex((entry) => entry.id === projectId), total: siblings.length };
   }
 
   const focusLabel = (id: string) =>
@@ -214,13 +249,14 @@ export function TeamGraph(props: {
           <span>{t("app.team.graph.reporting")}</span>
           <span>{t("app.team.graph.nesting")}</span>
         </div>
+        <p class="team-graph-edit-hint">{t("app.team.graph.editHint")}</p>
         <div class="team-graph-zoom">
           <IconButton
             size="icon-sm"
             variant="ghost"
             label={t("workflow.canvas.zoom.out")}
-            disabled={scale() <= 0.35}
-            onClick={() => setScale(Math.max(0.35, scale() - 0.15))}
+            disabled={scale() <= 0.25}
+            onClick={() => setScale(Math.max(0.25, scale() - 0.15))}
           >
             <Minus />
           </IconButton>
@@ -318,6 +354,15 @@ export function TeamGraph(props: {
                       const reportingText = reportsToId
                         ? t("app.team.graph.reportsToNamed", { name: managerName ?? reportsToId })
                         : t("app.team.graph.reportsToProject");
+                      const assignmentCapacity =
+                        node.kind === "preset"
+                          ? (lane.project.presets.find(({ id }) => id === node.sourceId)?.capacity ??
+                            lane.project.globalPresets.find(({ presetId }) => presetId === node.sourceId)?.capacity)
+                          : undefined;
+                      const capacityText =
+                        assignmentCapacity === undefined
+                          ? undefined
+                          : t("app.team.setup.capacityValue", { count: assignmentCapacity });
                       const open = () => {
                         if (isGroup(node.kind)) props.openProject(node.sourceId);
                         else if (node.kind === "agent" && agentNames().has(node.sourceId))
@@ -336,8 +381,8 @@ export function TeamGraph(props: {
                             type="button"
                             class="team-graph-node"
                             data-kind={node.kind}
-                            title={node.label}
-                            aria-label={`${node.label}, ${t(NODE_LABELS[node.kind])}, ${t("app.team.graph.inProject", { name: lane.project.name })}${completedInstance ? `, ${t("app.team.graph.completedAgent")}` : ""}${node.kind === "agent" || node.kind === "preset" ? `, ${reportingText}` : ""}`}
+                            title={`${node.label}${node.kind === "preset" && capacityText ? ` · ${capacityText}` : ""}${node.kind === "agent" || node.kind === "preset" ? ` · ${reportingText}` : ""}`}
+                            aria-label={`${node.label}, ${t(NODE_LABELS[node.kind])}, ${t("app.team.graph.inProject", { name: lane.project.name })}${completedInstance ? `, ${t("app.team.graph.completedAgent")}` : ""}${node.kind === "preset" && capacityText ? `, ${capacityText}` : ""}${node.kind === "agent" || node.kind === "preset" ? `, ${reportingText}` : ""}`}
                             style={{
                               left: `${node.x}px`,
                               top: `${node.y}px`,
@@ -352,12 +397,16 @@ export function TeamGraph(props: {
                               <small>
                                 {completedInstance ? t("app.team.graph.completedAgent") : t(NODE_LABELS[node.kind])}
                               </small>
+                              <Show when={capacityText}>{(text) => <small>{text()}</small>}</Show>
+                              <Show when={node.kind === "agent" || node.kind === "preset"}>
+                                <small>{reportingText}</small>
+                              </Show>
                             </span>
                           </ContextMenu.Trigger>
                           <ContextMenu.Portal>
                             <ContextMenu.Content class="agent-context-menu">
                               <ContextMenu.Item onSelectAfterClose={open}>{t("common.open")}</ContextMenu.Item>
-                              <Show when={node.kind === "agent"}>
+                              <Show when={node.kind === "agent" || node.kind === "preset"}>
                                 <ContextMenu.Sub>
                                   <ContextMenu.SubTrigger>
                                     <span>{t("app.team.graph.setManager")}</span>
@@ -371,12 +420,7 @@ export function TeamGraph(props: {
                                       <ContextMenu.Item
                                         onSelectAfterClose={() => setManager(lane.project.id, node.sourceId, null)}
                                       >
-                                        <Show
-                                          when={
-                                            !lane.project.members.find((member) => member.agentId === node.sourceId)
-                                              ?.reportsTo
-                                          }
-                                        >
+                                        <Show when={reportsToId === null}>
                                           <Check class="agent-context-icon size-4" aria-hidden="true" />
                                         </Show>
                                         <span>{t("app.team.setup.projectRoot")}</span>
@@ -396,13 +440,7 @@ export function TeamGraph(props: {
                                               setManager(lane.project.id, node.sourceId, manager.agentId)
                                             }
                                           >
-                                            <Show
-                                              when={
-                                                projectReportingLinks(lane.project).find(
-                                                  (member) => member.agentId === node.sourceId,
-                                                )?.reportsTo === manager.agentId
-                                              }
-                                            >
+                                            <Show when={reportsToId === manager.agentId}>
                                               <Check class="agent-context-icon size-4" aria-hidden="true" />
                                             </Show>
                                             <span>
@@ -432,7 +470,10 @@ export function TeamGraph(props: {
                                       aria-label={t("app.team.setup.parentGroup")}
                                     >
                                       <ContextMenu.Item onSelectAfterClose={() => setParent(node.sourceId, null)}>
-                                        {t("app.team.setup.topLevel")}
+                                        <Show when={lane.project.parentId === null}>
+                                          <Check class="agent-context-icon size-4" aria-hidden="true" />
+                                        </Show>
+                                        <span>{t("app.team.setup.topLevel")}</span>
                                       </ContextMenu.Item>
                                       <For
                                         each={projects().filter((entry) =>
@@ -443,7 +484,10 @@ export function TeamGraph(props: {
                                           <ContextMenu.Item
                                             onSelectAfterClose={() => setParent(node.sourceId, parent.id)}
                                           >
-                                            {parent.name}
+                                            <Show when={lane.project.parentId === parent.id}>
+                                              <Check class="agent-context-icon size-4" aria-hidden="true" />
+                                            </Show>
+                                            <span>{parent.name}</span>
                                           </ContextMenu.Item>
                                         )}
                                       </For>
@@ -451,10 +495,19 @@ export function TeamGraph(props: {
                                   </ContextMenu.Portal>
                                 </ContextMenu.Sub>
                                 <Show when={sort() === "manual"}>
-                                  <ContextMenu.Item onSelect={() => move(node.sourceId, -1)}>
+                                  <ContextMenu.Item
+                                    disabled={siblingPosition(node.sourceId).index <= 0}
+                                    onSelect={() => move(node.sourceId, -1)}
+                                  >
                                     {t("app.team.graph.moveUp")}
                                   </ContextMenu.Item>
-                                  <ContextMenu.Item onSelect={() => move(node.sourceId, 1)}>
+                                  <ContextMenu.Item
+                                    disabled={
+                                      siblingPosition(node.sourceId).index < 0 ||
+                                      siblingPosition(node.sourceId).index >= siblingPosition(node.sourceId).total - 1
+                                    }
+                                    onSelect={() => move(node.sourceId, 1)}
+                                  >
                                     {t("app.team.graph.moveDown")}
                                   </ContextMenu.Item>
                                 </Show>

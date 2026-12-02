@@ -53,6 +53,7 @@ export interface SidebarProjectMenu {
   setGrouped(grouped: boolean): void;
   open(projectId: string): void;
   move(projectId: string, chatId: string, direction: -1 | 1): void;
+  moveProject?(projectId: string, targetProjectId: string, placement: "before" | "after"): void;
   entries(chat: { kind: "agent" | "channel"; id: string }): { id: string; name: string; included: boolean }[];
   toggle(projectId: string, chat: { kind: "agent" | "channel"; id: string }): void;
 }

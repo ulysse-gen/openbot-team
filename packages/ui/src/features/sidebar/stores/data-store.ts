@@ -67,7 +67,30 @@ export function createSidebarDataStore(deps: {
   });
   const listFiltered = createMemo(() => sidebarListFilterIsSet(listFilter()));
   const projectChatIds = createMemo(() => {
-    return new Map((props.projectMenu?.projects() ?? []).map(({ id, chatIds }) => [id, chatIds]));
+    const projects = props.projectMenu?.projects() ?? [];
+    const byId = new Map(projects.map((project) => [project.id, project]));
+    const children = new Map<string, string[]>();
+    for (const project of projects) {
+      if (!project.parentId || !byId.has(project.parentId)) continue;
+      children.set(project.parentId, [...(children.get(project.parentId) ?? []), project.id]);
+    }
+    return new Map(
+      projects.map(({ id }) => {
+        const chatIds = new Set<string>();
+        const visited = new Set<string>();
+        const pending = [id];
+        while (pending.length > 0) {
+          const currentId = pending.pop();
+          if (!currentId || visited.has(currentId)) continue;
+          visited.add(currentId);
+          const project = byId.get(currentId);
+          if (!project) continue;
+          for (const chatId of project.chatIds) chatIds.add(chatId);
+          for (const childId of children.get(currentId) ?? []) pending.push(childId);
+        }
+        return [id, [...chatIds]] as const;
+      }),
+    );
   });
   const groupedProjects = () => props.projectMenu?.grouped() === true && !listFiltered();
   const groupedChatIds = createMemo(() => new Set([...projectChatIds().values()].flat()));
