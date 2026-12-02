@@ -1,4 +1,6 @@
 import {
+  AGENT_MODEL_INPUTS,
+  type AgentModelInput,
   type AgentProviderId,
   isAgentProvider,
   PROVIDER_USAGE_RESET_OUTCOMES,
@@ -204,6 +206,7 @@ export interface ModelListResponse {
     serviceTiers?: Array<{ id: string; name?: string }>;
     additionalSpeedTiers?: string[];
     steersTurns?: boolean;
+    inputs?: AgentModelInput[];
   }>;
 }
 
@@ -235,6 +238,11 @@ export function decodeModelListResponse(value: unknown): ModelListResponse {
         : {}),
       ...(Array.isArray(item.additionalSpeedTiers)
         ? { additionalSpeedTiers: item.additionalSpeedTiers.filter(isString) }
+        : {}),
+      ...(Array.isArray(item.inputs)
+        ? {
+            inputs: item.inputs.filter((input): input is AgentModelInput => isOneOf(AGENT_MODEL_INPUTS, input)),
+          }
         : {}),
       ...(Array.isArray(item.supportedReasoningEfforts)
         ? {

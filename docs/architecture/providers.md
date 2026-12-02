@@ -2079,9 +2079,15 @@ requests map to OpenBot's approval cards.
 
 The client starts a private settings file in the provider state directory with plugins off, the
 session database in that directory, and MCP on. It gives ZCode OpenBot's local MCP bridge, so the
-agent gets the OpenBot tools, and the workspace MCP servers. The model list is GLM-5.4, GLM-5.3,
-GLM-5.3-Flash, GLM-5.3-FlashX, GLM-5.2, GLM-5.1, GLM-5, GLM-4.7 and GLM-4.6. The client sends the
-selected model with `session/setModel` when it differs from the CLI's default.
+agent gets the OpenBot tools, and the workspace MCP servers. The model list comes from the signed-in
+account's ZCode registry: the client opens a temporary deferred session, closes it, and maps each
+model's context window, output limit, input modalities, reasoning levels and default effort. With
+ZCode 0.18 that is GLM-5.4, GLM-5.3, GLM-5.3-Flash, GLM-5.2 and GLM-5-Turbo, and newer registry
+models appear without an OpenBot release. The client sends the selected model and reasoning level
+together in `session/send`'s `modelSelection`, so a level is always present, and sends images as
+local attachments only for models whose registry entry supports them. `session/compact` waits for
+its background turn while the client hides that turn from the thread. Token usage updates both the
+usage report and the context meter.
 
 Usage comes from the same login: `zcode-usage.ts` reads `oauth:zai:access_token` (or the BigModel
 token) from `~/.zcode/v2/credentials.json`, decrypts it with the OS keyring entry that ZCode uses
