@@ -21,6 +21,19 @@ earlier briefing.
   confident it would pass review before creating it. No drafts, no partial
   pull requests to gather early feedback.
 
+## Branch and worktree names
+
+- Branches: `{type}/{slug}`. Type is a clear category — `feature`, `fix`, `hotfix`, `chore`,
+  or a similar obvious one (`docs`, `test`, `refactor`, `review`). Slug is short, lowercase,
+  hyphen-separated, and describes the work: `fix/agent-list-duplicates`,
+  `feature/offline-presets`. `main` and `fork/main` are exempt. New work follows this rule;
+  branches already in progress keep their names.
+- Worktrees: `.worktrees/{type}-{slug}` — the branch name with `/` replaced by `-`, so it is
+  one safe path segment with no spaces: branch `fix/agent-list-duplicates` lives in
+  `.worktrees/fix-agent-list-duplicates`.
+- `changelog.d` files keep upstream's naming: named after the branch, with `-` for `/`
+  (`changelog.d/fix-agent-list-duplicates.md`).
+
 ## Branches
 
 - When a pull request is merged, confirm with Ulysse whether the branch is
