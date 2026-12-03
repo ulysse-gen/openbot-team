@@ -260,7 +260,7 @@ const Settings = createSimpleContext({
         const result = retrySlashCommandAutoConfirm(requestId);
         setGeneralSettings((current) => ({
           ...current,
-          slashCommandAutoConfirm: slashCommandAutoConfirm(),
+          slashCommandAutoConfirm: readSlashCommandAutoConfirm(),
         }));
         if (!result.saved) showSlashSaveFailure(enabled, result.requestId);
       });
@@ -268,7 +268,7 @@ const Settings = createSimpleContext({
 
     function persistSlashCommandAutoConfirm(enabled: boolean): void {
       const result = setSlashCommandAutoConfirm(enabled);
-      setGeneralSettings((current) => ({ ...current, slashCommandAutoConfirm: slashCommandAutoConfirm() }));
+      setGeneralSettings((current) => ({ ...current, slashCommandAutoConfirm: readSlashCommandAutoConfirm() }));
       if (!result.saved) showSlashSaveFailure(enabled, result.requestId);
     }
 

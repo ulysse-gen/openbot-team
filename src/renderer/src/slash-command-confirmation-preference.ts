@@ -130,7 +130,7 @@ export function useSlashCommandAutoConfirmStatus(): () => SlashCommandAutoConfir
 }
 
 export function readSlashCommandAutoConfirm(): boolean {
-  return preference.read();
+  return preference.getState().enabled;
 }
 
 export function setSlashCommandAutoConfirm(value: boolean): SlashCommandAutoConfirmWriteResult {

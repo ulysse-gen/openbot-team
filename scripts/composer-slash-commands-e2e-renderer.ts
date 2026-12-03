@@ -1,6 +1,7 @@
 import type { DraftAttachment } from "@openbot/contracts/ipc";
 import type { SlashCommand, SlashCommandRegistry } from "@openbot/contracts/slash-commands";
 import { currentText } from "@openbot/ui/text";
+import { flush } from "solid-js";
 import { createChatSlashCommands } from "../apps/mobile/src/features/chat/model/slash-commands";
 import { dictatedOriginAfterWrite } from "../apps/mobile/src/features/chat/model/voice-dictation";
 import {
@@ -29,7 +30,12 @@ import {
 } from "../src/renderer/src/preview/fixtures";
 import {
   createSlashCommandAutoConfirmPreference,
+  readSlashCommandAutoConfirm,
+  retrySlashCommandAutoConfirm,
   type SlashCommandAutoConfirmState,
+  setSlashCommandAutoConfirm,
+  useSlashCommandAutoConfirm,
+  useSlashCommandAutoConfirmStatus,
 } from "../src/renderer/src/slash-command-confirmation-preference";
 
 const { t, errorMessage } = currentText();
@@ -903,6 +909,106 @@ const newerDesktopChoiceSupersedesRetry =
   desktopPublished.enabled &&
   !desktopPublished.unsavedDisable;
 
+const desktopSingleton = (() => {
+  const singletonKey = "openbot:slash-command-auto-confirm";
+  let failWrite: string | null = null;
+  let failRemove = false;
+  const realSetItem = Storage.prototype.setItem;
+  const realRemoveItem = Storage.prototype.removeItem;
+  Storage.prototype.setItem = function setItemWithFault(this: Storage, key: string, value: string) {
+    if (key === singletonKey && failWrite === value) throw new Error("singleton write failed");
+    realSetItem.call(this, key, value);
+  };
+  Storage.prototype.removeItem = function removeItemWithFault(this: Storage, key: string) {
+    if (key === singletonKey && failRemove) throw new Error("singleton remove failed");
+    realRemoveItem.call(this, key);
+  };
+  const stored = () => window.localStorage.getItem(singletonKey);
+  const state = () => {
+    flush();
+    return useSlashCommandAutoConfirmStatus()();
+  };
+  const gate = () => {
+    flush();
+    return useSlashCommandAutoConfirm()();
+  };
+  const setFaults = (write: string | null, remove: boolean): void => {
+    failWrite = write;
+    failRemove = remove;
+  };
+  try {
+    setSlashCommandAutoConfirm(false);
+    const optIn = setSlashCommandAutoConfirm(true);
+    const optInPersists = optIn.saved && state().enabled && stored() === "true" && readSlashCommandAutoConfirm();
+
+    setFaults("false", true);
+    const failedDisable = setSlashCommandAutoConfirm(false);
+    const afterFailedDisable = state();
+    const failedDisableEffectiveOff =
+      optInPersists &&
+      !failedDisable.saved &&
+      afterFailedDisable.enabled === false &&
+      afterFailedDisable.unsavedDisable &&
+      afterFailedDisable.failedChoice === false &&
+      gate() === false &&
+      readSlashCommandAutoConfirm() === false &&
+      stored() === "true";
+
+    const stillFailing = retrySlashCommandAutoConfirm(afterFailedDisable.requestId);
+    const retryKeepsWarningWhileFailing =
+      !stillFailing.saved && state().enabled === false && state().unsavedDisable && stored() === "true";
+
+    setFaults(null, false);
+    const retried = retrySlashCommandAutoConfirm(state().requestId);
+    const retryClearsWarning =
+      retried.saved &&
+      state().enabled === false &&
+      !state().unsavedDisable &&
+      stored() === "false" &&
+      readSlashCommandAutoConfirm() === false;
+
+    setSlashCommandAutoConfirm(true);
+    setFaults("false", true);
+    const staleFailure = setSlashCommandAutoConfirm(false);
+    setFaults(null, false);
+    const newerOn = setSlashCommandAutoConfirm(true);
+    const staleRetry = retrySlashCommandAutoConfirm(staleFailure.requestId);
+    const newerChoiceIgnoresStaleRetry =
+      !staleFailure.saved &&
+      newerOn.saved &&
+      staleRetry.saved &&
+      state().enabled &&
+      !state().unsavedDisable &&
+      stored() === "true" &&
+      readSlashCommandAutoConfirm();
+
+    setSlashCommandAutoConfirm(false);
+    setFaults("true", false);
+    const failedOptIn = setSlashCommandAutoConfirm(true);
+    setFaults(null, false);
+    const failedOptInStaysOff =
+      !failedOptIn.saved &&
+      state().enabled === false &&
+      state().failedChoice === true &&
+      stored() === "false" &&
+      readSlashCommandAutoConfirm() === false;
+
+    return {
+      desktopSingletonOptInPersists: optInPersists,
+      desktopSingletonFailedDisableEffectiveOff: failedDisableEffectiveOff,
+      desktopSingletonRetryKeepsWarningWhileFailing: retryKeepsWarningWhileFailing,
+      desktopSingletonRetryClearsWarning: retryClearsWarning,
+      desktopSingletonNewerChoiceIgnoresStaleRetry: newerChoiceIgnoresStaleRetry,
+      desktopSingletonFailedOptInStaysOff: failedOptInStaysOff,
+    };
+  } finally {
+    Storage.prototype.setItem = realSetItem;
+    Storage.prototype.removeItem = realRemoveItem;
+    setFaults(null, false);
+    window.localStorage.removeItem(singletonKey);
+  }
+})();
+
 function deferred<T>() {
   let resolve!: (value: T | PromiseLike<T>) => void;
   const promise = new Promise<T>((res) => {
@@ -1053,6 +1159,7 @@ const preferenceDurability = {
   newerMobileChoiceSupersedesRetry,
   mobileOnThenOffLastChoiceWins,
   mobileOffThenOnLastChoiceWins,
+  ...desktopSingleton,
   passed:
     desktopDefaultOff &&
     desktopInvalidReadDefaultsOff &&
@@ -1066,7 +1173,8 @@ const preferenceDurability = {
     mobileRetryClearsWarningAndReloads &&
     newerMobileChoiceSupersedesRetry &&
     mobileOnThenOffLastChoiceWins &&
-    mobileOffThenOnLastChoiceWins,
+    mobileOffThenOnLastChoiceWins &&
+    Object.values(desktopSingleton).every(Boolean),
 };
 
 const originChecks: Record<string, boolean> = {
