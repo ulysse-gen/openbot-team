@@ -79,6 +79,7 @@ import { createActivityStore } from "./stores/activity-store";
 import { createBrowserStore } from "./stores/browser-store";
 import { createComposerActions } from "./stores/composer-actions";
 import { conversationOwnerId, createComposerStore, currentConversationTarget } from "./stores/composer-store";
+import { createDictatedDraftTracker } from "./stores/dictated-drafts";
 import { createMcpServersStore } from "./stores/mcp-servers-store";
 import { createMessageActions, draftWithPageContext, draftWithPageText } from "./stores/message-actions";
 import { createMessagePinsStore } from "./stores/message-pins-store";
@@ -264,21 +265,7 @@ export function createConversationViewScope(props: ConversationProps) {
   } = controller;
   const drafts = channel ? channelDrafts : agentDrafts;
   const setDrafts = channel ? setChannelDrafts : setAgentDrafts;
-  const dictatedDraftTexts = new Map<string, string>();
-  const trackDictatedDraft = (target: ConversationTarget, text: string): void => {
-    dictatedDraftTexts.set(composerDraftKey(target), text);
-  };
-  const setTrackedDrafts = (
-    update: (current: Record<string, ComposerDraft>) => Record<string, ComposerDraft>,
-  ): void => {
-    setDrafts((current) => {
-      const next = update(current);
-      for (const [key, text] of dictatedDraftTexts) {
-        if (next[key]?.text !== text) dictatedDraftTexts.delete(key);
-      }
-      return next;
-    });
-  };
+  const dictatedDrafts = createDictatedDraftTracker(setDrafts);
   const setScopedComposerError = (error: string | null, targetOverride?: ConversationTarget, cause?: unknown): void => {
     const target = targetOverride ?? currentConversationTarget(props);
     if (!target) return;
@@ -425,7 +412,7 @@ export function createConversationViewScope(props: ConversationProps) {
   const composer = createComposerStore({
     props,
     drafts,
-    setDrafts,
+    setDrafts: dictatedDrafts.setDrafts,
     conversationErrors,
     setConversationErrors,
     composerErrors,
@@ -1079,8 +1066,8 @@ export function createConversationViewScope(props: ConversationProps) {
     setVoiceThreadKey,
     setVoiceLevels,
     drafts,
-    setDrafts: setTrackedDrafts,
-    onDictatedDraft: trackDictatedDraft,
+    setDrafts: dictatedDrafts.setDrafts,
+    onDictatedDraft: dictatedDrafts.note,
     setConversationErrors,
     setComposerError: setScopedComposerError,
     setComposerFocusRequest,
@@ -1393,8 +1380,8 @@ export function createConversationViewScope(props: ConversationProps) {
     attachmentImports: resources.importTargetAgents,
     agentReady: () => agentReady() && !providerUpdateRequired(),
     drafts,
-    setDrafts: setTrackedDrafts,
-    dictatedDraftText: (dispatchTarget) => dictatedDraftTexts.get(composerDraftKey(dispatchTarget)),
+    setDrafts: dictatedDrafts.setDrafts,
+    dictatedDraftText: dictatedDrafts.textAt,
     editingAgentId,
     setEditingAgentId,
     editingServerId,
