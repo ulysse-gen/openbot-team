@@ -144,6 +144,7 @@ export const messages = {
   "composer.error.holdQueued": "Nie udało się wstrzymać wiadomości z kolejki do edycji.",
   "composer.error.cancelEdit": "Nie udało się anulować edycji w kolejce. Spróbuj ponownie.",
   "composer.error.updateQueued": "Nie udało się zaktualizować wiadomości z kolejki. Spróbuj ponownie.",
+  "composer.error.commandFailed": "Nie można było wykonać polecenia. Spróbuj ponownie.",
   "composer.queueEdit.received": "Agent już otrzymał tę wiadomość, więc edycja została zakończona.",
   "composer.queueEdit.receivedKept":
     "Agent już otrzymał tę wiadomość, więc edycja została zakończona. Twoje zmiany nadal są w polu wiadomości.",

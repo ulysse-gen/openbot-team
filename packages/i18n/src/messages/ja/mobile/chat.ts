@@ -213,6 +213,7 @@ export const messages = {
   "mobile.chat.composer.cancelReply": "返信をキャンセル",
   "mobile.chat.composer.messageAgent": "{name} へのメッセージ",
   "mobile.chat.composer.pasteFailed": "貼り付けたテキストを添付できませんでした",
+  "mobile.chat.composer.commandFailed": "コマンドを実行できませんでした。もう一度お試しください。",
   "mobile.chat.voice.listening": "聞き取り中…",
   "mobile.chat.liveVoice.start": "音声会話を開始",
   "mobile.chat.liveVoice.status": "{name} · {phase}",

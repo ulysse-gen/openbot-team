@@ -3,6 +3,7 @@ import { INPUT_LIMITS } from "@openbot/contracts/input-limits";
 import type { ConversationMessage } from "@openbot/contracts/ipc";
 import { markdownPlainText } from "@openbot/contracts/markdown-preview-text";
 import { serializeSelectionInstruction } from "@openbot/contracts/selection-instruction";
+import { matchSlashCommand } from "@openbot/contracts/slash-commands";
 import { type CauseCode, classifyFailure, type FailureProperties } from "@openbot/telemetry";
 import { useQueryClient } from "@tanstack/react-query";
 import { isLiquidGlassAvailable } from "expo-glass-effect";
@@ -94,6 +95,7 @@ import {
 import { type OutboxMessage, outboxChatKey, outboxChatMessage, outboxRowId, outboxTargetKey } from "../model/outbox";
 import type { OutboxDraft, OutboxStore } from "../model/outbox-store";
 import { queueReceiptMessages, queueRowsWithHeldEdit } from "../model/queue-edit-draft";
+import { slashCommands } from "../model/slash-commands";
 import { retainConfirmedAttachments } from "../model/upload-chat-attachments";
 import { voiceAccent, voicePalette } from "../model/voice-palette";
 import { rememberImageDimensions } from "./attachment-preview";
@@ -953,7 +955,7 @@ export function ChatView({
     };
   }, [stopTurn, activeTurnId, target.id, errorMessage, t, failureContext]);
 
-  function sendMessage(value: string): void {
+  function sendMessage(value: string, dictated = false): void {
     if (!canSend) return;
     const body = value.trim();
     const files = attachments.items;
@@ -976,6 +978,33 @@ export function ChatView({
       setDraft("");
       questionForm.answerText(mentionDraft(body).text);
       for (const id of takeEditedMessages()) void outbox.cancel(id);
+      return;
+    }
+
+    const slashCommand =
+      target.kind === "agent" &&
+      !dictated &&
+      files.length === 0 &&
+      !selection &&
+      !replyTarget &&
+      editedMessages.current.size === 0
+        ? matchSlashCommand(slashCommands, body)
+        : null;
+    if (slashCommand) {
+      Keyboard.dismiss();
+      void haptics.impact();
+      setDraft("");
+      void Promise.resolve()
+        .then(() => slashCommand.run({ target: { serverId: target.serverId, agentId: target.id } }))
+        .catch((error: unknown) => {
+          void haptics.notification("error");
+          setSendError({
+            cause: classifyFailure(error),
+            context: failureContext,
+            agentId: target.id,
+            message: errorMessage(error, t("mobile.chat.composer.commandFailed")),
+          });
+        });
       return;
     }
 
@@ -1120,7 +1149,7 @@ export function ChatView({
   }, []);
   const latestSend = useRef(sendMessage);
   latestSend.current = sendMessage;
-  const send = useCallback((value: string) => latestSend.current(value), []);
+  const send = useCallback((value: string, dictated?: boolean) => latestSend.current(value, dictated), []);
   const latestKeepWorking = useRef(() => {});
   latestKeepWorking.current = () => {
     if (writable) deliver(t("mobile.chat.keepWorkingMessage"), null, []);

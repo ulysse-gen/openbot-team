@@ -145,6 +145,7 @@ export const messages = {
   "composer.error.cancelEdit": "Die Bearbeitung der Warteschlange konnte nicht abgebrochen werden. Versuche es erneut.",
   "composer.error.updateQueued":
     "Die Nachricht in der Warteschlange konnte nicht aktualisiert werden. Versuche es erneut.",
+  "composer.error.commandFailed": "Der Befehl konnte nicht ausgeführt werden. Versuche es erneut.",
   "composer.queueEdit.received": "Der Agent hat diese Nachricht schon erhalten. Deine Bearbeitung ist beendet.",
   "composer.queueEdit.receivedKept":
     "Der Agent hat diese Nachricht schon erhalten. Deine Bearbeitung ist beendet. Deine Änderungen stehen noch im Nachrichtenfeld.",

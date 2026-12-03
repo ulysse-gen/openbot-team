@@ -73,6 +73,7 @@ import {
   workspaceAgentOfPath,
 } from "./quoted-text";
 import type { SkillSuggestionSaveResult } from "./SkillSuggestionChatCard";
+import { slashCommands } from "./slash-commands";
 import { createActivityStore } from "./stores/activity-store";
 import { createBrowserStore } from "./stores/browser-store";
 import { createComposerActions } from "./stores/composer-actions";
@@ -1082,7 +1083,8 @@ export function createConversationViewScope(props: ConversationProps) {
     },
     hooks: {
       saveEdit: (...args) => actions.saveQueuedMessageEdit(...args),
-      submit: (...args) => actions.submitMessage(...args),
+      submit: (draft, targetOverride, submittedSnapshot, dictated) =>
+        actions.submitMessage(draft, targetOverride, submittedSnapshot, undefined, false, false, dictated),
       restoreTranscript: (...args) => composer.restoreVoiceTranscript(...args),
     },
     thread: {
@@ -1418,6 +1420,7 @@ export function createConversationViewScope(props: ConversationProps) {
     attachmentPicker: () => attachmentPicker,
     promptComposerAnswer: composerPromptAnswer,
     holdForUnsavedKey,
+    slashCommands: () => slashCommands,
   });
   const {
     updateTeamTyping,

@@ -143,6 +143,7 @@ export const messages = {
   "composer.error.holdQueued": "Impossibile bloccare il messaggio in coda per modificarlo.",
   "composer.error.cancelEdit": "Impossibile annullare la modifica della coda. Riprova.",
   "composer.error.updateQueued": "Impossibile aggiornare il messaggio in coda. Riprova.",
+  "composer.error.commandFailed": "Impossibile eseguire il comando. Riprova.",
   "composer.queueEdit.received": "L’agente ha già ricevuto questo messaggio, quindi la modifica è terminata.",
   "composer.queueEdit.receivedKept":
     "L’agente ha già ricevuto questo messaggio, quindi la modifica è terminata. Le tue modifiche sono ancora nella casella del messaggio.",

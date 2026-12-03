@@ -47,6 +47,7 @@ interface VoiceSubmitHooks {
     draftOverride?: ComposerDraft,
     targetOverride?: ConversationTarget,
     submittedSnapshot?: ComposerDraft,
+    dictated?: boolean,
   ) => Promise<boolean>;
   restoreTranscript: (target: ConversationTarget, transcript: string) => void;
 }
@@ -452,7 +453,7 @@ export function createVoiceStore(deps: VoiceStoreDeps) {
             submitRequest.draft,
           );
         } else {
-          delivered = await deps.hooks.submit(transcribedDraft, target, submitRequest.draft);
+          delivered = await deps.hooks.submit(transcribedDraft, target, submitRequest.draft, true);
         }
         if (!delivered) {
           if (spokenReply) forgetDictatedMessage(target);

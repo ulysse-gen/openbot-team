@@ -135,7 +135,7 @@ interface ChatComposerProps {
   muted: ViewStyle["backgroundColor"];
   raised: ViewStyle["backgroundColor"];
   onChangeDraft: (value: string) => void;
-  onSend: (text: string) => void;
+  onSend: (text: string, dictated?: boolean) => void;
   onStop?: () => void;
   keyboardProgress: SharedValue<number>;
   menuOpen?: boolean;
@@ -675,11 +675,11 @@ export const ChatComposer = memo(function ChatComposer({
   const accentGlyph =
     dark && (voiceAccent?.lightGlyph ?? true) ? String(foreground) : (voiceAccent?.glyph ?? String(actionForeground));
 
-  function sendAndCloseField(text: string): void {
+  function sendAndCloseField(text: string, dictated?: boolean): void {
     const input = inputRef.current;
     const fieldFocused = input?.isFocused() ?? false;
     if (!sendGate.submit(fieldFocused)) return;
-    onSend(text);
+    onSend(text, dictated);
     if (fieldFocused) input?.blur();
   }
 
@@ -696,7 +696,7 @@ export const ChatComposer = memo(function ChatComposer({
         return;
       }
       sendGate.edit();
-      sendAndCloseField(text);
+      sendAndCloseField(text, true);
     } finally {
       sendingDictationRef.current = false;
       setSendingDictation(false);

@@ -14,6 +14,7 @@ import {
   LOCAL_SERVER_ID,
   type QueueDelivery,
 } from "@openbot/contracts/ipc";
+import { matchSlashCommand, type SlashCommandRegistry } from "@openbot/contracts/slash-commands";
 import { TEAM_MESSAGE_CLIENT_ID_CAPABILITY } from "@openbot/contracts/team-protocol/current";
 import { isQueueEditRejected, TEAM_QUEUE_EDIT_CAPABILITY } from "@openbot/contracts/team-protocol/queue-edit-v1";
 import type { QuestionPromptComposerAnswer } from "@openbot/ui/components/QuestionPromptBubble";
@@ -163,6 +164,7 @@ export interface ComposerActionsDeps {
   persistQueueEdit: boolean;
   promptComposerAnswer: () => QuestionPromptComposerAnswer | undefined;
   holdForUnsavedKey: (resend: () => void) => boolean;
+  slashCommands?: () => SlashCommandRegistry<ConversationTarget>;
 }
 
 export async function importPastedFiles(
@@ -197,6 +199,9 @@ export async function importPastedFiles(
   });
   return imported;
 }
+
+type ComposerSlashCommands = NonNullable<ComposerActionsDeps["slashCommands"]>;
+type ComposerSlashCommand = ReturnType<ComposerSlashCommands>[number];
 
 export function createComposerActions(deps: ComposerActionsDeps) {
   function storeQueueEdit(edit: StoredQueueEdit): void {
@@ -779,6 +784,29 @@ export function createComposerActions(deps: ComposerActionsDeps) {
     return !deps.currentEditingDeliveryId() && Boolean(promptAnswerFor(deps.currentDraft(), deps.currentTarget()));
   }
 
+  function composerSlashCommand(
+    draft: ComposerDraft,
+    target: ConversationTarget | undefined,
+  ): ComposerSlashCommand | null {
+    if (deps.props.channel || !target || deps.submitting()) return null;
+    if (draft.attachments.length > 0 || draft.replyToMessageId) return null;
+    return matchSlashCommand(deps.slashCommands?.() ?? [], draft.text);
+  }
+
+  async function runComposerSlashCommand(command: ComposerSlashCommand, target: ConversationTarget): Promise<boolean> {
+    stopTeamTyping();
+    deps.setComposerError(null, target);
+    deps.clearConversationError(target);
+    deps.setDrafts((current) => ({ ...current, [composerDraftKey(target)]: EMPTY_DRAFT }));
+    try {
+      await command.run({ target });
+    } catch (error) {
+      deps.setComposerError(errorMessage(error, t("composer.error.commandFailed")), target, error);
+      return false;
+    }
+    return true;
+  }
+
   async function submitMessage(
     draftOverride?: ComposerDraft,
     targetOverride?: ConversationTarget,
@@ -786,6 +814,7 @@ export function createComposerActions(deps: ComposerActionsDeps) {
     voice?: VoiceSend,
     steer = false,
     keyChoiceMade = false,
+    dictated = false,
   ): Promise<boolean> {
     if (deps.attachmentBusy(targetOverride)) return false;
     if (!draftOverride && deps.currentEditingDeliveryId()) {
@@ -809,6 +838,8 @@ export function createComposerActions(deps: ComposerActionsDeps) {
       deps.clearSubmittedDraft(target, submittedSnapshot ?? draft);
       return true;
     }
+    const slashCommand = voice || dictated ? null : composerSlashCommand(draft, target);
+    if (slashCommand && target) return runComposerSlashCommand(slashCommand, target);
     if (!agentId || !target || deps.submitting() || (!text.trim() && draft.attachments.length === 0)) return false;
     const provider =
       deps.props.agent?.id === agentId

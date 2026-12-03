@@ -7,6 +7,7 @@
     "./live-activity-relay": "./src/live-activity-relay.ts",
     "./notification-relay": "./src/notification-relay.ts",
     "./agent-mention-rank": "./src/agent-mention-rank.ts",
+    "./slash-commands": "./src/slash-commands.ts",
     "./agent-providers": "./src/agent-providers.ts",
     "./feedback": "./src/feedback.ts",
     "./agent-welcome": "./src/agent-welcome.ts",

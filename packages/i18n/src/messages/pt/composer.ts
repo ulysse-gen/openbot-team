@@ -142,6 +142,7 @@ export const messages = {
   "composer.error.holdQueued": "Não foi possível reservar a mensagem na fila para edição.",
   "composer.error.cancelEdit": "Não foi possível cancelar a edição da fila. Tente novamente.",
   "composer.error.updateQueued": "Não foi possível atualizar a mensagem na fila. Tente novamente.",
+  "composer.error.commandFailed": "Não foi possível executar o comando. Tente novamente.",
   "composer.queueEdit.received": "O agente já recebeu esta mensagem, então sua edição terminou.",
   "composer.queueEdit.receivedKept":
     "O agente já recebeu esta mensagem, então sua edição terminou. Suas alterações ainda estão na caixa de mensagem.",

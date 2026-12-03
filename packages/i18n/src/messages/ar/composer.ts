@@ -141,6 +141,7 @@ export const messages = {
   "composer.error.holdQueued": "تعذّر تعليق الرسالة في قائمة الانتظار لتعديلها.",
   "composer.error.cancelEdit": "تعذّر إلغاء تعديل قائمة الانتظار. حاول مرة أخرى.",
   "composer.error.updateQueued": "تعذّر تحديث الرسالة في قائمة الانتظار. حاول مرة أخرى.",
+  "composer.error.commandFailed": "تعذّر تنفيذ الأمر. حاول مرة أخرى.",
   "composer.queueEdit.received": "تلقى الوكيل هذه الرسالة بالفعل، لذا انتهى تعديلك.",
   "composer.queueEdit.receivedKept":
     "تلقى الوكيل هذه الرسالة بالفعل، لذا انتهى تعديلك. لا تزال تغييراتك في مربع الرسالة.",
