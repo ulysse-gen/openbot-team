@@ -11,9 +11,11 @@ import { createRoot, createSignal, flush } from "solid-js";
 import { actionToast } from "../src/renderer/src/action-toast";
 import {
   EMPTY_DRAFT,
+  readRecoveredThreadDraftsStrict,
   readStoredThreadQueueEdit,
   type StoredThreadQueueEdit,
   storeThreadQueueEdit,
+  writeRecoveredThreadDrafts,
 } from "../src/renderer/src/features/conversation/composer-draft";
 import { createStableConversationState } from "../src/renderer/src/features/conversation/conversation-controller";
 import { composerDraftKey } from "../src/renderer/src/features/conversation/conversation-keys";
@@ -620,6 +622,24 @@ export async function runSubmitPathChecks(base: ConversationProps): Promise<Reco
     restarted.setThreadDrafts((all) => ({ ...all, thread: { ...EMPTY_DRAFT, text: "retry" } }));
     const retried = await again.send({ onSend: send }, "", "thread");
     checks.unknownSendNeverResendsAfterReload = !retried && hostCalls === 1;
+    const pending = again.pendingSend("thread");
+    const storedBefore = readRecoveredThreadDraftsStrict();
+    checks.unknownContentVisibleForRecovery = Boolean(
+      pending?.text && pending.attachments.some((file) => file.id === "kept"),
+    );
+    const resolved = again.resolvePendingSend("thread", true);
+    await settle();
+    const afterRestore = createStableConversationState({ onTypingChange: () => {} }, true);
+    checks.manualRestoreKeepsNewInputAndDoesNotSend =
+      resolved &&
+      hostCalls === 1 &&
+      afterRestore.threadDrafts().thread?.text.includes("retry") === true &&
+      afterRestore.threadDrafts().thread?.attachments.some((file) => file.id === "kept") === true &&
+      !readRecoveredThreadDraftsStrict().thread?.pending;
+    writeRecoveredThreadDrafts(storedBefore);
+    const marked = again.resolvePendingSend("thread", false);
+    const afterMarked = readRecoveredThreadDraftsStrict().thread;
+    checks.manualMarkSentDoesNotSend = marked && hostCalls === 1 && !afterMarked?.pending;
     dispose();
   });
   actionToast.error = realError;

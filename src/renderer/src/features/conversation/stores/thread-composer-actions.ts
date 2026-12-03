@@ -8,6 +8,7 @@ import type { DraftAttachment } from "@openbot/contracts/ipc";
 import type { ComposerPasteResult, ComposerSelection } from "@openbot/ui/features/conversation/ComposerEditor";
 import { DRAFT_THREAD_ID } from "@openbot/ui/features/conversation/threads/thread-types";
 import { currentText } from "@openbot/ui/text";
+import { createSignal } from "solid-js";
 import { actionToast } from "../../../action-toast";
 import { refuseUnsupportedSlash } from "../../../slash-input";
 import {
@@ -38,6 +39,8 @@ export interface ThreadComposerActionsDeps {
 }
 
 export function createThreadComposerActions(deps: ThreadComposerActionsDeps) {
+  const [recoveryRevision, setRecoveryRevision] = createSignal(0);
+  const refreshRecovery = () => setRecoveryRevision((current) => current + 1);
   const imports = new Map<string, { key: string; ended: Promise<void>; end: () => void }>();
 
   function trackImport(requestId: string, key: string): void {
@@ -268,6 +271,7 @@ export function createThreadComposerActions(deps: ThreadComposerActionsDeps) {
           recovered[key] = { ...entry, draft: EMPTY_DRAFT, pending: draft(key) };
           writeRecoveredThreadDrafts(recovered);
           guarded = true;
+          refreshRecovery();
           updateDraft(key, () => EMPTY_DRAFT);
         }
       } catch {
@@ -292,17 +296,20 @@ export function createThreadComposerActions(deps: ThreadComposerActionsDeps) {
         actionToast.error(t("composer.error.threadSendUnknown"));
         return false;
       }
+      let completed = false;
       try {
         const recovered = readRecoveredThreadDraftsStrict();
         const entry = recovered[key];
         if (!entry?.pending) throw new Error("Missing pending thread send.");
-        const { pending: _pending, ...completed } = entry;
-        recovered[key] = completed;
+        const { pending: _pending, ...resolved } = entry;
+        recovered[key] = resolved;
         writeRecoveredThreadDrafts(recovered);
+        completed = true;
+        refreshRecovery();
       } catch {
         actionToast.error(t("composer.error.threadSendUnknown"));
       }
-      if (target)
+      if (completed && target)
         discard(
           attachments.filter((attachment) => !referenced.has(attachment.id)),
           target.serverId,
@@ -325,7 +332,57 @@ export function createThreadComposerActions(deps: ThreadComposerActionsDeps) {
     return sent;
   }
 
+  function pendingSend(key: string | undefined): ComposerDraft | undefined {
+    recoveryRevision();
+    deps.threadDrafts();
+    if (!key) return undefined;
+    try {
+      return readRecoveredThreadDraftsStrict()[key]?.pending;
+    } catch {
+      return undefined;
+    }
+  }
+
+  function resolvePendingSend(key: string | undefined, restore: boolean): boolean {
+    if (!key) return false;
+    try {
+      const recovered = readRecoveredThreadDraftsStrict();
+      const entry = recovered[key];
+      if (!entry?.pending) return false;
+      const previous = entry.pending;
+      const current = draft(key);
+      const references = attachmentReferenceIds(previous.text);
+      const kept = restore
+        ? previous.attachments
+        : previous.attachments.filter((file) => file.kind !== "image" && !references.has(file.id));
+      const ids = new Set(current.attachments.map((file) => file.id));
+      const files = [...kept.filter((file) => !ids.has(file.id)), ...current.attachments];
+      const text = restore ? [previous.text, current.text].filter(Boolean).join("\n\n") : current.text;
+      if (files.length > INPUT_LIMITS.attachments || text.length > INPUT_LIMITS.messageText) {
+        actionToast.error(t("composer.error.attachmentLimit", { limit: INPUT_LIMITS.attachments }));
+        return false;
+      }
+      const next = {
+        ...current,
+        text,
+        attachments: files,
+        replyToMessageId: current.replyToMessageId ?? (restore ? previous.replyToMessageId : null),
+      };
+      const { pending: _pending, ...resolved } = entry;
+      recovered[key] = { ...resolved, draft: next };
+      writeRecoveredThreadDrafts(recovered);
+      deps.setThreadDrafts((all) => ({ ...all, [key]: next }));
+      refreshRecovery();
+      return true;
+    } catch {
+      actionToast.error(t("composer.error.saveEditLocally"));
+      return false;
+    }
+  }
+
   return {
+    pendingSend,
+    resolvePendingSend,
     openDraftKey,
     sideDraftKey,
     draft,

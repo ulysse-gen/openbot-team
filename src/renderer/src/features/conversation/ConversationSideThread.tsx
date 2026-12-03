@@ -32,6 +32,7 @@ import { useThreadNearPaymentCard } from "./NearPaymentThreadCard";
 import { naturalThreadRows } from "./narration-rows";
 import { nearWalletApi, useNearPaymentApproval } from "./near-payment-approval";
 import { useThreadSettingLinkCard } from "./SettingLinkChatCard";
+import { ThreadSendRecovery } from "./ThreadSendRecovery";
 import { createTurnSteps } from "./turn-steps";
 import { createTurnStreamHold } from "./turn-stream-hold";
 import { useTurnTrace } from "./turn-trace";
@@ -258,6 +259,11 @@ export function ConversationSideThread(props: { threadId: string; resizer: JSX.E
             browserTabs={taggableBrowserTabs()}
             threads={taggableThreads()}
             onOpenTag={openTaggedReference}
+            recoveryNotice={
+              threadComposer.pendingSend(draftKey()) ? (
+                <ThreadSendRecovery composer={threadComposer} draftKey={draftKey()} />
+              ) : undefined
+            }
             draft={draft()?.text ?? ""}
             draftAttachments={draft()?.attachments}
             rowAttachments={rowImages()}
