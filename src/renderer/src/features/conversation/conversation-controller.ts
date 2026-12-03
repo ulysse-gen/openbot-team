@@ -156,7 +156,7 @@ export function createStableConversationState(
       for (const [key, item] of Object.entries(recovered)) {
         if (threadQueueEdit()?.draftKey === key) continue;
         const draft = next[key] ?? EMPTY_DRAFT;
-        if (draft !== threadDrafts()[key]) {
+        if (draft !== item.draft) {
           recovered[key] = { ...item, draft };
           changed = true;
         }

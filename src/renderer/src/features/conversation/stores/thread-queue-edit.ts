@@ -91,7 +91,9 @@ export function createThreadQueue(deps: ThreadQueueDeps) {
   }
 
   function finish(): void {
+    const edit = deps.edit();
     deps.setEdit(null);
+    if (edit) setDraft(edit.draftKey, draft(edit.draftKey));
     if (deps.persist) clearStoredThreadQueueEdit();
   }
 
