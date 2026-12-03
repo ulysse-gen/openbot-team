@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync } from "node:fs";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { teamHttpCodec } from "@openbot/contracts/team-protocol/http-codecs";
@@ -122,6 +122,39 @@ try {
   checks.concurrentSaveFenced =
     raceOutcome === "reopened" ? !oldApplied && finalOutcome === "reopened" : finalOutcome === "applied";
   checks.lostAcknowledgement = raceOutcome === "busy" && !oldApplied && finalOutcome === "applied";
+  const retainedReceipt = await runCauseEffect(
+    mailbox.enqueue({ sender: { kind: "user" }, recipientAgentIds: ["agent"], text: "retention" }),
+  );
+  const retainedId = retainedReceipt.deliveries[0]?.id;
+  assert.ok(retainedId);
+  const [backup, sent] = await runCauseEffect(
+    mailbox.prepareImportedAttachments(
+      [],
+      [
+        { name: "backup.txt", mimeType: "text/plain", bytes: Buffer.from("backup bytes") },
+        { name: "sent.txt", mimeType: "text/plain", bytes: Buffer.from("sent bytes") },
+      ],
+    ),
+  );
+  assert.ok(backup && sent);
+  mailbox.beginQueueEdit("agent", retainedId, "retention-edit");
+  mailbox.retainQueueEditAttachments("agent", retainedId, "retention-edit", [backup.id, sent.id]);
+  await runCauseEffect(mailbox.updateQueuedMessage("agent", retainedId, "saved", [], [sent.id], "retention-edit"));
+  const sentMessageAttachment = mailbox.listQueue("agent").deliveries.find((item) => item.id === retainedId)
+    ?.attachments[0];
+  assert.ok(sentMessageAttachment);
+  mailbox = new MailboxStore(join(root, "profile"), join(root, "shared"), database);
+  await runCauseEffect(mailbox.initialize());
+  const restoredBackup = await runCauseEffect(mailbox.resolveAttachment(backup.id));
+  const restoredSent = await runCauseEffect(mailbox.resolveAttachment(sentMessageAttachment.id));
+  checks.unsentBackupSurvivesAppliedSaveAndRestart = Boolean(
+    restoredBackup && (await readFile(restoredBackup.path, "utf8")) === "backup bytes",
+  );
+  checks.sentAttachmentSurvivesAsMessage = Boolean(
+    restoredSent &&
+      (await readFile(restoredSent.path, "utf8")) === "sent bytes" &&
+      (await runCauseEffect(mailbox.resolveAttachment(sent.id))) === null,
+  );
   controls.dispose();
   assert.ok(Object.values(checks).every(Boolean));
 } finally {

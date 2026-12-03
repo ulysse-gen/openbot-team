@@ -3343,6 +3343,7 @@ export class MailboxStore {
       const draftAttachmentPaths = drafts.map((draft) => draft.path);
       let newAttachmentPaths: string[] = [];
       let releasedOwned: StoredDraft[] = [];
+      let previousRetention: (boolean | undefined)[] = [];
       {
         const updated = yield* Effect.result(
           Effect.gen({ self: this }, function* () {
@@ -3386,7 +3387,11 @@ export class MailboxStore {
               this.#state.drafts = this.#state.drafts.filter((draft) => !draftIds.has(draft.id));
               if (editId) {
                 releasedOwned = this.#state.drafts.filter((draft) => draft.ownerEditId === editId);
-                for (const draft of releasedOwned) delete draft.ownerEditId;
+                previousRetention = releasedOwned.map((draft) => draft.preserveOnRestart);
+                for (const draft of releasedOwned) {
+                  delete draft.ownerEditId;
+                  draft.preserveOnRestart = true;
+                }
               }
               this.#changes.messageIds.add(message.id);
               this.#changes.deliveryIds.add(delivery.id);
@@ -3410,7 +3415,12 @@ export class MailboxStore {
             delivery.editId = editId;
             if (previousOutcomes) delivery.finishedEditOutcomes = previousOutcomes;
             else delete delivery.finishedEditOutcomes;
-            for (const draft of releasedOwned) draft.ownerEditId = editId;
+            releasedOwned.forEach((draft, index) => {
+              draft.ownerEditId = editId;
+              const retained = previousRetention[index];
+              if (retained === undefined) delete draft.preserveOnRestart;
+              else draft.preserveOnRestart = retained;
+            });
           }
           for (const draft of drafts) {
             if (!this.#state.drafts.some((candidate) => candidate.id === draft.id)) {
