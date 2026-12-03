@@ -1,7 +1,7 @@
 import type { DraftAttachment } from "@openbot/contracts/ipc";
 import type { SlashCommand, SlashCommandRegistry } from "@openbot/contracts/slash-commands";
 import { currentText } from "@openbot/ui/text";
-import { slashCommands as productionMobileCommands } from "../apps/mobile/src/features/chat/model/slash-commands";
+import { createChatSlashCommands } from "../apps/mobile/src/features/chat/model/slash-commands";
 import { EMPTY_DRAFT } from "../src/renderer/src/features/conversation/composer-draft";
 import { composerDraftKey } from "../src/renderer/src/features/conversation/conversation-keys";
 import type {
@@ -9,7 +9,7 @@ import type {
   ConversationProps,
   ConversationTarget,
 } from "../src/renderer/src/features/conversation/conversation-types";
-import { slashCommands as productionDesktopCommands } from "../src/renderer/src/features/conversation/slash-commands";
+import { createAgentChatSlashCommands } from "../src/renderer/src/features/conversation/slash-commands";
 import { createComposerActions } from "../src/renderer/src/features/conversation/stores/composer-actions";
 import type { PendingSendStore } from "../src/renderer/src/features/conversation/stores/pending-send-store";
 import {
@@ -30,6 +30,8 @@ interface CaseSetup {
   replyToMessageId?: string | null;
   voice?: { recordingDraftId: string | undefined; onFailed: () => void };
   dictated?: boolean;
+  held?: boolean;
+  promptAnswer?: boolean;
 }
 
 interface CaseResult {
@@ -48,10 +50,14 @@ interface Harness {
   draft: ComposerDraft;
   voice: { recordingDraftId: string | undefined; onFailed: () => void } | undefined;
   dictated: boolean;
+  held: boolean;
+  promptAnswer: boolean;
   deliveries: Array<{ target: ConversationTarget; text: string }>;
   commandRuns: number;
   composerErrors: string[];
   clearedDrafts: ComposerDraft[];
+  resume: (() => void) | undefined;
+  promptTexts: string[];
 }
 
 const harness: Harness = {
@@ -59,10 +65,14 @@ const harness: Harness = {
   draft: EMPTY_DRAFT,
   voice: undefined,
   dictated: false,
+  held: false,
+  promptAnswer: false,
   deliveries: [],
   commandRuns: 0,
   composerErrors: [],
   clearedDrafts: [],
+  resume: undefined,
+  promptTexts: [],
 };
 
 const sentBodies: string[] = [];
@@ -184,8 +194,21 @@ const actions = createComposerActions({
   pendingSends,
   attachmentPicker: () => undefined,
   persistQueueEdit: false,
-  promptComposerAnswer: () => undefined,
-  holdForUnsavedKey: () => false,
+  promptComposerAnswer: () =>
+    harness.promptAnswer
+      ? {
+          available: () => true,
+          answer: (text: string) => {
+            harness.promptTexts.push(text);
+            return true;
+          },
+        }
+      : undefined,
+  holdForUnsavedKey: (resume) => {
+    if (!harness.held) return false;
+    harness.resume = resume;
+    return true;
+  },
   slashCommands: () => harness.registry,
 });
 
@@ -210,18 +233,22 @@ async function runCase(name: string, setup: CaseSetup): Promise<CaseResult> {
   };
   harness.voice = setup.voice;
   harness.dictated = setup.dictated ?? false;
+  harness.held = setup.held ?? false;
+  harness.promptAnswer = setup.promptAnswer ?? false;
   harness.deliveries = [];
   harness.commandRuns = 0;
   harness.composerErrors = [];
   harness.clearedDrafts = [];
+  harness.resume = undefined;
+  harness.promptTexts = [];
 
   const submitted = await actions.submitMessage(
-    harness.draft,
+    setup.held || setup.promptAnswer ? undefined : harness.draft,
     target,
     undefined,
     setup.voice,
     false,
-    false,
+    setup.held ? false : undefined,
     harness.dictated,
   );
 
@@ -257,7 +284,7 @@ function finishingCommand(name: string, outcome: "run" | "throw"): SlashCommand<
 const results: CaseResult[] = [];
 
 const ordinary = await runCase("emptyRegistryOrdinarySend", {
-  registry: productionDesktopCommands,
+  registry: [],
   text: "Please summarize the attached log",
 });
 check(ordinary, "ordinary text submits", ordinary.submitted === true);
@@ -312,6 +339,33 @@ check(dictated, "the handler never runs", dictated.commandRuns === 0);
 check(dictated, "no command error", dictated.composerErrors.length === 0);
 results.push(dictated);
 
+const held = await runCase("heldDictatedResumeStaysDictated", {
+  registry: [finishingCommand("boom", "throw")],
+  text: "/boom",
+  dictated: true,
+  held: true,
+});
+check(held, "the held send reports held", held.submitted === false);
+check(held, "the resume callback was captured", typeof harness.resume === "function");
+if (typeof harness.resume === "function") harness.resume();
+await Promise.resolve();
+await Promise.resolve();
+check(held, "the resumed send delivered once", harness.deliveries.length === 1);
+check(held, "the resumed send delivers dictated text", harness.deliveries[0]?.text === "/boom");
+check(held, "the handler never runs after resume", harness.commandRuns === 0);
+results.push(held);
+
+const prompt = await runCase("promptAnswerWinsOverDispatch", {
+  registry: [finishingCommand("boom", "throw")],
+  text: "/boom",
+  promptAnswer: true,
+});
+check(prompt, "the prompt answer consumes the submit", prompt.submitted === true);
+check(prompt, "the prompt received the text", harness.promptTexts[0] === "/boom");
+check(prompt, "the handler never runs", prompt.commandRuns === 0);
+check(prompt, "nothing reaches delivery", prompt.deliveredTexts.length === 0);
+results.push(prompt);
+
 const reply = await runCase("replySkipsDispatch", {
   registry: [finishingCommand("ok", "run")],
   text: "/ok",
@@ -340,11 +394,59 @@ check(nonMatch, "non-match text reaches delivery", nonMatch.deliveredTexts[0] ==
 check(nonMatch, "the handler never runs", nonMatch.commandRuns === 0);
 results.push(nonMatch);
 
+const requestedDialogs: Array<string> = [];
+const unavailableFeedback: string[] = [];
+const productionDesktopCommands = createAgentChatSlashCommands({
+  activeTarget: () => ({ agentId: "chief", serverId: "local" }),
+  deleteHistory: () => undefined,
+  startNewChat: () => undefined,
+  compact: () => undefined,
+  working: () => false,
+  compacting: () => false,
+  compactEligible: () => false,
+  requestDialog: (kind) => requestedDialogs.push(kind),
+});
+const productionMobileCommands = createChatSlashCommands({
+  target: { serverId: "local", agentId: "chief" },
+  canDeleteHistory: () => false,
+  canNewChat: () => false,
+  canCompact: () => false,
+  confirmDeleteHistory: () => unavailableFeedback.push("deleteHistory"),
+  confirmNewChat: () => unavailableFeedback.push("newChat"),
+  requestCompact: () => unavailableFeedback.push("compact"),
+  unavailable: () => unavailableFeedback.push("unavailable"),
+});
+for (const command of productionDesktopCommands) {
+  try {
+    void command.run({ target: { agentId: "chief", serverId: "local" } });
+  } catch {
+    unavailableFeedback.push("desktop-feedback-error");
+  }
+}
+for (const command of productionMobileCommands) {
+  try {
+    command.run({ target: { serverId: "local", agentId: "chief" } });
+  } catch {
+    unavailableFeedback.push("mobile-feedback-error");
+  }
+}
+const desktopNames = productionDesktopCommands
+  .map((command) => command.name)
+  .sort()
+  .join(",");
+const mobileNames = productionMobileCommands
+  .map((command) => command.name)
+  .sort()
+  .join(",");
 const production = {
-  name: "productionRegistriesAreEmpty",
-  desktopCommands: productionDesktopCommands.length,
-  mobileCommands: productionMobileCommands.length,
-  passed: productionDesktopCommands.length === 0 && productionMobileCommands.length === 0,
+  desktopCommands: desktopNames,
+  mobileCommands: mobileNames,
+  unavailableFeedbackAttempts: unavailableFeedback.length,
+  passed:
+    desktopNames === "clear,compact,newchat" &&
+    mobileNames === "clear,compact,newchat" &&
+    unavailableFeedback.length === 3 &&
+    requestedDialogs.length === 0,
 };
 
 for (const result of results) result.passed = result.failures.length === 0;

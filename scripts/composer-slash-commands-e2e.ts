@@ -85,9 +85,9 @@ const caseSchema = z.object({
 const reportSchema = z.object({
   fallbackMessage: z.string(),
   production: z.object({
-    name: z.string(),
-    desktopCommands: z.number(),
-    mobileCommands: z.number(),
+    desktopCommands: z.string(),
+    mobileCommands: z.string(),
+    unavailableFeedbackAttempts: z.number(),
     passed: z.boolean(),
   }),
   cases: z.array(caseSchema),
