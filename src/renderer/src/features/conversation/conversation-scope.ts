@@ -73,6 +73,7 @@ import {
   workspaceAgentOfPath,
 } from "./quoted-text";
 import type { SkillSuggestionSaveResult } from "./SkillSuggestionChatCard";
+import { slashCommands } from "./slash-commands";
 import { createActivityStore } from "./stores/activity-store";
 import { createBrowserStore } from "./stores/browser-store";
 import { createComposerActions } from "./stores/composer-actions";
@@ -1418,6 +1419,7 @@ export function createConversationViewScope(props: ConversationProps) {
     attachmentPicker: () => attachmentPicker,
     promptComposerAnswer: composerPromptAnswer,
     holdForUnsavedKey,
+    slashCommands: () => slashCommands,
   });
   const {
     updateTeamTyping,
