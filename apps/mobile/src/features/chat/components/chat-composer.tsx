@@ -653,6 +653,7 @@ export const ChatComposer = memo(function ChatComposer({
   hasFiles.current = files.length > 0;
 
   const editAfterDictation = useRef(false);
+  const dictatedDraft = useRef(false);
   useEffect(() => {
     if (dictationBusy) return;
     sendGate.edit();
@@ -679,6 +680,7 @@ export const ChatComposer = memo(function ChatComposer({
     const input = inputRef.current;
     const fieldFocused = input?.isFocused() ?? false;
     if (!sendGate.submit(fieldFocused)) return;
+    dictatedDraft.current = false;
     onSend(text, dictated);
     if (fieldFocused) input?.blur();
   }
@@ -692,6 +694,7 @@ export const ChatComposer = memo(function ChatComposer({
       const text = await current.finishDraft();
       if (text !== null) latestTextRef.current = text;
       if (text === null || sendBlocked.current || (!text.trim() && !hasFiles.current)) {
+        dictatedDraft.current = text !== null && text.trim().length > 0;
         inputRef.current?.focus();
         return;
       }
@@ -709,7 +712,7 @@ export const ChatComposer = memo(function ChatComposer({
       void sendAfterDictation(dictation);
       return;
     }
-    sendAndCloseField(latestTextRef.current);
+    sendAndCloseField(latestTextRef.current, dictatedDraft.current);
   }
 
   function submitKey(text: string): void {
@@ -718,7 +721,7 @@ export const ChatComposer = memo(function ChatComposer({
       requestSend();
       return;
     }
-    sendAndCloseField(editMentionDraft(latestTextRef.current, text));
+    sendAndCloseField(editMentionDraft(latestTextRef.current, text), dictatedDraft.current);
   }
 
   function pressControl(): void {
@@ -1038,6 +1041,7 @@ export const ChatComposer = memo(function ChatComposer({
                           return;
                         }
                         sendGate.edit();
+                        dictatedDraft.current = false;
                         const pasted = attachments ? largePastedText(latestTextRef.current, text) : null;
                         if (pasted && attachments) {
                           latestTextRef.current = text;

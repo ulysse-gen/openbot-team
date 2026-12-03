@@ -854,7 +854,7 @@ export function createComposerActions(deps: ComposerActionsDeps) {
       !keyChoiceMade &&
       !voice &&
       targetShown(target) &&
-      deps.holdForUnsavedKey(() => void submitMessage(undefined, undefined, undefined, undefined, steer, true))
+      deps.holdForUnsavedKey(() => void submitMessage(undefined, undefined, undefined, voice, steer, true, dictated))
     )
       return false;
     stopTeamTyping();
