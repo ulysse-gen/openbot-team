@@ -640,6 +640,57 @@ export async function runSubmitPathChecks(base: ConversationProps): Promise<Reco
     const marked = again.resolvePendingSend("thread", false);
     const afterMarked = readRecoveredThreadDraftsStrict().thread;
     checks.manualMarkSentDoesNotSend = marked && hostCalls === 1 && !afterMarked?.pending;
+    restarted.setThreadDrafts((all) => ({ ...all, thread: { ...EMPTY_DRAFT, text: "send A" } }));
+    let releaseA: ((value: boolean) => void) | undefined;
+    const sentA = again.send(
+      {
+        onSend: () =>
+          new Promise<boolean>((resolve) => {
+            releaseA = resolve;
+          }),
+      },
+      "",
+      "thread",
+    );
+    await settle();
+    const idA = again.pendingIdentity("thread");
+    checks.activeSendCannotBeResolved =
+      again.activeSend("thread") && !composer.resolvePendingSend("thread", false, idA);
+    const currentStorage = readRecoveredThreadDraftsStrict();
+    const currentEntry = currentStorage.thread;
+    if (!currentEntry) throw new Error("missing active send");
+    currentStorage.thread = {
+      ...currentEntry,
+      pendingId: "replacement-send",
+      pending: { ...EMPTY_DRAFT, text: "send B" },
+    };
+    writeRecoveredThreadDrafts(currentStorage);
+    checks.staleConfirmationDoesNotResolveReplacement = !again.resolvePendingSend("thread", false, idA);
+    releaseA?.(true);
+    await sentA;
+    checks.staleCompletionKeepsNewPending =
+      readRecoveredThreadDraftsStrict().thread?.pendingId === "replacement-send" && !again.activeSend("thread");
+    const beforeWrong = again.resolvePendingSend("thread", false, idA);
+    checks.changedSendIdentityStillRejectsConfirmation =
+      !beforeWrong && readRecoveredThreadDraftsStrict().thread?.pendingId === "replacement-send";
+    again.resolvePendingSend("thread", false, "replacement-send");
+    restarted.setThreadDrafts((all) => ({ ...all, thread: { ...EMPTY_DRAFT, text: "send C" } }));
+    await again.send({ onSend: async () => false }, "", "thread");
+    checks.failedSendBecomesResolvableUnknown = !again.activeSend("thread") && Boolean(again.pendingSend("thread"));
+    again.resolvePendingSend("thread", false, again.pendingIdentity("thread"));
+    restarted.setThreadDrafts((all) => ({ ...all, thread: { ...EMPTY_DRAFT, text: "send D" } }));
+    await again.send(
+      {
+        onSend: async () => {
+          throw new Error("lost acknowledgement");
+        },
+      },
+      "",
+      "thread",
+    );
+    checks.unacknowledgedSendBecomesResolvableUnknown =
+      !again.activeSend("thread") && again.pendingSend("thread")?.text === "send D";
+
     dispose();
   });
   actionToast.error = realError;

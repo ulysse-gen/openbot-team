@@ -163,6 +163,7 @@ export interface RecoveredThreadDraft {
   editId: string;
   draft: ComposerDraft;
   pending?: ComposerDraft;
+  pendingId?: string;
 }
 
 export function readRecoveredThreadDrafts(): Record<string, RecoveredThreadDraft> {
@@ -182,10 +183,19 @@ export function readRecoveredThreadDraftsStrict(): Record<string, RecoveredThrea
         !isDynamicRecord(item) ||
         !isString(item.editId) ||
         !isComposerDraft(item.draft) ||
-        (item.pending !== undefined && !isComposerDraft(item.pending))
+        (item.pending !== undefined && !isComposerDraft(item.pending)) ||
+        (item.pendingId !== undefined && (!isString(item.pendingId) || !item.pending))
       )
         throw new Error("Invalid recovered thread draft.");
-      return [key, { editId: item.editId, draft: item.draft, ...(item.pending ? { pending: item.pending } : {}) }];
+      return [
+        key,
+        {
+          editId: item.editId,
+          draft: item.draft,
+          ...(item.pending ? { pending: item.pending } : {}),
+          ...(item.pendingId ? { pendingId: item.pendingId } : {}),
+        },
+      ];
     }),
   );
 }
