@@ -17,6 +17,13 @@ export interface SlashAutoConfirmStorage {
   removeItem(): Promise<void>;
 }
 
+export function shouldShowSlashAutoConfirmSaveFailureNotice(
+  state: SlashAutoConfirmPreference,
+  pathname: string,
+): boolean {
+  return state.unsavedDisable && pathname !== "/settings";
+}
+
 export function readSlashAutoConfirmPreference(getItem: () => string | null): boolean {
   let value: unknown = null;
   try {

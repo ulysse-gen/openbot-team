@@ -169,7 +169,7 @@ export function SettingsScreen() {
               </Button>
             }
           >
-            <Typography.Paragraph type="body-xs">
+            <Typography.Paragraph type="body-xs" accessibilityLiveRegion="polite">
               {t("mobile.settings.slashAutoConfirm.disableFailed")}
             </Typography.Paragraph>
           </SettingsRow>

@@ -8,6 +8,7 @@ import {
   createSlashAutoConfirmWriter,
   readSlashAutoConfirmPreference,
   type SlashAutoConfirmPreference,
+  shouldShowSlashAutoConfirmSaveFailureNotice,
 } from "../apps/mobile/src/shared/lib/slash-auto-confirm-preference-writer";
 import { EMPTY_DRAFT } from "../src/renderer/src/features/conversation/composer-draft";
 import { composerDraftKey } from "../src/renderer/src/features/conversation/conversation-keys";
@@ -1011,10 +1012,12 @@ const desktopSingleton = (() => {
 
 function deferred<T>() {
   let resolve!: (value: T | PromiseLike<T>) => void;
-  const promise = new Promise<T>((res) => {
+  let reject!: (reason?: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
     resolve = res;
+    reject = rej;
   });
-  return { promise, resolve };
+  return { promise, resolve, reject };
 }
 
 const mobileStorageValues = new Map<string, string>();
@@ -1145,6 +1148,56 @@ async function checkMobileWriteRace(firstChoice: boolean, lastChoice: boolean, i
 
 const mobileOnThenOffLastChoiceWins = await checkMobileWriteRace(true, false, false);
 const mobileOffThenOnLastChoiceWins = await checkMobileWriteRace(false, true, true);
+const delayedMobileRemoval = deferred<void>();
+const delayedMobileRemovalStarted = deferred<void>();
+const delayedMobileValues = new Map<string, string>([["preference", JSON.stringify({ enabled: true })]]);
+let delayedMobileState: SlashAutoConfirmPreference = {
+  enabled: true,
+  pending: false,
+  unsavedDisable: false,
+  failedChoice: null,
+  requestId: 0,
+};
+const delayedMobileWriter = createSlashAutoConfirmWriter(
+  true,
+  {
+    getItem: () => delayedMobileValues.get("preference") ?? null,
+    setItem: async (value) => {
+      if (value.includes("false")) throw new Error("mobile write failed");
+      delayedMobileValues.set("preference", value);
+    },
+    removeItem: async () => {
+      delayedMobileRemovalStarted.resolve();
+      await delayedMobileRemoval.promise;
+      throw new Error("mobile remove failed");
+    },
+  },
+  (state) => {
+    delayedMobileState = state;
+  },
+);
+let delayedMobilePathname = "/settings";
+const delayedDisable = delayedMobileWriter.set(false);
+await delayedMobileRemovalStarted.promise;
+delayedMobilePathname = "/chat/agent";
+delayedMobileRemoval.reject(new Error("mobile remove failed"));
+const delayedDisableResult = await delayedDisable;
+const mobileDelayedDisableNoticeSurvivesNavigation =
+  !delayedDisableResult.saved &&
+  delayedMobileState.unsavedDisable &&
+  !delayedMobileState.enabled &&
+  !shouldShowSlashAutoConfirmSaveFailureNotice(delayedMobileState, "/settings") &&
+  shouldShowSlashAutoConfirmSaveFailureNotice(delayedMobileState, delayedMobilePathname);
+const staleMobileNoticeRequestId = delayedMobileState.requestId;
+const newerMobileEnabled = await delayedMobileWriter.set(true);
+const staleMobileNoticeRetry = await delayedMobileWriter.retry(staleMobileNoticeRequestId);
+const mobileStaleFailureNoticeHidesAfterNewChoice =
+  newerMobileEnabled.saved && !shouldShowSlashAutoConfirmSaveFailureNotice(delayedMobileState, delayedMobilePathname);
+const mobileStaleNoticeRetryCannotOverrideNewChoice =
+  staleMobileNoticeRetry.saved &&
+  delayedMobileState.enabled &&
+  !delayedMobileState.unsavedDisable &&
+  readSlashAutoConfirmPreference(() => delayedMobileValues.get("preference") ?? null);
 const preferenceDurability = {
   desktopDefaultOff,
   desktopInvalidReadDefaultsOff,
@@ -1159,6 +1212,9 @@ const preferenceDurability = {
   newerMobileChoiceSupersedesRetry,
   mobileOnThenOffLastChoiceWins,
   mobileOffThenOnLastChoiceWins,
+  mobileDelayedDisableNoticeSurvivesNavigation,
+  mobileStaleFailureNoticeHidesAfterNewChoice,
+  mobileStaleNoticeRetryCannotOverrideNewChoice,
   ...desktopSingleton,
   passed:
     desktopDefaultOff &&
@@ -1174,6 +1230,9 @@ const preferenceDurability = {
     newerMobileChoiceSupersedesRetry &&
     mobileOnThenOffLastChoiceWins &&
     mobileOffThenOnLastChoiceWins &&
+    mobileDelayedDisableNoticeSurvivesNavigation &&
+    mobileStaleFailureNoticeHidesAfterNewChoice &&
+    mobileStaleNoticeRetryCannotOverrideNewChoice &&
     Object.values(desktopSingleton).every(Boolean),
 };
 
