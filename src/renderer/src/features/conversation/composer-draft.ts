@@ -204,6 +204,28 @@ export function writeRecoveredThreadDrafts(drafts: Record<string, RecoveredThrea
   window.localStorage.setItem(RECOVERED_THREAD_DRAFTS_KEY, JSON.stringify(drafts));
 }
 
+const LEGACY_SEND_RESOLUTION_PREFIX = "openbot:legacy-thread-send-resolution:";
+
+export function readLegacySendResolutions(key: string): { identity: string; pending: ComposerDraft }[] {
+  const value = JSON.parse(
+    window.localStorage.getItem(LEGACY_SEND_RESOLUTION_PREFIX + encodeURIComponent(key)) ?? "[]",
+  );
+  if (
+    !Array.isArray(value) ||
+    !value.every((item) => isDynamicRecord(item) && isString(item.identity) && isComposerDraft(item.pending))
+  )
+    throw new Error("Invalid saved thread send recovery.");
+  return value;
+}
+
+export function storeLegacySendResolution(key: string, identity: string, pending: ComposerDraft): void {
+  const items = readLegacySendResolutions(key);
+  if (!items.some((item) => item.identity === identity)) {
+    items.push({ identity, pending });
+    window.localStorage.setItem(LEGACY_SEND_RESOLUTION_PREFIX + encodeURIComponent(key), JSON.stringify(items));
+  }
+}
+
 export const THREAD_QUEUE_EDIT_STORAGE_KEY = "openbot:thread-queue-edit";
 export interface StoredThreadQueueEdit extends StoredQueueEdit {
   taskId: string;
@@ -333,7 +355,9 @@ export function clearStoredThreadQueueEdit(expectedEditId: string): Promise<bool
 export function clearAllStoredThreadQueueEdits(): Promise<boolean> {
   return mutateThreadQueueEdit(() => {
     const keys = Array.from({ length: window.localStorage.length }, (_, i) => window.localStorage.key(i));
-    for (const key of keys) if (key?.startsWith(THREAD_EDIT_RECOVERY_PREFIX)) window.localStorage.removeItem(key);
+    for (const key of keys)
+      if (key?.startsWith(THREAD_EDIT_RECOVERY_PREFIX) || key?.startsWith(LEGACY_SEND_RESOLUTION_PREFIX))
+        window.localStorage.removeItem(key);
     return null;
   });
 }

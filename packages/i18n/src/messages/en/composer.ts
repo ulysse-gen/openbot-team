@@ -154,6 +154,12 @@ export const messages = defineMessages("composer", {
   "composer.error.recoveryReady": "The queued edit is ready. Remove the leading slash and save.",
   "composer.error.threadSendUnknown":
     "The previous thread message may have been sent. Its content is saved for recovery. Check the thread before sending again.",
+  "composer.threadRecovery.unsent": "Unsent draft from before the edit",
+  "composer.threadRecovery.saved": "Edit already saved to the queue",
+  "composer.threadSend.resolve": "Confirm delivery checked",
+  "composer.threadSend.confirmResolve":
+    "Close any windows running an older build and check the thread for this message. This only clears the uncertainty; it does not send anything. The saved content remains available.",
+  "composer.threadSend.archived": "Message kept after delivery check",
   "composer.threadRecovery.title": "Recovered thread edit",
   "composer.threadRecovery.body":
     "This saved content is separate from your message. Open files or copy text to use it.",

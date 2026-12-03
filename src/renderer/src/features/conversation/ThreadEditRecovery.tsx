@@ -30,24 +30,32 @@ export function ThreadEditRecovery(props: { draftKey: string | undefined; onOpen
           <ComposerNotice title={t("composer.threadRecovery.title")} body={t("composer.threadRecovery.body")} />
           <details>
             <summary>{t("composer.threadRecovery.details")}</summary>
-            <For each={[item.backup, item.edited]}>
-              {(draft) => (
-                <>
-                  <Show when={draft.text}>
-                    <pre style={{ "white-space": "pre-wrap", "overflow-wrap": "anywhere" }}>{draft.text}</pre>
-                  </Show>
-                  <ul>
-                    <For each={draft.attachments}>
-                      {(file) => (
-                        <li>
-                          <Button variant="ghost" size="sm" type="button" onClick={() => props.onOpen(file)}>
-                            {file.name}
-                          </Button>
-                        </li>
-                      )}
-                    </For>
-                  </ul>
-                </>
+            <For
+              each={[
+                { draft: item.backup, title: t("composer.threadRecovery.unsent") },
+                { draft: item.edited, title: t("composer.threadRecovery.saved") },
+              ]}
+            >
+              {(section) => (
+                <Show when={section.draft.text || section.draft.attachments.length}>
+                  <section>
+                    <h4>{section.title}</h4>
+                    <Show when={section.draft.text}>
+                      <pre style={{ "white-space": "pre-wrap", "overflow-wrap": "anywhere" }}>{section.draft.text}</pre>
+                    </Show>
+                    <ul>
+                      <For each={section.draft.attachments}>
+                        {(file) => (
+                          <li>
+                            <Button variant="ghost" size="sm" type="button" onClick={() => props.onOpen(file)}>
+                              {file.name}
+                            </Button>
+                          </li>
+                        )}
+                      </For>
+                    </ul>
+                  </section>
+                </Show>
               )}
             </For>
           </details>

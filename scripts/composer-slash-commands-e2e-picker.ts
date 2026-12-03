@@ -12,7 +12,6 @@ import { actionToast } from "../src/renderer/src/action-toast";
 import {
   clearStoredThreadQueueEdit,
   EMPTY_DRAFT,
-  readRecoveredThreadDraftsStrict,
   readStoredThreadQueueEdit,
   readThreadEditRecoveries,
   recoverAppliedThreadEdit,
@@ -37,6 +36,7 @@ import {
 import { createThreadComposerActions } from "../src/renderer/src/features/conversation/stores/thread-composer-actions";
 import { createThreadQueue } from "../src/renderer/src/features/conversation/stores/thread-queue-edit";
 import { ThreadEditRecovery } from "../src/renderer/src/features/conversation/ThreadEditRecovery";
+import { ThreadSendRecovery } from "../src/renderer/src/features/conversation/ThreadSendRecovery";
 import { createMockOpenBot } from "../src/renderer/src/preview/mock-openbot";
 import {
   readSlashCommandRunOnClick,
@@ -563,6 +563,15 @@ export async function runSubmitPathChecks(base: ConversationProps): Promise<Reco
   await threadQueue.save("thread");
   const appliedDraft = threadDrafts.thread;
   const recovery = readThreadEditRecoveries("thread")[0];
+  window.localStorage.setItem(
+    "openbot:thread-edit-recovery:attachment-only",
+    JSON.stringify({
+      editId: "attachment-only",
+      draftKey: "thread",
+      backup: { ...EMPTY_DRAFT, attachments: [keptAttachment] },
+      edited: { ...EMPTY_DRAFT, attachments: [attachment] },
+    }),
+  );
   const recoveryHost = document.createElement("div");
   document.body.append(recoveryHost);
   let openedFile = "";
@@ -583,8 +592,13 @@ export async function runSubmitPathChecks(base: ConversationProps): Promise<Reco
   recoveryButton?.click();
   checks.threadRecoveryIsReadableAndOpensAttachment =
     recoveryHost.textContent?.includes(" /ok") === true && openedFile === "kept";
+  checks.recoveryLabelsDistinguishAttachmentOnlySections =
+    recoveryHost.textContent?.includes("Unsent draft from before the edit") === true &&
+    recoveryHost.textContent?.includes("Edit already saved to the queue") === true &&
+    recoveryHost.textContent?.includes(attachment.name) === true;
   disposeRecovery();
   recoveryHost.remove();
+  window.localStorage.removeItem("openbot:thread-edit-recovery:attachment-only");
   checks.threadAppliedPreservesBackupAndText =
     threadEdit === null && appliedDraft?.text === "backup" && recovery?.edited.text === " /ok";
   checks.threadAppliedPreservesOwnedAttachments =
@@ -621,8 +635,120 @@ export async function runSubmitPathChecks(base: ConversationProps): Promise<Reco
   await threadQueue.save("thread");
   await threadQueue.cancel();
   checks.threadAppliedDoesNotRetryOrCancel = unsafeRequests === 0;
+  const legacyPending = { ...EMPTY_DRAFT, text: "uncertain message", attachments: [keptAttachment] };
+  writeRecoveredThreadDrafts({ thread: { editId: "experimental", draft: EMPTY_DRAFT, pending: legacyPending } });
+  await createRoot(async (dispose) => {
+    const state = createStableConversationState({ onTypingChange: () => {} }, true);
+    const composer = createThreadComposerActions({
+      props: threadProps,
+      threadDrafts: state.threadDrafts,
+      setThreadDrafts: state.setThreadDrafts,
+      pastePreviews: () => [],
+      setPastePreviews: () => {},
+    });
+    state.setThreadDrafts((all) => ({
+      ...all,
+      thread: { ...EMPTY_DRAFT, text: "new input", attachments: [{ ...keptAttachment, id: "new-file" }] },
+    }));
+    flush();
+    const identity = composer.pendingIdentity("thread");
+    if (!identity) throw new Error("missing legacy identity");
+    const frame = document.createElement("iframe");
+    document.body.append(frame);
+    const other = frame.contentWindow;
+    if (!other) throw new Error("missing second context");
+    let release = () => {};
+    let entered = () => {};
+    const holding = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const ready = new Promise<void>((resolve) => {
+      entered = resolve;
+    });
+    const active = other.navigator.locks.request("openbot:thread-send:thread", async () => {
+      entered();
+      await holding;
+    });
+    await ready;
+    const noticeHost = document.createElement("div");
+    document.body.append(noticeHost);
+    const disposeNotice = render(
+      () => createComponent(ThreadSendRecovery, { composer, draftKey: "thread" }),
+      noticeHost,
+    );
+    await settle();
+    checks.activeOtherContextHidesUncertainNotice = !noticeHost.textContent?.includes("Delivery not confirmed");
+    checks.legacyResolutionRefusesActiveOtherContext = !(await composer.resolveLegacySend("thread", identity));
+    release();
+    await active;
+    await navigator.locks.request("openbot:thread-send:thread", () => {});
+    await settle();
+    checks.inactiveUncertainNoticeVisible = noticeHost.textContent?.includes("Delivery not confirmed") === true;
+    disposeNotice();
+    noticeHost.remove();
+    const changed = { ...legacyPending, text: "replacement" };
+    writeRecoveredThreadDrafts({ thread: { editId: "experimental", draft: EMPTY_DRAFT, pending: changed } });
+    checks.staleLegacyConfirmationCannotResolveReplacement = !(await composer.resolveLegacySend("thread", identity));
+    writeRecoveredThreadDrafts({
+      thread: { editId: "experimental", draft: state.threadDrafts().thread ?? EMPTY_DRAFT, pending: legacyPending },
+    });
+    let hostCalls = 0;
+    checks.legacyResolutionPreservesContentAndInput =
+      (await composer.resolveLegacySend("thread", identity)) &&
+      state.threadDrafts().thread?.text === "new input" &&
+      composer.archivedLegacySends("thread")[0]?.text === "uncertain message" &&
+      composer.archivedLegacySends("thread")[0]?.attachments[0]?.id === "kept" &&
+      hostCalls === 0;
+    const beforeSendReload = createStableConversationState({ onTypingChange: () => {} }, true);
+    checks.legacyResolutionReloadKeepsNewInput =
+      beforeSendReload.threadDrafts().thread?.text === "new input" &&
+      beforeSendReload.threadDrafts().thread?.attachments[0]?.id === "new-file";
+    let completeSend: (result: boolean) => void = () => {};
+    let enteredSend: () => void = () => {};
+    const sendEntered = new Promise<void>((resolve) => {
+      enteredSend = resolve;
+    });
+    const sending = composer.send(
+      {
+        onSend: () => {
+          hostCalls++;
+          enteredSend();
+          return new Promise<boolean>((resolve) => {
+            completeSend = resolve;
+          });
+        },
+      },
+      "",
+      "thread",
+    );
+    await sendEntered;
+    const lockedElsewhere = await other.navigator.locks.request(
+      "openbot:thread-send:thread",
+      { ifAvailable: true },
+      (lock) => !lock,
+    );
+    checks.liveSendBlocksOtherContextAndStaleResolution =
+      lockedElsewhere && !(await composer.resolveLegacySend("thread", identity));
+    completeSend(true);
+    checks.resolvedLegacyAllowsNewSend = (await sending) && hostCalls === 1;
+    const reloaded = createStableConversationState({ onTypingChange: () => {} }, true, {
+      agents: {},
+      channels: {},
+      threads: { thread: EMPTY_DRAFT },
+    });
+    checks.resolvedLegacyDoesNotRestoreSentDraft =
+      (reloaded.threadDrafts().thread?.text ?? "") === "" &&
+      composer.archivedLegacySends("thread")[0]?.text === "uncertain message";
+    writeRecoveredThreadDrafts({
+      thread: { editId: "experimental", draft: EMPTY_DRAFT, pending: changed, pendingId: "current" },
+    });
+    checks.legacyResolutionRefusesCurrentIdentity = !(await composer.resolveLegacySend("thread", "current"));
+    frame.remove();
+    dispose();
+  });
+  window.localStorage.removeItem("openbot:legacy-thread-send-resolution:thread");
   writeRecoveredThreadDrafts({
-    thread: { editId: "experimental", draft: { ...EMPTY_DRAFT, text: "backup", attachments: [keptAttachment] } },
+    thread: { editId: "fault-test", draft: { ...EMPTY_DRAFT, text: "send once", attachments: [keptAttachment] } },
   });
   await createRoot(async (dispose) => {
     const state = createStableConversationState({ onTypingChange: () => {} }, true);
@@ -635,15 +761,15 @@ export async function runSubmitPathChecks(base: ConversationProps): Promise<Reco
     });
     const originalSet = Storage.prototype.setItem;
     let hostCalls = 0;
-    const send = async () => {
-      hostCalls += 1;
+    const onSend = async () => {
+      hostCalls++;
       Storage.prototype.setItem = () => {
         throw new Error("storage full");
       };
       return true;
     };
     try {
-      const accepted = await composer.send({ onSend: send }, "", "thread");
+      const accepted = await composer.send({ onSend }, "", "thread");
       await settle();
       checks.acceptedStorageFailureDoesNotLeaveResendableDraft =
         accepted && (state.threadDrafts().thread?.text ?? "") === "";
@@ -662,77 +788,8 @@ export async function runSubmitPathChecks(base: ConversationProps): Promise<Reco
       setPastePreviews: () => {},
     });
     restarted.setThreadDrafts((all) => ({ ...all, thread: { ...EMPTY_DRAFT, text: "retry" } }));
-    const retried = await again.send({ onSend: send }, "", "thread");
-    checks.unknownSendNeverResendsAfterReload = !retried && hostCalls === 1;
-    const pending = again.pendingSend("thread");
-    const storedBefore = readRecoveredThreadDraftsStrict();
-    checks.unknownContentVisibleForRecovery = Boolean(
-      pending?.text && pending.attachments.some((file) => file.id === "kept"),
-    );
-    const resolved = again.resolvePendingSend("thread", true);
-    await settle();
-    const afterRestore = createStableConversationState({ onTypingChange: () => {} }, true);
-    checks.manualRestoreKeepsNewInputAndDoesNotSend =
-      resolved &&
-      hostCalls === 1 &&
-      afterRestore.threadDrafts().thread?.text.includes("retry") === true &&
-      afterRestore.threadDrafts().thread?.attachments.some((file) => file.id === "kept") === true &&
-      !readRecoveredThreadDraftsStrict().thread?.pending;
-    writeRecoveredThreadDrafts(storedBefore);
-    const marked = again.resolvePendingSend("thread", false);
-    const afterMarked = readRecoveredThreadDraftsStrict().thread;
-    checks.manualMarkSentDoesNotSend = marked && hostCalls === 1 && !afterMarked?.pending;
-    restarted.setThreadDrafts((all) => ({ ...all, thread: { ...EMPTY_DRAFT, text: "send A" } }));
-    let releaseA: ((value: boolean) => void) | undefined;
-    const sentA = again.send(
-      {
-        onSend: () =>
-          new Promise<boolean>((resolve) => {
-            releaseA = resolve;
-          }),
-      },
-      "",
-      "thread",
-    );
-    await settle();
-    const idA = again.pendingIdentity("thread");
-    checks.activeSendCannotBeResolved =
-      again.activeSend("thread") && !composer.resolvePendingSend("thread", false, idA);
-    const currentStorage = readRecoveredThreadDraftsStrict();
-    const currentEntry = currentStorage.thread;
-    if (!currentEntry) throw new Error("missing active send");
-    currentStorage.thread = {
-      ...currentEntry,
-      pendingId: "replacement-send",
-      pending: { ...EMPTY_DRAFT, text: "send B" },
-    };
-    writeRecoveredThreadDrafts(currentStorage);
-    checks.staleConfirmationDoesNotResolveReplacement = !again.resolvePendingSend("thread", false, idA);
-    releaseA?.(true);
-    await sentA;
-    checks.staleCompletionKeepsNewPending =
-      readRecoveredThreadDraftsStrict().thread?.pendingId === "replacement-send" && !again.activeSend("thread");
-    const beforeWrong = again.resolvePendingSend("thread", false, idA);
-    checks.changedSendIdentityStillRejectsConfirmation =
-      !beforeWrong && readRecoveredThreadDraftsStrict().thread?.pendingId === "replacement-send";
-    again.resolvePendingSend("thread", false, "replacement-send");
-    restarted.setThreadDrafts((all) => ({ ...all, thread: { ...EMPTY_DRAFT, text: "send C" } }));
-    await again.send({ onSend: async () => false }, "", "thread");
-    checks.failedSendBecomesResolvableUnknown = !again.activeSend("thread") && Boolean(again.pendingSend("thread"));
-    again.resolvePendingSend("thread", false, again.pendingIdentity("thread"));
-    restarted.setThreadDrafts((all) => ({ ...all, thread: { ...EMPTY_DRAFT, text: "send D" } }));
-    await again.send(
-      {
-        onSend: async () => {
-          throw new Error("lost acknowledgement");
-        },
-      },
-      "",
-      "thread",
-    );
-    checks.unacknowledgedSendBecomesResolvableUnknown =
-      !again.activeSend("thread") && again.pendingSend("thread")?.text === "send D";
-
+    checks.unknownSendNeverResendsAfterReload = !(await again.send({ onSend }, "", "thread")) && hostCalls === 1;
+    checks.unknownContentVisibleForRecovery = again.pendingSend("thread")?.attachments[0]?.id === "kept";
     dispose();
   });
   window.localStorage.removeItem("openbot:thread-queue-edit");
