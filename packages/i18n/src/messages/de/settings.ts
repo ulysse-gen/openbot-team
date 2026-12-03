@@ -921,4 +921,7 @@ export const messages = {
   "settings.profile.extensionSignIn.snoozedOff": "Ausgeblendet, bis du sie wieder einschaltest.",
   "settings.profile.extensionSignIn.turnOn": "Wieder einschalten",
   "settings.profile.extensionSignIn.failed": "Anmeldeanfragen konnten nicht wieder eingeschaltet werden.",
+  "settings.slashCommandRunOnClick.title": "Slash-Befehle per Klick ausführen",
+  "settings.slashCommandRunOnClick.description":
+    "Ein Klick auf einen Befehl führt ihn aus. Ist dies aus, setzt ein Klick ihn nur ins Nachrichtenfeld.",
 } as const satisfies PartialTranslation<typeof source>;

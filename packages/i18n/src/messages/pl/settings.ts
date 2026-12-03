@@ -946,4 +946,7 @@ export const messages = {
   "settings.profile.extensionSignIn.snoozedOff": "Ukryte, dopóki nie włączysz ich ponownie.",
   "settings.profile.extensionSignIn.turnOn": "Włącz ponownie",
   "settings.profile.extensionSignIn.failed": "Nie udało się ponownie włączyć próśb o logowanie.",
+  "settings.slashCommandRunOnClick.title": "Uruchamiaj polecenia kliknięciem",
+  "settings.slashCommandRunOnClick.description":
+    "Kliknięcie polecenia uruchamia je. Gdy opcja jest wyłączona, tylko wstawia je do pola wiadomości.",
 } as const satisfies PartialTranslation<typeof source>;

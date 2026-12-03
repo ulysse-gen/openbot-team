@@ -47,6 +47,7 @@ import { toAgentMessages } from "../../app-message-projection";
 import { useChatBubbleStyle } from "../../chat-bubble-style-preference";
 import { readPanelWidth, savePanelWidth } from "../../components/panel-width-storage";
 import { usePlatform } from "../../platform";
+import { refuseUnsupportedSlash } from "../../slash-input";
 import { readAgentSelection, writeAgentSelection } from "../agents/agent-selection";
 import { insertAtSelection, insertPastedText, rowAttachments } from "../conversation/composer-draft";
 import { latestVisibleAgentMessageId } from "../conversation/conversation-read-state";
@@ -438,6 +439,7 @@ export function TasksView(props: TasksViewProps) {
   }
 
   function start(text: string): boolean {
+    if (refuseUnsupportedSlash(text)) return false;
     if (!plainTaskTitle(expandAttachmentReferences(text)))
       text = filesOf(START_FILES)
         .map((file) => serializeAttachmentReference(file.name, file.id))
@@ -518,7 +520,7 @@ export function TasksView(props: TasksViewProps) {
 
   async function sendToTask(taskId: string, text: string): Promise<boolean> {
     const task = taskOf(taskId);
-    if (!task || task.id.startsWith("pending:")) return false;
+    if (!task || task.id.startsWith("pending:") || refuseUnsupportedSlash(text)) return false;
     const target = { agentId: task.agentId, taskId: task.id };
     const serverId = untrack(() => props.serverId);
     const files = untrack(() => filesOf(taskId));

@@ -895,4 +895,6 @@ export const messages = {
   "settings.profile.extensionSignIn.snoozedOff": "ซ่อนจนกว่าคุณจะเปิดอีกครั้ง",
   "settings.profile.extensionSignIn.turnOn": "เปิดอีกครั้ง",
   "settings.profile.extensionSignIn.failed": "ไม่สามารถเปิดคำขอลงชื่อเข้าใช้อีกครั้ง",
+  "settings.slashCommandRunOnClick.title": "เรียกใช้คำสั่งเมื่อคลิก",
+  "settings.slashCommandRunOnClick.description": "การคลิกคำสั่งจะเรียกใช้ทันที หากปิดไว้ การคลิกจะใส่คำสั่งในช่องข้อความเท่านั้น",
 } as const satisfies PartialTranslation<typeof source>;

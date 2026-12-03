@@ -9,6 +9,7 @@ import type { ComposerPasteResult, ComposerSelection } from "@openbot/ui/feature
 import { DRAFT_THREAD_ID } from "@openbot/ui/features/conversation/threads/thread-types";
 import { currentText } from "@openbot/ui/text";
 import { actionToast } from "../../../action-toast";
+import { refuseUnsupportedSlash } from "../../../slash-input";
 import { EMPTY_DRAFT, insertAtSelection, insertPastedText } from "../composer-draft";
 import { threadDraftKey } from "../conversation-keys";
 import { conversationRuntime } from "../conversation-runtime";
@@ -239,6 +240,7 @@ export function createThreadComposerActions(deps: ThreadComposerActionsDeps) {
     await importsEnded(key);
     const images = key ? rowImages(key) : [];
     const typedText = key ? draft(key).text.trim() : typed;
+    if (refuseUnsupportedSlash(typedText)) return false;
     const text = typedText || images.map((image) => serializeAttachmentReference(image.name, image.id)).join(" ");
     if (!text) return false;
     const before = key ? draft(key).text : "";

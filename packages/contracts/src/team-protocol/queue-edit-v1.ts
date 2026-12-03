@@ -64,3 +64,39 @@ export class QueueEditRejectedError extends Error {
 export function isQueueEditRejected(error: unknown): boolean {
   return error instanceof Error && error.message.includes("Queue edit rejected: ");
 }
+
+export const TEAM_QUEUE_RECONCILE_CAPABILITY = "queue-reconcile-v1";
+export type QueueSaveReconcileInput = Extract<QueueEditRequest, { action: "save" }> & {
+  replacementEditId: string;
+};
+export type QueueSaveReconcileOutcome = "applied" | "reopened" | "unavailable";
+
+export function decodeQueueSaveReconcileInput(value: unknown): QueueSaveReconcileInput {
+  if (!isDynamicRecord(value) || !isIdentifier(value.replacementEditId))
+    throw new Error("Invalid queue save reconciliation request.");
+  const save = decodeQueueEditRequest(value);
+  if (save.action !== "save" || save.editId === value.replacementEditId)
+    throw new Error("Invalid queue save reconciliation request.");
+  return { ...save, replacementEditId: value.replacementEditId };
+}
+
+export function decodeQueueSaveReconcileOutcome(value: unknown): QueueSaveReconcileOutcome {
+  if (
+    isDynamicRecord(value) &&
+    (value.outcome === "applied" || value.outcome === "reopened" || value.outcome === "unavailable")
+  )
+    return value.outcome;
+  throw new Error("Invalid queue save reconciliation result.");
+}
+
+export function isQueueReconcileRoute(method: string, path: string): boolean {
+  return (
+    method === "POST" &&
+    /^\/v1\/agents\/[^/]+\/queue\/reconcile$/u.test(new URL(path, "http://openbot.invalid").pathname)
+  );
+}
+
+export function queueRecoveryEditId(editId: string): string | null {
+  const replacement = `${editId}-recovery`;
+  return isIdentifier(replacement) ? replacement : null;
+}

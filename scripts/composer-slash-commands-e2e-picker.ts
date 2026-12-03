@@ -1,0 +1,439 @@
+import {
+  resolveSlashSubmission,
+  type SlashCommandRegistry,
+  suggestSlashCommands,
+} from "@openbot/contracts/slash-commands";
+import type { QueueEditRequest } from "@openbot/contracts/team-protocol/queue-edit-v1";
+import { toast } from "@openbot/ui";
+import { ComposerEditor } from "@openbot/ui/features/conversation/ComposerEditor";
+import { createComponent, render } from "@solidjs/web";
+import { createSignal, flush } from "solid-js";
+import { EMPTY_DRAFT } from "../src/renderer/src/features/conversation/composer-draft";
+import { composerDraftKey } from "../src/renderer/src/features/conversation/conversation-keys";
+import type {
+  ComposerDraft,
+  ConversationChannelSource,
+  ConversationProps,
+  ConversationTarget,
+} from "../src/renderer/src/features/conversation/conversation-types";
+import {
+  type ComposerActionsDeps,
+  createComposerActions,
+} from "../src/renderer/src/features/conversation/stores/composer-actions";
+import {
+  readSlashCommandRunOnClick,
+  setSlashCommandRunOnClick,
+} from "../src/renderer/src/slash-command-confirmation-preference";
+import { refuseUnsupportedSlash } from "../src/renderer/src/slash-input";
+
+const COMMANDS = ["clear", "newchat", "compact"].map((name) => ({ name, description: `${name} description` }));
+const target: ConversationTarget = { agentId: "chief", serverId: "local" };
+
+const settle = async (): Promise<void> => {
+  flush();
+  await new Promise<void>((resolve) => {
+    setTimeout(resolve, 0);
+  });
+  flush();
+};
+
+export async function runPickerChecks(): Promise<Record<string, boolean>> {
+  const checks: Record<string, boolean> = {};
+  const [value, setValue] = createSignal("");
+  const [agentId, setAgentId] = createSignal("chief");
+  const [runOnClick, setRunOnClick] = createSignal(false);
+  const [shortcut, setShortcut] = createSignal<"enter" | "ctrl-enter">("enter");
+  const runs: string[] = [];
+  let submits = 0;
+  let steers = 0;
+  const host = document.createElement("div");
+  document.body.append(host);
+  const dispose = render(
+    () =>
+      createComponent(ComposerEditor, {
+        get agentId() {
+          return agentId();
+        },
+        get value() {
+          return value();
+        },
+        agents: [],
+        placeholder: "Message",
+        ariaLabel: "Message",
+        get sendShortcut() {
+          return shortcut();
+        },
+        disabled: false,
+        onValueChange: setValue,
+        onSubmit: () => {
+          submits += 1;
+        },
+        onSteer: () => {
+          steers += 1;
+        },
+        get slashCommands() {
+          return { commands: COMMANDS, runOnClick: runOnClick(), onRun: (name: string) => runs.push(name) };
+        },
+      }),
+    host,
+  );
+  await settle();
+  const editor = host.querySelector<HTMLElement>(".composer-editor-surface");
+  if (!editor) throw new Error("the composer editor did not render");
+
+  const focus = async () => {
+    editor.focus();
+    editor.dispatchEvent(new FocusEvent("focus"));
+    await settle();
+  };
+  const type = async (text: string) => {
+    editor.textContent = text;
+    editor.dispatchEvent(new InputEvent("input", { bubbles: true }));
+    await settle();
+  };
+  const press = async (key: string, init: KeyboardEventInit = {}) => {
+    const event = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...init });
+    editor.dispatchEvent(event);
+    await settle();
+    return event;
+  };
+  const options = () =>
+    Array.from(document.querySelectorAll<HTMLElement>(".slash-command-picker:not([data-leaving]) [role='option']"));
+  const names = () => options().map((option) => option.querySelector("strong")?.textContent ?? "");
+  const active = () => {
+    const id = editor.getAttribute("aria-activedescendant");
+    return id ? (document.getElementById(id)?.querySelector("strong")?.textContent ?? null) : null;
+  };
+  const open = () => document.querySelector(".slash-command-picker") !== null;
+
+  await focus();
+  await type("/");
+  checks.bareListsRegistryOrder = names().join(",") === "/clear,/newchat,/compact";
+  checks.bareHasNoSelection = active() === null;
+  checks.listIsNamed = document.querySelector("[role='listbox']")?.getAttribute("aria-label") === "Commands";
+  await press("Enter");
+  checks.bareEnterGivesFeedback = runs.length === 0 && submits === 1 && value() === "/";
+  await press("Tab");
+  checks.bareTabKeepsDraft = value() === "/" && steers === 0;
+  await press("ArrowUp");
+  checks.arrowUpSelectsLast = active() === "/compact";
+
+  await type("/c");
+  checks.prefixFiltersAndSelects = names().join(",") === "/clear,/compact" && active() === "/clear";
+  await press("ArrowDown");
+  checks.arrowDownMoves = active() === "/compact";
+  await press("ArrowDown");
+  checks.arrowWraps = active() === "/clear";
+  const tab = await press("Tab");
+  checks.tabFillsExactName = tab.defaultPrevented && value() === "/clear" && editor.textContent === "/clear";
+  const selection = window.getSelection();
+  checks.tabKeepsFocusAndCaretAtEnd =
+    document.activeElement === editor &&
+    selection !== null &&
+    selection.rangeCount > 0 &&
+    selection.getRangeAt(0).collapsed;
+
+  await type("/co");
+  await press("Escape");
+  checks.escapeDismissesAndKeepsDraft = !open() && value() === "/co" && active() === null;
+  await press("Enter");
+  checks.dismissedEnterUsesSubmitPath = submits === 2 && runs.length === 0;
+  await type("/com");
+  checks.editReopens = open() && active() === "/compact";
+  await press("Enter", { shiftKey: true });
+  checks.shiftEnterDoesNotRun = runs.length === 0;
+  await type("/com");
+  await press("Enter", { repeat: true });
+  checks.repeatedEnterDoesNotRun = runs.length === 0;
+  await press("Enter");
+  checks.enterRunsSelection = runs.join(",") === "compact" && submits === 2;
+
+  await type("/zz");
+  checks.noMatchShowsStatus = open() && options().length === 0;
+  await press("Enter");
+  checks.noMatchEnterUsesSubmitPath = submits === 3 && runs.length === 1;
+
+  await type("read /c");
+  checks.interiorSlashStaysClosed = !open();
+  await type("/c\nmore");
+  checks.multilineStaysClosed = !open();
+
+  await type("/c");
+  editor.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+  await settle();
+  checks.compositionHidesPicker = !open();
+  await press("Enter", { isComposing: true });
+  checks.compositionEnterDoesNothing = runs.length === 1 && submits === 3;
+  editor.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true }));
+  await settle();
+  checks.compositionEndReopens = open();
+
+  editor.blur();
+  editor.dispatchEvent(new FocusEvent("blur"));
+  await settle();
+  checks.blurCloses = !open();
+  await focus();
+  checks.focusReopens = open();
+  await press("Escape");
+  setAgentId("other");
+  setValue("/new");
+  await settle();
+  checks.targetSwitchResetsDismissal = open() && active() === "/newchat";
+  setAgentId("chief");
+  setValue("/cl");
+  await settle();
+  checks.restoredDraftReopens = open() && active() === "/clear";
+
+  const click = async (name: string) => {
+    const option = options().find((item) => item.querySelector("strong")?.textContent === name);
+    if (!option) throw new Error(`missing option ${name}`);
+    const init = { bubbles: true, cancelable: true, pointerType: "mouse", pointerId: 1, button: 0 };
+    option.dispatchEvent(new PointerEvent("pointerdown", init));
+    option.dispatchEvent(new PointerEvent("pointerup", init));
+    option.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, button: 0 }));
+    await settle();
+  };
+  await type("/");
+  await click("/newchat");
+  checks.clickFillsByDefault = value() === "/newchat" && runs.length === 1;
+  setRunOnClick(true);
+  await type("/");
+  await click("/clear");
+  checks.clickRunsWhenChosen = runs.join(",") === "compact,clear";
+
+  setShortcut("ctrl-enter");
+  await type("/c");
+  const priorRuns = runs.length;
+  const newline = await press("Enter");
+  checks.plainEnterDoesNotRunWithControlShortcut =
+    runs.length === priorRuns && newline.defaultPrevented && value().includes("\n");
+  await type("/c");
+  await press("Enter", { ctrlKey: true, altKey: true });
+  checks.extraModifierDoesNotRun = runs.length === priorRuns;
+  await type("/c");
+  await press("Enter", { ctrlKey: true });
+  checks.controlEnterRunsDestructiveSelection = runs.length === priorRuns + 1 && runs.at(-1) === "clear";
+  await type("/");
+  const beforeBare = submits;
+  await press("Enter", { ctrlKey: true });
+  checks.bareControlEnterGivesFeedback = submits === beforeBare + 1 && value() === "/";
+
+  dispose();
+  host.remove();
+  return checks;
+}
+
+export async function runSubmitPathChecks(base: ConversationProps): Promise<Record<string, boolean>> {
+  const checks: Record<string, boolean> = {};
+  const feedback: string[] = [];
+  const realInfo = toast.info;
+  toast.info = (message) => {
+    feedback.push(String(message));
+    return feedback.length;
+  };
+  let draft: ComposerDraft = EMPTY_DRAFT;
+  let channel = false;
+  let editing: string | null = null;
+  let pendingSave: Extract<QueueEditRequest, { action: "save" }> | null = null;
+  let dictatedText: string | undefined;
+  const deliveries: string[] = [];
+  let runs = 0;
+  let release: ((accepted: boolean) => void) | undefined;
+  let asynchronous = false;
+  const registry: SlashCommandRegistry<ConversationTarget> = [
+    {
+      name: "ok",
+      run: () => {
+        runs += 1;
+        if (!asynchronous) return true;
+        return new Promise<boolean>((resolve) => {
+          release = resolve;
+        });
+      },
+    },
+  ];
+  const unused = () => {};
+  const unreached = (): never => {
+    throw new Error("the submit path read channel details");
+  };
+  const channelSource: ConversationChannelSource = {
+    id: "channel",
+    name: unreached,
+    readOnly: unreached,
+    author: unreached,
+    ownMessage: unreached,
+    workers: unreached,
+    memberThreadIds: unreached,
+    memberAgentIds: unreached,
+    browserOwner: unreached,
+    workingTurns: unreached,
+    interactionAgentName: unreached,
+    awaitingReplies: unreached,
+    replyView: unreached,
+    voiceAgent: unreached,
+    HeaderTitle: unreached,
+    SettingsPane: unreached,
+    AboveComposer: unreached,
+    EmptyState: unreached,
+  };
+  const props: ConversationProps = {
+    ...base,
+    get channel() {
+      return channel ? channelSource : undefined;
+    },
+  };
+  const deps: ComposerActionsDeps = {
+    props,
+    agentReady: () => true,
+    attachmentBusy: () => false,
+    uploadFailed: () => false,
+    syncAttachmentImports: unused,
+    setPastePreviews: unused,
+    attachmentImports: new Map(),
+    drafts: () => ({ [composerDraftKey(target)]: draft }),
+    setDrafts: (update) => {
+      const key = composerDraftKey(target);
+      draft = update({ [key]: draft })[key] ?? draft;
+    },
+    editingAgentId: () => (editing ? target.agentId : null),
+    setEditingAgentId: unused,
+    editingServerId: () => (editing ? target.serverId : null),
+    setEditingServerId: unused,
+    editingEditId: () => (editing ? "queue-edit" : null),
+    setEditingEditId: unused,
+    editingDeliveryId: () => editing,
+    setEditingDeliveryId: unused,
+    editingDraftBackup: () => null,
+    setEditingDraftBackup: unused,
+    editingOriginalAttachmentIds: () => [],
+    setEditingOriginalAttachmentIds: unused,
+    editingPendingSave: () => pendingSave,
+    setEditingPendingSave: unused,
+    submitting: () => false,
+    setSubmitting: unused,
+    voicePhase: () => "idle",
+    voiceThreadKey: () => undefined,
+    setComposerError: unused,
+    setComposerFocusRequest: unused,
+    setShowComposerActions: unused,
+    orderedQueuedDeliveries: () => [],
+    presentedQueueDeliveries: () => [],
+    typing: { idleTimer: undefined, agentId: null },
+    voice: { agentId: undefined, serverId: undefined, submitRequest: undefined },
+    stopComposerTyping: unused,
+    stopVoiceRecording: unused,
+    currentTarget: () => target,
+    currentDraft: () => draft,
+    currentEditingDeliveryId: () => editing,
+    clearConversationError: unused,
+    clearSubmittedDraft: unused,
+    setConversationError: unused,
+    followSentMessage: unused,
+    pendingSends: {
+      list: () => [],
+      unsentTexts: () => ({}),
+      add: (_target, input) => {
+        deliveries.push(input.text);
+      },
+      retry: unused,
+      remove: () => undefined,
+      settle: unused,
+    },
+    attachmentPicker: () => undefined,
+    persistQueueEdit: false,
+    promptComposerAnswer: () => undefined,
+    holdForUnsavedKey: () => false,
+    slashCommands: () => registry,
+    dictatedDraftText: () => dictatedText,
+  };
+  const actions = createComposerActions(deps);
+  const reset = (text: string) => {
+    draft = { text, attachments: [], replyToMessageId: null };
+    feedback.length = 0;
+    runs = 0;
+  };
+  const untouched = (text: string) => runs === 0 && deliveries.length === 0 && draft.text === text;
+
+  reset("/zzz");
+  actions.submitComposer();
+  await settle();
+  checks.sendButtonRefusesUnknownWithFeedback = untouched("/zzz") && feedback.length === 1;
+  reset("/zzz");
+  actions.steerComposer();
+  await settle();
+  checks.steerNeverSends = untouched("/zzz");
+  reset("/zzz");
+  actions.submitComposerWithContext("page context", unused);
+  await settle();
+  checks.contextSendNeverSends = untouched("/zzz");
+  channel = true;
+  reset("/ok");
+  await actions.submitMessage();
+  checks.channelNeverRunsOrSends = untouched("/ok") && !actions.slashPickerAvailable();
+  channel = false;
+  editing = "delivery";
+  reset("/ok");
+  await actions.submitMessage();
+  checks.queueEditNeverSaves = untouched("/ok") && feedback.length === 1 && !actions.slashPickerAvailable();
+  reset("/ok");
+  const saved = await actions.saveQueuedMessageEdit(draft, {
+    ...target,
+    deliveryId: "delivery",
+    originalAttachmentIds: [],
+  });
+  checks.voiceQueueEditNeverSaves = !saved && untouched("/ok");
+  pendingSave = {
+    action: "save",
+    deliveryId: "delivery",
+    editId: "queue-edit",
+    text: " /ok",
+    keepAttachmentIds: [],
+    attachmentDraftIds: [],
+  };
+  feedback.length = 0;
+  const cancelled = await actions.cancelQueuedMessageEdit();
+  checks.pendingSlashCancelPreservesDraft = !cancelled && untouched("/ok") && feedback.length === 1;
+  pendingSave = null;
+  editing = null;
+  reset("/ok");
+  dictatedText = "/ok";
+  checks.dictatedDraftHidesPicker = !actions.slashPickerAvailable();
+  dictatedText = undefined;
+  reset("/o");
+  actions.runPickedSlashCommand("ok");
+  await settle();
+  checks.pickedCommandRunsAndClears = runs === 1 && draft.text === "" && deliveries.length === 0;
+  reset("/o");
+  draft = { ...draft, replyToMessageId: "reply" };
+  actions.runPickedSlashCommand("ok");
+  await settle();
+  checks.pickedCommandKeepsReply = untouched("/o") && draft.replyToMessageId === "reply";
+  reset("/ok");
+  asynchronous = true;
+  const first = actions.submitMessage();
+  const second = await actions.submitMessage();
+  release?.(true);
+  checks.duplicateRunBlocked = (await first) && !second && runs === 1;
+  asynchronous = false;
+  reset("see /ok");
+  await actions.submitMessage();
+  checks.interiorSlashStillSends = runs === 0 && deliveries.join(",") === "see /ok";
+  checks.unsupportedSurfacesRefuseSlash = refuseUnsupportedSlash("  /ok") && !refuseUnsupportedSlash("see /ok");
+  toast.info = realInfo;
+
+  const ranked = suggestSlashCommands([{ name: "newchats" }, { name: "newchat" }, { name: "newtalk" }], "/new");
+  checks.rankingShortestThenRegistry =
+    ranked?.commands.map((item) => item.name).join(",") === "newchat,newtalk,newchats";
+  const exact = suggestSlashCommands([{ name: "newchats" }, { name: "newchat" }], "/newchat");
+  checks.rankingExactFirst = exact?.commands[exact.selected]?.name === "newchat";
+  const unsupported = resolveSlashSubmission(registry, "/ok", { supported: false, spoken: false, hasContent: false });
+  checks.unsupportedContextRefused = unsupported.kind === "refused" && unsupported.reason === "unsupported";
+
+  checks.clickSettingDefaultsToFill = !readSlashCommandRunOnClick();
+  setSlashCommandRunOnClick(true);
+  checks.clickSettingPersists =
+    readSlashCommandRunOnClick() && window.localStorage.getItem("openbot:slash-command-run-on-click") === "true";
+  setSlashCommandRunOnClick(false);
+  window.localStorage.removeItem("openbot:slash-command-run-on-click");
+  return checks;
+}

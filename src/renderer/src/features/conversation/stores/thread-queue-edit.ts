@@ -6,6 +6,7 @@ import type { AgentThreadQueue } from "@openbot/ui/features/conversation/threads
 import { currentText } from "@openbot/ui/text";
 import { createEffect, createSignal } from "solid-js";
 import { actionToast } from "../../../action-toast";
+import { refuseUnsupportedSlash } from "../../../slash-input";
 import {
   clearStoredThreadQueueEdit,
   copyComposerDraft,
@@ -171,6 +172,7 @@ export function createThreadQueue(deps: ThreadQueueDeps) {
     let pendingSave = edit.pendingSave;
     if (!pendingSave) {
       const text = current.text.trim();
+      if (refuseUnsupportedSlash(text)) return false;
       const referenced = attachmentReferenceIds(text);
       const sent = current.attachments.filter(
         (attachment) => attachment.kind === "image" || referenced.has(attachment.id),

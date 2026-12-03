@@ -878,4 +878,6 @@ export const messages = {
   "settings.profile.extensionSignIn.snoozedOff": "다시 켤 때까지 숨김",
   "settings.profile.extensionSignIn.turnOn": "다시 켜기",
   "settings.profile.extensionSignIn.failed": "로그인 요청을 다시 켜지 못했어요.",
+  "settings.slashCommandRunOnClick.title": "클릭하면 명령어 실행",
+  "settings.slashCommandRunOnClick.description": "명령어를 클릭하면 실행합니다. 끄면 메시지 입력란에 넣기만 합니다.",
 } as const satisfies PartialTranslation<typeof source>;

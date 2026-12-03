@@ -898,4 +898,7 @@ export const messages = {
   "settings.profile.extensionSignIn.snoozedOff": "Nascoste finché non le riattivi.",
   "settings.profile.extensionSignIn.turnOn": "Riattiva",
   "settings.profile.extensionSignIn.failed": "Impossibile riattivare le richieste di accesso.",
+  "settings.slashCommandRunOnClick.title": "Esegui i comandi con un clic",
+  "settings.slashCommandRunOnClick.description":
+    "Un clic su un comando lo esegue. Se disattivato, il clic lo inserisce solo nel campo del messaggio.",
 } as const satisfies PartialTranslation<typeof source>;

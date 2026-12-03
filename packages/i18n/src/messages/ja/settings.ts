@@ -890,4 +890,7 @@ export const messages = {
   "settings.profile.extensionSignIn.snoozedOff": "再びオンにするまで非表示です。",
   "settings.profile.extensionSignIn.turnOn": "再びオンにする",
   "settings.profile.extensionSignIn.failed": "サインインリクエストを再びオンにできませんでした。",
+  "settings.slashCommandRunOnClick.title": "クリックでコマンドを実行",
+  "settings.slashCommandRunOnClick.description":
+    "コマンドをクリックすると実行します。オフの場合は入力欄に入れるだけです。",
 } as const satisfies PartialTranslation<typeof source>;

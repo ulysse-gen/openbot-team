@@ -30,9 +30,12 @@ import { readSendShortcutMode, setSendShortcutMode, useSendShortcutMode } from "
 import { createSimpleContext } from "../../simple-context";
 import {
   readSlashCommandAutoConfirm,
+  readSlashCommandRunOnClick,
   retrySlashCommandAutoConfirm,
   setSlashCommandAutoConfirm,
+  setSlashCommandRunOnClick,
   useSlashCommandAutoConfirm,
+  useSlashCommandRunOnClick,
 } from "../../slash-command-confirmation-preference";
 import { useAuth } from "../account/account-context";
 import { useSetup } from "../onboarding/onboarding-context";
@@ -157,6 +160,7 @@ const Settings = createSimpleContext({
         showAgentSteps: readShowAgentSteps(),
         compactMessageActions: readCompactMessageActions(),
         slashCommandAutoConfirm: readSlashCommandAutoConfirm(),
+        slashCommandRunOnClick: readSlashCommandRunOnClick(),
         soundFeedback: isActionSoundEnabled(),
         soundTheme: readActionSoundTheme(),
       },
@@ -195,6 +199,15 @@ const Settings = createSimpleContext({
           current.slashCommandAutoConfirm === autoConfirm
             ? current
             : { ...current, slashCommandAutoConfirm: autoConfirm },
+        );
+      },
+    );
+    const slashCommandRunOnClick = useSlashCommandRunOnClick();
+    createEffect(
+      () => slashCommandRunOnClick(),
+      (runOnClick) => {
+        setGeneralSettings((current) =>
+          current.slashCommandRunOnClick === runOnClick ? current : { ...current, slashCommandRunOnClick: runOnClick },
         );
       },
     );
@@ -272,6 +285,16 @@ const Settings = createSimpleContext({
       if (!result.saved) showSlashSaveFailure(enabled, result.requestId);
     }
 
+    function persistSlashCommandRunOnClick(enabled: boolean): void {
+      const result = setSlashCommandRunOnClick(enabled);
+      setGeneralSettings((current) => ({ ...current, slashCommandRunOnClick: readSlashCommandRunOnClick() }));
+      if (result.saved) return;
+      actionToast.error(currentText().t("settings.preferences.saveFailed"), {
+        id: "slash-command-run-on-click-save-failed",
+        action: { label: currentText().t("common.retry"), onClick: () => persistSlashCommandRunOnClick(enabled) },
+      });
+    }
+
     function updateGeneralSettings(value: GeneralSettingsValue, options: { analyticsChosen?: boolean } = {}): void {
       const previous = generalSettings();
       function persistField<Key extends keyof GeneralSettingsValue, Response>(
@@ -306,6 +329,9 @@ const Settings = createSimpleContext({
       }
       if (previous.slashCommandAutoConfirm !== value.slashCommandAutoConfirm) {
         persistSlashCommandAutoConfirm(value.slashCommandAutoConfirm);
+      }
+      if (previous.slashCommandRunOnClick !== value.slashCommandRunOnClick) {
+        persistSlashCommandRunOnClick(value.slashCommandRunOnClick);
       }
       if (previous.soundFeedback !== value.soundFeedback || previous.soundTheme !== value.soundTheme) {
         setActionSoundChoice(value.soundFeedback ? value.soundTheme : "off");

@@ -911,4 +911,7 @@ export const messages = {
   "settings.profile.extensionSignIn.snoozedOff": "Masquées jusqu’à ce que vous les réactiviez.",
   "settings.profile.extensionSignIn.turnOn": "Réactiver",
   "settings.profile.extensionSignIn.failed": "Impossible de réactiver les demandes de connexion.",
+  "settings.slashCommandRunOnClick.title": "Exécuter les commandes au clic",
+  "settings.slashCommandRunOnClick.description":
+    "Un clic sur une commande l'exécute. Sinon, le clic la place seulement dans le champ de message.",
 } as const satisfies PartialTranslation<typeof source>;

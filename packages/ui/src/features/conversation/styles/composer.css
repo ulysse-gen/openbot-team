@@ -1074,6 +1074,32 @@
   height: var(--openbot-icon-xs);
 }
 
+.slash-command-list {
+  height: auto;
+}
+
+.slash-command-option {
+  height: auto;
+  min-height: var(--mention-picker-row-height);
+  flex-wrap: wrap;
+  padding-block: var(--openbot-space-1);
+}
+
+.slash-command-option:hover {
+  background: var(--openbot-hover);
+}
+
+.slash-command-option.mention-picker-option-active {
+  background: var(--openbot-hover);
+  outline: 1px solid var(--openbot-border-focus);
+  outline-offset: -1px;
+}
+
+.slash-command-option > .mention-picker-description {
+  overflow: visible;
+  white-space: normal;
+}
+
 .composer-attachments {
   position: relative;
   z-index: 11;

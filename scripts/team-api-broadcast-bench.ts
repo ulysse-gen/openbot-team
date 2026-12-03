@@ -388,6 +388,7 @@ const fakeAgents: TeamApiAgents = {
   steerQueuedMessage: unused("steerQueuedMessage"),
   updateQueuedMessage: unused("updateQueuedMessage"),
   editQueuedMessage: unused("editQueuedMessage"),
+  reconcileQueuedSave: unused("reconcileQueuedSave"),
   reorderQueue: unused("reorderQueue"),
   interrupt: unused("interrupt"),
   clearAgentContext: unused("clearAgentContext"),

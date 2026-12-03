@@ -1,6 +1,7 @@
 import { TEAM_API_ROUTES } from "../team-api-routes";
 import { decodeAgentCreateOperation } from "./agent-create-operation-v1";
 import { isAgentCreateRoute } from "./current";
+import { decodeQueueSaveReconcileInput, decodeQueueSaveReconcileOutcome, isQueueReconcileRoute } from "./queue-edit-v1";
 import {
   decodeTeamProtocolV1CurrentHttpRequest,
   decodeTeamProtocolV1CurrentHttpResponse,
@@ -158,14 +159,26 @@ const V9_CODEC: TeamHttpCodec = {
 
 const V10_CODEC: TeamHttpCodec = {
   ...V9_CODEC,
+  encodeRequest: (method, path, value, options) =>
+    isQueueReconcileRoute(method, path)
+      ? JSON.stringify(decodeQueueSaveReconcileInput(value))
+      : V9_CODEC.encodeRequest(method, path, value, options),
+  decodeRequest: (method, path, value, options) =>
+    isQueueReconcileRoute(method, path)
+      ? decodeQueueSaveReconcileInput(value)
+      : V9_CODEC.decodeRequest(method, path, value, options),
   encodeResponse: (method, path, status, value, options) =>
-    isCompatibilityRead(method, path, status)
-      ? JSON.stringify(decodeTeamProtocolSupportV10(value))
-      : V9_CODEC.encodeResponse(method, path, status, value, options),
+    isQueueReconcileRoute(method, path) && status < 400
+      ? JSON.stringify({ outcome: decodeQueueSaveReconcileOutcome(value) })
+      : isCompatibilityRead(method, path, status)
+        ? JSON.stringify(decodeTeamProtocolSupportV10(value))
+        : V9_CODEC.encodeResponse(method, path, status, value, options),
   decodeResponse: (method, path, status, value) =>
-    isCompatibilityRead(method, path, status)
-      ? { ...decodeTeamProtocolSupportV10(value) }
-      : V9_CODEC.decodeResponse(method, path, status, value),
+    isQueueReconcileRoute(method, path) && status < 400
+      ? { outcome: decodeQueueSaveReconcileOutcome(value) }
+      : isCompatibilityRead(method, path, status)
+        ? { ...decodeTeamProtocolSupportV10(value) }
+        : V9_CODEC.decodeResponse(method, path, status, value),
 };
 
 function isCompatibilityRead(method: string, path: string, status: number): boolean {

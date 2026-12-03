@@ -976,4 +976,7 @@ export const messages = {
   "settings.profile.extensionSignIn.snoozedOff": "مخفية حتى تعيد تفعيلها.",
   "settings.profile.extensionSignIn.turnOn": "تفعيل مجددًا",
   "settings.profile.extensionSignIn.failed": "تعذّر إعادة تفعيل طلبات تسجيل الدخول.",
+  "settings.slashCommandRunOnClick.title": "تشغيل أوامر الشرطة المائلة بالنقر",
+  "settings.slashCommandRunOnClick.description":
+    "النقر على أمر يشغّله. عند إيقاف هذا الخيار، يضعه النقر في مربع الرسالة فقط.",
 } as const satisfies PartialTranslation<typeof source>;

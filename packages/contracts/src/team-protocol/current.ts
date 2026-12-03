@@ -207,7 +207,7 @@ import { PUSH_NOTIFICATION_VOICE_CALL_CAPABILITY } from "./push-notification-voi
 import { PUSH_NOTIFICATION_WORKFLOWS_CAPABILITY } from "./push-notification-workflows-v1";
 import { ANDROID_PUSH_NOTIFICATIONS_CAPABILITY } from "./push-notifications-android-v1";
 import { PUSH_NOTIFICATIONS_CAPABILITY } from "./push-notifications-v1";
-import { TEAM_QUEUE_EDIT_CAPABILITY } from "./queue-edit-v1";
+import { TEAM_QUEUE_EDIT_CAPABILITY, TEAM_QUEUE_RECONCILE_CAPABILITY } from "./queue-edit-v1";
 import { QUEUE_HOLD_CAPABILITY, QUEUE_HOLD_SIGN_IN_CAPABILITY } from "./queue-hold-v1";
 import { QUIET_TURN_CAPABILITY } from "./quiet-turn-v1";
 import { TEAM_REASONING_EFFORTS_CAPABILITY } from "./reasoning-efforts-v1";
@@ -942,6 +942,7 @@ const TEAM_CAPABILITY_REGISTRY = [
   [EMAIL_DRAFTS_CAPABILITY, V10],
   [EMAIL_ORDER_CAPABILITY, V10],
   [BROWSER_ELEMENT_NOTES_CAPABILITY, V10],
+  [TEAM_QUEUE_RECONCILE_CAPABILITY, V10],
 ] as const satisfies readonly (readonly [string, TeamCapabilityPlacement])[];
 
 export const TEAM_CURRENT_CAPABILITIES = TEAM_CAPABILITY_REGISTRY.map(([capability]) => capability);

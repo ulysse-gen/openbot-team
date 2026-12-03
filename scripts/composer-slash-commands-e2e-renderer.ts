@@ -38,6 +38,7 @@ import {
   useSlashCommandAutoConfirm,
   useSlashCommandAutoConfirmStatus,
 } from "../src/renderer/src/slash-command-confirmation-preference";
+import { runPickerChecks, runSubmitPathChecks } from "./composer-slash-commands-e2e-picker";
 
 const { t, errorMessage } = currentText();
 const target: ConversationTarget = { agentId: STORY_AGENTS[0]?.id ?? "chief", serverId: "local" };
@@ -304,6 +305,7 @@ function finishingCommand(name: string, outcome: "run" | "throw"): SlashCommand<
         throw new Error(`unexpected dispatch target ${JSON.stringify(context.target)}`);
       }
       if (outcome === "throw") throw new Error("exploded on purpose");
+      return true;
     },
   };
 }
@@ -345,36 +347,35 @@ check(succeeding, "the handler ran once", succeeding.commandRuns === 1);
 check(succeeding, "no composer error", succeeding.composerErrors.length === 0);
 results.push(succeeding);
 
-const voiceCase = await runCase("voiceSubmissionSkipsDispatch", {
+function checkRefused(result: CaseResult): void {
+  check(result, "submit reports refusal", result.submitted === false);
+  check(result, "nothing reaches delivery", result.deliveredTexts.length === 0);
+  check(result, "the handler never runs", result.commandRuns === 0);
+  check(result, "the draft is kept", !result.draftCleared);
+}
+
+const voiceCase = await runCase("voiceSubmissionNeverRunsOrSends", {
   registry: [finishingCommand("ok", "run")],
   text: "/ok",
   voice: { recordingDraftId: undefined, onFailed: () => {} },
 });
-check(voiceCase, "voice dictation submits ordinarily", voiceCase.submitted === true);
-check(voiceCase, "voice text reaches delivery", voiceCase.deliveredTexts[0] === "/ok");
-check(voiceCase, "the handler never runs", voiceCase.commandRuns === 0);
+checkRefused(voiceCase);
 results.push(voiceCase);
 
-const dictated = await runCase("dictatedSubmissionSkipsDispatch", {
-  registry: [finishingCommand("boom", "throw")],
-  text: "/boom",
+const dictated = await runCase("dictatedSubmissionNeverRunsOrSends", {
+  registry: [finishingCommand("ok", "run")],
+  text: "/ok",
   dictated: true,
 });
-check(dictated, "dictated text submits ordinarily", dictated.submitted === true);
-check(dictated, "dictated text reaches delivery", dictated.deliveredTexts[0] === "/boom");
-check(dictated, "the handler never runs", dictated.commandRuns === 0);
-check(dictated, "no command error", dictated.composerErrors.length === 0);
+checkRefused(dictated);
 results.push(dictated);
 
-const dictatedOrigin = await runCase("dictatedDraftOriginSendsOrdinary", {
-  registry: [finishingCommand("boom", "throw")],
-  text: "/boom",
-  dictatedDraftText: "/boom",
+const dictatedOrigin = await runCase("dictatedDraftOriginNeverRunsOrSends", {
+  registry: [finishingCommand("ok", "run")],
+  text: "/ok",
+  dictatedDraftText: "/ok",
 });
-check(dictatedOrigin, "a finished dictated transcript submits ordinarily", dictatedOrigin.submitted === true);
-check(dictatedOrigin, "the transcript reaches delivery", dictatedOrigin.deliveredTexts[0] === "/boom");
-check(dictatedOrigin, "the handler never runs", dictatedOrigin.commandRuns === 0);
-check(dictatedOrigin, "no command error", dictatedOrigin.composerErrors.length === 0);
+checkRefused(dictatedOrigin);
 results.push(dictatedOrigin);
 
 const replacedDraft = await runCase("replacedDraftEligibleForDispatch", {
@@ -388,8 +389,8 @@ check(replacedDraft, "nothing reaches delivery", replacedDraft.deliveredTexts.le
 results.push(replacedDraft);
 
 const held = await runCase("heldDictatedResumeStaysDictated", {
-  registry: [finishingCommand("boom", "throw")],
-  text: "/boom",
+  registry: [finishingCommand("ok", "run")],
+  text: "spoken words",
   dictated: true,
   held: true,
 });
@@ -399,48 +400,74 @@ if (typeof harness.resume === "function") harness.resume();
 await Promise.resolve();
 await Promise.resolve();
 check(held, "the resumed send delivered once", harness.deliveries.length === 1);
-check(held, "the resumed send delivers dictated text", harness.deliveries[0]?.text === "/boom");
-check(held, "the handler never runs after resume", harness.commandRuns === 0);
+check(held, "the resumed send delivers dictated text", harness.deliveries[0]?.text === "spoken words");
 results.push(held);
 
-const prompt = await runCase("promptAnswerWinsOverDispatch", {
-  registry: [finishingCommand("boom", "throw")],
-  text: "/boom",
+const prompt = await runCase("slashNeverAnswersPrompt", {
+  registry: [finishingCommand("ok", "run")],
+  text: "/nope",
   promptAnswer: true,
 });
-check(prompt, "the prompt answer consumes the submit", prompt.submitted === true);
-check(prompt, "the prompt received the text", harness.promptTexts[0] === "/boom");
-check(prompt, "the handler never runs", prompt.commandRuns === 0);
-check(prompt, "nothing reaches delivery", prompt.deliveredTexts.length === 0);
+checkRefused(prompt);
+check(prompt, "the prompt received nothing", harness.promptTexts.length === 0);
 results.push(prompt);
 
-const reply = await runCase("replySkipsDispatch", {
+const reply = await runCase("replyBlocksCommandAndIsKept", {
   registry: [finishingCommand("ok", "run")],
   text: "/ok",
   replyToMessageId: "message-1",
 });
-check(reply, "reply text submits ordinarily", reply.submitted === true);
-check(reply, "reply text reaches delivery", reply.deliveredTexts[0] === "/ok");
-check(reply, "the handler never runs", reply.commandRuns === 0);
+checkRefused(reply);
+check(reply, "the reply is kept", harness.draft.replyToMessageId === "message-1");
 results.push(reply);
 
-const attached = await runCase("attachmentSkipsDispatch", {
+const attached = await runCase("attachmentBlocksCommandAndIsKept", {
   registry: [finishingCommand("ok", "run")],
   text: "/ok",
   attachments: [fileAttachment()],
 });
-check(attached, "attachment text submits ordinarily", attached.submitted === true);
-check(attached, "the handler never runs", attached.commandRuns === 0);
+checkRefused(attached);
+check(attached, "the attachment is kept", harness.draft.attachments.length === 1);
 results.push(attached);
 
-const nonMatch = await runCase("nonMatchStillSends", {
-  registry: [finishingCommand("ok", "run")],
-  text: "/OK later",
+for (const [name, text] of [
+  ["bareSlashNeverSends", "/"],
+  ["unknownCommandNeverSends", "/zzz"],
+  ["commandWithArgumentsNeverSends", "/ok later"],
+  ["leadingWhitespaceUnknownNeverSends", "  \n/o"],
+  ["multilineSlashNeverSends", "/ok\nmore"],
+  ["upperCaseNeverSends", "/OK"],
+] as const) {
+  const refused = await runCase(name, { registry: [finishingCommand("ok", "run")], text });
+  checkRefused(refused);
+  results.push(refused);
+}
+
+const noRegistry = await runCase("emptyRegistryNeverSendsSlash", { registry: [], text: "/ok" });
+checkRefused(noRegistry);
+results.push(noRegistry);
+
+const unavailable = await runCase("unavailableCommandKeepsDraft", {
+  registry: [{ name: "ok", run: () => false }],
+  text: "/ok",
 });
-check(nonMatch, "non-match submits ordinarily", nonMatch.submitted === true);
-check(nonMatch, "non-match text reaches delivery", nonMatch.deliveredTexts[0] === "/OK later");
-check(nonMatch, "the handler never runs", nonMatch.commandRuns === 0);
-results.push(nonMatch);
+checkRefused(unavailable);
+results.push(unavailable);
+
+const padded = await runCase("paddedCommandRuns", { registry: [finishingCommand("ok", "run")], text: "  /ok " });
+check(padded, "the command runs", padded.commandRuns === 1);
+check(padded, "nothing reaches delivery", padded.deliveredTexts.length === 0);
+check(padded, "the draft clears", padded.draftCleared);
+results.push(padded);
+
+const interior = await runCase("interiorSlashSends", {
+  registry: [finishingCommand("ok", "run")],
+  text: "read /ok and and/or",
+});
+check(interior, "interior slash submits", interior.submitted === true);
+check(interior, "interior slash reaches delivery", interior.deliveredTexts[0] === "read /ok and and/or");
+check(interior, "the handler never runs", interior.commandRuns === 0);
+results.push(interior);
 
 const compactGuardCalls: string[] = [];
 let releaseCompact: (() => void) | undefined;
@@ -528,11 +555,13 @@ const lifecycleComposer = createComposerStore({
 });
 const lifecycleDeliveries: Array<{ target: ConversationTarget; text: string }> = [];
 let lifecycleCommandRuns = 0;
+let lifecyclePending: Promise<boolean> | undefined;
 const lifecycleRegistry: SlashCommandRegistry<ConversationTarget> = [
   {
     name: "clear",
     run: () => {
       lifecycleCommandRuns += 1;
+      return lifecyclePending ?? true;
     },
   },
 ];
@@ -604,19 +633,31 @@ lifecycleTracker.setDrafts((current) => ({
 }));
 lifecycleTracker.note(target, "/clear");
 await lifecycleActions.submitMessage(undefined, target);
-const originSentOrdinary =
-  lifecycleDeliveries.length === 1 &&
-  lifecycleDeliveries[0]?.text === "/clear" &&
+const originBlocked =
+  lifecycleDeliveries.length === 0 &&
   lifecycleCommandRuns === 0 &&
-  lifecycleDrafts[composerDraftKey(target)]?.text === "";
+  lifecycleDrafts[composerDraftKey(target)]?.text === "/clear";
+lifecycleComposer.updateCurrentDraft({ text: "" });
 lifecycleComposer.updateCurrentDraft({ text: "/clear" });
 await lifecycleActions.submitMessage(undefined, target);
-const typedAgainDispatches =
-  lifecycleCommandRuns === 1 && lifecycleDeliveries.length === 1 && lifecycleDeliveries[0]?.text === "/clear";
+const typedAgainDispatches = lifecycleCommandRuns === 1 && lifecycleDeliveries.length === 0;
+let finishPending: (accepted: boolean) => void = () => {};
+lifecyclePending = new Promise<boolean>((resolve) => {
+  finishPending = resolve;
+});
+lifecycleComposer.updateCurrentDraft({ text: "/clear" });
+const pendingSubmission = lifecycleActions.submitMessage(undefined, target);
+lifecycleComposer.updateCurrentDraft({ attachments: [fileAttachment()], replyToMessageId: "later-reply" });
+finishPending(true);
+await pendingSubmission;
+const pendingPreservesNewContent =
+  lifecycleDrafts[composerDraftKey(target)]?.attachments.length === 1 &&
+  lifecycleDrafts[composerDraftKey(target)]?.replyToMessageId === "later-reply";
 const lifecycle = {
-  originSentOrdinary,
+  originBlocked,
   typedAgainDispatches,
-  passed: originSentOrdinary && typedAgainDispatches,
+  pendingPreservesNewContent,
+  passed: originBlocked && typedAgainDispatches && pendingPreservesNewContent,
 };
 
 const buildAutoConfirmCommands = (options: {
@@ -1344,7 +1385,12 @@ const production = {
 
 for (const result of results) result.passed = result.failures.length === 0;
 
+const picker = await runPickerChecks();
+const paths = await runSubmitPathChecks(props);
+
 const report = {
+  picker,
+  paths,
   fallbackMessage: t("composer.error.commandFailed"),
   production,
   compactGuard,
@@ -1354,6 +1400,8 @@ const report = {
   preferenceDurability,
   cases: results,
   passed:
+    Object.values(picker).every(Boolean) &&
+    Object.values(paths).every(Boolean) &&
     autoConfirm.passed &&
     preferenceDurability.passed &&
     originResolution.passed &&

@@ -572,6 +572,7 @@ import type {
   InterruptTurnInput,
   QueuedMessageReceipt,
   QueueSnapshot,
+  ReconcileQueuedSaveInput,
   ReorderQueueInput,
   SteerQueuedMessageInput,
   UpdateQueuedMessageInput,
@@ -1740,6 +1741,10 @@ export const IPC_ENDPOINTS = {
     cancelQueuedMessage: scopedRequest<CancelQueuedMessageInput, void>()("agent:cancel-queued-message"),
     steerQueuedMessage: scopedRequest<SteerQueuedMessageInput, void>()("agent:steer-queued-message"),
     editQueuedMessage: scopedRequest<EditQueuedMessageInput, QueueSnapshot>()("agent:edit-queued-message"),
+    reconcileQueuedSave: scopedRequest<
+      ReconcileQueuedSaveInput,
+      import("./team-protocol/queue-edit-v1").QueueSaveReconcileOutcome
+    >()("agent:reconcile-queued-save"),
     updateQueuedMessage: scopedRequest<UpdateQueuedMessageInput, void>()("agent:update-queued-message"),
     reorderQueue: scopedRequest<ReorderQueueInput, void>()("agent:reorder-queue"),
     interrupt: scopedRequest<InterruptTurnInput, void>()("agent:interrupt"),

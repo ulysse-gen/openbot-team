@@ -7,6 +7,7 @@ import {
 } from "@openbot/contracts/chat-tag-references";
 import { INPUT_LIMITS } from "@openbot/contracts/input-limits";
 import type { DraftAttachment } from "@openbot/contracts/ipc";
+import { isSlashInput, moveSlashSelection, suggestSlashCommands } from "@openbot/contracts/slash-commands";
 import { AppWindow, Badge, Blocks, Listbox, Puzzle, Split, UsersRound } from "@openbot/ui";
 import { usesTouchLayout } from "@openbot/ui/utils";
 import { Dynamic, type JSX, Portal } from "@solidjs/web";
@@ -137,6 +138,18 @@ interface ComposerEditorProps {
   ) => void;
   everyoneMention?: boolean | undefined;
   dictation?: { text: string; final: boolean };
+  slashCommands?: ComposerSlashCommands | undefined;
+}
+
+export interface ComposerSlashCommand {
+  name: string;
+  description: string;
+}
+
+export interface ComposerSlashCommands {
+  commands: readonly ComposerSlashCommand[];
+  runOnClick: boolean;
+  onRun: (name: string) => void;
 }
 
 export type { ComposerPasteResult, ComposerSelection } from "./composer-dom";
@@ -410,6 +423,36 @@ export function ComposerEditor(props: ComposerEditorProps) {
     const option = matchingOptions()[activeOption()];
     return option ? pickerOptionId(option) : undefined;
   });
+  const [editorFocused, setEditorFocused] = createSignal(false);
+  const [composing, setComposing] = createSignal(false);
+  const [dismissedSlash, setDismissedSlash] = createSignal<string | null>(null);
+  const [movedSlash, setMovedSlash] = createSignal<{ key: string; index: number } | null>(null);
+  const slashListId = `composer-slash-${createUniqueId()}`;
+  const slashOptionId = (name: string) => `${slashListId}-${name}`;
+  const slashKey = (value: string) => JSON.stringify([props.agentId ?? null, value]);
+  const slashSuggestions = createMemo(() => {
+    const picker = props.slashCommands;
+    if (!picker || props.disabled || !editorFocused() || composing() || props.dictation?.text.trim()) return null;
+    if (dismissedSlash() === slashKey(props.value)) return null;
+    return suggestSlashCommands(picker.commands, props.value);
+  });
+  const slashSelection = (value: string, selected: number) => {
+    const moved = movedSlash();
+    return moved?.key === slashKey(value) ? moved.index : selected;
+  };
+  const activeSlashCommand = () => {
+    const suggestions = slashSuggestions();
+    return suggestions ? suggestions.commands[slashSelection(props.value, suggestions.selected)] : undefined;
+  };
+  const activeSlashOptionId = () => {
+    const command = activeSlashCommand();
+    return command ? slashOptionId(command.name) : undefined;
+  };
+  const slashOptionElements = new Map<string, HTMLElement>();
+  const resetSlashPicker = () => {
+    setDismissedSlash(null);
+    setMovedSlash(null);
+  };
   const pickerQuery = () => mention()?.query.trim() ?? "";
   const descriptionMatchQuery = (option: PickerOption) =>
     option.type === "tab" || (option.type === "thread" && option.snippet !== undefined) ? pickerQuery() : "";
@@ -434,10 +477,19 @@ export function ComposerEditor(props: ComposerEditorProps) {
   };
   onCleanup(() => releasePickerList?.());
   let editor: HTMLDivElement | undefined;
-  createEffect(activePickerOptionId, (optionId) => {
-    if (optionId) editor?.setAttribute("aria-activedescendant", optionId);
-    else editor?.removeAttribute("aria-activedescendant");
-  });
+  createEffect(
+    () => activePickerOptionId() ?? activeSlashOptionId(),
+    (optionId) => {
+      if (optionId) editor?.setAttribute("aria-activedescendant", optionId);
+      else editor?.removeAttribute("aria-activedescendant");
+    },
+  );
+  createEffect(
+    () => (slashSuggestions() ? props.value : null),
+    (value) => {
+      if (value !== null && editor) setPickerFrame(measurePickerFrame(editor));
+    },
+  );
   let pickerElement: HTMLDivElement | undefined;
   let lastAgentId: string | undefined;
   let lastAttachmentKey = "";
@@ -543,7 +595,10 @@ export function ComposerEditor(props: ComposerEditorProps) {
           : null;
       const scrollTop = draftChanged ? 0 : editorChanges ? editor.scrollTop : null;
       const focusRequested = focusRequest > lastFocusRequest;
-      if (draftChanged) savedCaret = null;
+      if (draftChanged) {
+        savedCaret = null;
+        resetSlashPicker();
+      }
       if (contentChanged) {
         lastAgentId = agentId;
         lastEmittedValue = value;
@@ -699,6 +754,7 @@ export function ComposerEditor(props: ComposerEditorProps) {
       placeCaretAtEnd(editor);
     }
     lastEmittedValue = value;
+    resetSlashPicker();
     props.onValueChange(value);
     scheduleCaretScroll();
   }
@@ -885,6 +941,60 @@ export function ComposerEditor(props: ComposerEditorProps) {
     return false;
   }
 
+  function fillSlashCommand(name: string) {
+    if (!editor || props.disabled) return;
+    renderEditorValue(editor, `/${name}`, tagSources(), attachmentTokenActions);
+    editor.focus();
+    placeCaretAtEnd(editor);
+    emitValue();
+  }
+
+  function pickSlashCommand(name: string) {
+    const picker = props.slashCommands;
+    if (!picker) return;
+    if (picker.runOnClick) picker.onRun(name);
+    else fillSlashCommand(name);
+  }
+
+  function handleSlashPickerKeyDown(event: KeyboardEvent): boolean {
+    const picker = props.slashCommands;
+    if (!editor || !picker || !slashSuggestions()) return false;
+    const value = serializeEditor(editor);
+    const suggestions = suggestSlashCommands(picker.commands, value);
+    if (!suggestions) return false;
+    const selected = slashSelection(value, suggestions.selected);
+    const command = suggestions.commands[selected];
+    if (isSendShortcutKey(event, props.sendShortcut ?? "enter")) {
+      event.preventDefault();
+      if (event.repeat) return true;
+      if (command) picker.onRun(command.name);
+      else props.onSubmit();
+      return true;
+    }
+    if (event.shiftKey || event.altKey || event.metaKey || event.ctrlKey) return false;
+    if (event.key === "Escape") {
+      event.preventDefault();
+      event.stopPropagation();
+      setDismissedSlash(slashKey(value));
+      return true;
+    }
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      if (suggestions.commands.length === 0) return false;
+      event.preventDefault();
+      const index = moveSlashSelection(selected, event.key === "ArrowDown" ? 1 : -1, suggestions.commands.length);
+      setMovedSlash({ key: slashKey(value), index });
+      const next = suggestions.commands[index];
+      if (next) queueMicrotask(() => slashOptionElements.get(next.name)?.scrollIntoView?.({ block: "nearest" }));
+      return true;
+    }
+    if (event.key === "Tab" && command) {
+      event.preventDefault();
+      fillSlashCommand(command.name);
+      return true;
+    }
+    return false;
+  }
+
   function removeAdjacentMention(key: "Backspace" | "Delete"): boolean {
     if (!editor) return false;
     const selection = window.getSelection();
@@ -929,7 +1039,16 @@ export function ComposerEditor(props: ComposerEditorProps) {
     const sendShortcut: SendShortcut = props.sendShortcut ?? "enter";
     if (isComposing || event.isComposing || event.keyCode === 229 || event.key === "Process") return;
     if (handleMentionPickerKeyDown(event)) return;
-    if (event.key === "Tab" && props.onSteer && !event.shiftKey && !event.altKey && !event.metaKey && !event.ctrlKey) {
+    if (handleSlashPickerKeyDown(event)) return;
+    if (
+      event.key === "Tab" &&
+      props.onSteer &&
+      !isSlashInput(props.value) &&
+      !event.shiftKey &&
+      !event.altKey &&
+      !event.metaKey &&
+      !event.ctrlKey
+    ) {
       event.preventDefault();
       props.onSteer();
       return;
@@ -969,7 +1088,8 @@ export function ComposerEditor(props: ComposerEditorProps) {
       return;
     }
     if (event.key === "Enter") {
-      if (sendShortcut !== "enter" && !isSendShortcutKey(event, sendShortcut)) {
+      if (!isSendShortcutKey(event, sendShortcut)) {
+        if (event.altKey || event.ctrlKey || event.metaKey) return;
         event.preventDefault();
         if (!editor) return;
         insertLineBreak(editor);
@@ -1101,11 +1221,16 @@ export function ComposerEditor(props: ComposerEditorProps) {
         aria-multiline="true"
         aria-autocomplete={props.disabled ? undefined : "list"}
         aria-haspopup={props.disabled ? undefined : "listbox"}
-        aria-controls={activePickerOptionId() ? pickerListId : undefined}
+        aria-controls={
+          activePickerOptionId() ? pickerListId : slashSuggestions()?.commands.length ? slashListId : undefined
+        }
         aria-keyshortcuts={props.onSteer ? "Tab" : undefined}
         spellcheck="true"
         data-cuelume-type=""
-        onFocus={ensureEditorSelection}
+        onFocus={() => {
+          setEditorFocused(true);
+          ensureEditorSelection();
+        }}
         onInput={() => {
           emitValue();
           updateMention();
@@ -1115,9 +1240,11 @@ export function ComposerEditor(props: ComposerEditorProps) {
         onBeforeInput={handleBeforeInput}
         onCompositionStart={() => {
           isComposing = true;
+          setComposing(true);
         }}
         onCompositionEnd={() => {
           isComposing = false;
+          setComposing(false);
           setCompositionRevision((revision) => revision + 1);
         }}
         onPaste={handlePaste}
@@ -1125,6 +1252,8 @@ export function ComposerEditor(props: ComposerEditorProps) {
         onCut={(event) => handleCopy(event, true)}
         onBlur={() => {
           isComposing = false;
+          setComposing(false);
+          setEditorFocused(false);
           window.setTimeout(() => {
             const ownerDocument = editor?.ownerDocument;
             if (!ownerDocument?.hasFocus() || ownerDocument.activeElement !== editor) setMention(null);
@@ -1323,6 +1452,65 @@ export function ComposerEditor(props: ComposerEditorProps) {
             </Show>
           </div>
         </Portal>
+      </Show>
+      <Show when={slashSuggestions()}>
+        {(suggestions) => (
+          <Portal mount={pickerFrame().mount ?? document.body}>
+            <div
+              class="mention-picker slash-command-picker"
+              style={{ "--mention-picker-bottom": `${pickerFrame().bottom}px` }}
+            >
+              <Show
+                when={suggestions().commands.length > 0}
+                fallback={
+                  <p class="mention-picker-status" role="status">
+                    {t("composer.slash.noMatch")}
+                  </p>
+                }
+              >
+                <Listbox.Root<ComposerSlashCommand>
+                  as="div"
+                  id={slashListId}
+                  class="mention-picker-list slash-command-list"
+                  aria-label={t("composer.slash.listLabel")}
+                  options={[...suggestions().commands]}
+                  optionValue={(command) => command.name}
+                  optionTextValue={(command) => command.name}
+                  selectionMode="single"
+                  disallowEmptySelection={true}
+                  allowDuplicateSelectionEvents={true}
+                  shouldUseVirtualFocus={true}
+                  shouldSelectOnPressUp={true}
+                  value={new Set(activeSlashCommand() ? [activeSlashCommand()?.name ?? ""] : [])}
+                  onChange={(keys) => {
+                    const name = keys.values().next().value;
+                    if (typeof name === "string") pickSlashCommand(name);
+                  }}
+                  renderItem={(item) => (
+                    <Listbox.Item
+                      ref={(element) => slashOptionElements.set(item.rawValue.name, element)}
+                      item={item}
+                      id={slashOptionId(item.rawValue.name)}
+                      aria-label={`/${item.rawValue.name}, ${item.rawValue.description}`}
+                      class={[
+                        "mention-picker-option",
+                        "slash-command-option",
+                        { "mention-picker-option-active": activeSlashCommand()?.name === item.rawValue.name },
+                      ]}
+                      onPointerDown={(event) => {
+                        event.preventDefault();
+                        event.stopPropagation();
+                      }}
+                    >
+                      <strong dir="ltr">/{item.rawValue.name}</strong>
+                      <span class="mention-picker-description">{item.rawValue.description}</span>
+                    </Listbox.Item>
+                  )}
+                />
+              </Show>
+            </div>
+          </Portal>
+        )}
       </Show>
       <Show when={attachmentTooltip()}>
         {(activeTooltip) => (

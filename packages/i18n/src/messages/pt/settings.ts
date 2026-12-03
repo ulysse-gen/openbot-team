@@ -898,4 +898,7 @@ export const messages = {
   "settings.profile.extensionSignIn.snoozedOff": "Ocultos até você reativá-los.",
   "settings.profile.extensionSignIn.turnOn": "Reativar",
   "settings.profile.extensionSignIn.failed": "Não foi possível reativar os pedidos de entrada.",
+  "settings.slashCommandRunOnClick.title": "Executar comandos ao clicar",
+  "settings.slashCommandRunOnClick.description":
+    "Clicar em um comando o executa. Se desativado, o clique apenas o coloca na caixa de mensagem.",
 } as const satisfies PartialTranslation<typeof source>;

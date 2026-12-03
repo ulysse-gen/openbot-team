@@ -843,4 +843,6 @@ export const messages = {
   "settings.profile.extensionSignIn.snoozedOff": "隱藏，直到你重新開啟。",
   "settings.profile.extensionSignIn.turnOn": "重新開啟",
   "settings.profile.extensionSignIn.failed": "無法重新開啟登入請求。",
+  "settings.slashCommandRunOnClick.title": "點選即執行斜槓命令",
+  "settings.slashCommandRunOnClick.description": "點選命令即執行。關閉時，點選只會將其放入訊息框。",
 } as const satisfies PartialTranslation<typeof source>;

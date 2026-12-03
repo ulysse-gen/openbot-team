@@ -895,4 +895,7 @@ export const messages = {
   "settings.profile.extensionSignIn.snoozedOff": "Verborgen tot je ze weer aanzet.",
   "settings.profile.extensionSignIn.turnOn": "Weer aanzetten",
   "settings.profile.extensionSignIn.failed": "Kan inlogverzoeken niet weer aanzetten.",
+  "settings.slashCommandRunOnClick.title": "Opdrachten uitvoeren bij klikken",
+  "settings.slashCommandRunOnClick.description":
+    "Klikken op een opdracht voert die uit. Staat dit uit, dan komt die alleen in het berichtveld.",
 } as const satisfies PartialTranslation<typeof source>;

@@ -1,9 +1,28 @@
-import type { SlashCommandRegistry } from "@openbot/contracts/slash-commands";
+import type { SlashCommandRegistry, SlashRefusal } from "@openbot/contracts/slash-commands";
+import type { AppTextKey } from "@openbot/i18n";
 import { toast } from "@openbot/ui";
 import { currentText } from "@openbot/ui/text";
 import type { ConversationTarget } from "./conversation-types";
 
 export type SlashDialogKind = "newChat" | "deleteHistory";
+
+const COMMAND_DESCRIPTIONS: Readonly<Record<string, AppTextKey>> = {
+  clear: "composer.slash.command.clear",
+  newchat: "composer.slash.command.newchat",
+  compact: "composer.slash.command.compact",
+};
+
+export const SLASH_REFUSAL_TEXT = {
+  unsupported: "composer.slash.unsupported",
+  spoken: "composer.slash.spoken",
+  choose: "composer.slash.choose",
+  unknown: "composer.slash.unknown",
+  content: "composer.slash.blockedContent",
+} as const satisfies Record<SlashRefusal, AppTextKey>;
+
+export function slashCommandDescription(name: string): AppTextKey | undefined {
+  return COMMAND_DESCRIPTIONS[name];
+}
 
 export interface SlashDialogRequest {
   kind: SlashDialogKind;
@@ -35,19 +54,17 @@ export function createAgentChatSlashCommands(
   let compactInFlight = false;
   let deleteInFlight = false;
   let newChatInFlight = false;
-  const unavailable = (): void => {
+  const unavailable = (): false => {
     toast.info(t("composer.slash.unavailable"));
+    return false;
   };
   const runDirect = (
     action: () => Promise<void>,
     inFlight: () => boolean,
     setInFlight: (value: boolean) => void,
     failureMessage: string,
-  ): void => {
-    if (inFlight()) {
-      unavailable();
-      return;
-    }
+  ): boolean => {
+    if (inFlight()) return unavailable();
     setInFlight(true);
     void action()
       .catch((error: unknown) => {
@@ -56,23 +73,18 @@ export function createAgentChatSlashCommands(
       .finally(() => {
         setInFlight(false);
       });
+    return true;
   };
   const offTarget = (target: ConversationTarget): boolean => !sameTarget(deps.activeTarget(), target);
   return [
     {
       name: "clear",
       run: ({ target }) => {
-        if (offTarget(target)) {
-          unavailable();
-          return;
-        }
+        if (offTarget(target)) return unavailable();
         const action = deps.deleteHistory();
-        if (!action || deps.working()) {
-          unavailable();
-          return;
-        }
+        if (!action || deps.working()) return unavailable();
         if (deps.autoConfirm()) {
-          runDirect(
+          return runDirect(
             action,
             () => deleteInFlight,
             (value) => {
@@ -80,33 +92,24 @@ export function createAgentChatSlashCommands(
             },
             t("agentSettings.deleteHistory.failed"),
           );
-          return;
         }
         deps.requestDialog("deleteHistory", target);
+        return true;
       },
     },
     {
       name: "newchat",
       run: ({ target }) => {
-        if (offTarget(target)) {
-          unavailable();
-          return;
-        }
+        if (offTarget(target)) return unavailable();
         const action = deps.startNewChat();
-        if (!action) {
-          unavailable();
-          return;
-        }
+        if (!action) return unavailable();
         if (deps.working()) {
           toast.info(t("agentSettings.newChat.busy"), { id: "agent-new-chat-busy" });
-          return;
+          return false;
         }
-        if (deps.compacting()) {
-          unavailable();
-          return;
-        }
+        if (deps.compacting()) return unavailable();
         if (deps.autoConfirm()) {
-          runDirect(
+          return runDirect(
             action,
             () => newChatInFlight,
             (value) => {
@@ -114,23 +117,17 @@ export function createAgentChatSlashCommands(
             },
             t("agentSettings.newChat.failed"),
           );
-          return;
         }
         deps.requestDialog("newChat", target);
+        return true;
       },
     },
     {
       name: "compact",
       run: ({ target }) => {
-        if (offTarget(target)) {
-          unavailable();
-          return;
-        }
+        if (offTarget(target)) return unavailable();
         const action = deps.compact();
-        if (!action || deps.compacting() || !deps.compactEligible() || compactInFlight) {
-          unavailable();
-          return;
-        }
+        if (!action || deps.compacting() || !deps.compactEligible() || compactInFlight) return unavailable();
         compactInFlight = true;
         void action()
           .catch((error: unknown) => {
@@ -139,6 +136,7 @@ export function createAgentChatSlashCommands(
           .finally(() => {
             compactInFlight = false;
           });
+        return true;
       },
     },
   ];

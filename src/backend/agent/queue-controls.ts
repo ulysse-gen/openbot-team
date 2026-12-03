@@ -7,7 +7,12 @@ import type {
   SteerQueuedMessageInput,
   UpdateQueuedMessageInput,
 } from "@openbot/contracts/ipc";
-import { QueueEditRejectedError, type QueueEditRequest } from "@openbot/contracts/team-protocol/queue-edit-v1";
+import {
+  QueueEditRejectedError,
+  type QueueEditRequest,
+  type QueueSaveReconcileInput,
+  type QueueSaveReconcileOutcome,
+} from "@openbot/contracts/team-protocol/queue-edit-v1";
 import { sourceText } from "@openbot/i18n/source";
 import { Effect, Schema } from "effect";
 import type { AgentProvider } from "../agent-client";
@@ -102,6 +107,21 @@ export class QueueControls {
     this.#holdWakes.clear();
   }
 
+  readonly reconcile = Effect.fn("QueueControls.reconcile")(function* (
+    this: QueueControls,
+    agentId: string,
+    input: QueueSaveReconcileInput,
+  ): Effect.fn.Return<QueueSaveReconcileOutcome, QueueOperationFailed> {
+    if (this.#hooks.channelAssignment(input.deliveryId))
+      return yield* new QueueOperationFailed({ cause: new Error(sourceText("error.backend.useChannelTaskControls")) });
+    const result = yield* queueStep(() => this.#mailbox.reconcileQueueSave(agentId, input));
+    if (result === "reopened") {
+      this.wakeAfterEditHold(agentId);
+      this.#mailboxSync.emitQueue(agentId);
+    }
+    return result;
+  }, Effect.uninterruptible);
+
   readonly edit = Effect.fn("QueueControls.edit")(function* (
     this: QueueControls,
     agentId: string,
@@ -116,15 +136,6 @@ export class QueueControls {
         return yield* new QueueOperationFailed({
           cause: new QueueEditRejectedError(sourceText("error.backend.editFinished")),
         });
-      if (input.action === "save")
-        yield* Effect.forEach(
-          input.attachmentDraftIds,
-          (id) => this.#mailbox.discardDraft(id).pipe(toQueueOperationFailed),
-          {
-            concurrency: "unbounded",
-            discard: true,
-          },
-        );
       if (input.action !== finished)
         return yield* new QueueOperationFailed({
           cause: new QueueEditRejectedError(
@@ -145,6 +156,15 @@ export class QueueControls {
         return yield* new QueueOperationFailed({
           cause: new QueueEditRejectedError(sourceText("error.backend.editSavedDifferent")),
         });
+      if (input.action === "save")
+        yield* Effect.forEach(
+          input.attachmentDraftIds,
+          (id) => this.#mailbox.discardDraft(id).pipe(toQueueOperationFailed),
+          {
+            concurrency: "unbounded",
+            discard: true,
+          },
+        );
       this.#drain.scheduleDrain(agentId);
       this.#mailboxSync.emitQueue(agentId);
       return this.#mailboxSync.queueSnapshot(agentId);
