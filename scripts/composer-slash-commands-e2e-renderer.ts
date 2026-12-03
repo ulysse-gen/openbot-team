@@ -396,6 +396,7 @@ results.push(nonMatch);
 
 const requestedDialogs: Array<string> = [];
 const unavailableFeedback: string[] = [];
+const allowedMobileDispatches: string[] = [];
 const productionDesktopCommands = createAgentChatSlashCommands({
   activeTarget: () => ({ agentId: "chief", serverId: "local" }),
   deleteHistory: () => undefined,
@@ -416,6 +417,16 @@ const productionMobileCommands = createChatSlashCommands({
   requestCompact: () => unavailableFeedback.push("compact"),
   unavailable: () => unavailableFeedback.push("unavailable"),
 });
+const allowedMobileCommands = createChatSlashCommands({
+  target: { serverId: "local", agentId: "chief" },
+  canDeleteHistory: () => true,
+  canNewChat: () => true,
+  canCompact: () => true,
+  confirmDeleteHistory: () => allowedMobileDispatches.push("deleteHistory"),
+  confirmNewChat: () => allowedMobileDispatches.push("newChat"),
+  requestCompact: () => allowedMobileDispatches.push("compact"),
+  unavailable: () => allowedMobileDispatches.push("unavailable"),
+});
 for (const command of productionDesktopCommands) {
   try {
     void command.run({ target: { agentId: "chief", serverId: "local" } });
@@ -430,6 +441,13 @@ for (const command of productionMobileCommands) {
     unavailableFeedback.push("mobile-feedback-error");
   }
 }
+for (const command of allowedMobileCommands) {
+  try {
+    command.run({ target: { serverId: "local", agentId: "chief" } });
+  } catch {
+    allowedMobileDispatches.push("allowed-feedback-error");
+  }
+}
 const desktopNames = productionDesktopCommands
   .map((command) => command.name)
   .sort()
@@ -438,14 +456,17 @@ const mobileNames = productionMobileCommands
   .map((command) => command.name)
   .sort()
   .join(",");
+const allowedDispatches = allowedMobileDispatches.join(",");
 const production = {
   desktopCommands: desktopNames,
   mobileCommands: mobileNames,
   unavailableFeedbackAttempts: unavailableFeedback.length,
+  allowedMobileDispatches: allowedDispatches,
   passed:
     desktopNames === "clear,compact,newchat" &&
     mobileNames === "clear,compact,newchat" &&
     unavailableFeedback.length === 3 &&
+    allowedDispatches === "deleteHistory,newChat,compact" &&
     requestedDialogs.length === 0,
 };
 

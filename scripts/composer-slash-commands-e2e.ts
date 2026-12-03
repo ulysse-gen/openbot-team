@@ -88,6 +88,7 @@ const reportSchema = z.object({
     desktopCommands: z.string(),
     mobileCommands: z.string(),
     unavailableFeedbackAttempts: z.number(),
+    allowedMobileDispatches: z.string(),
     passed: z.boolean(),
   }),
   cases: z.array(caseSchema),

@@ -48,7 +48,7 @@ import {
   presentChatMessages,
 } from "@/features/chat/model/chat-messages";
 import { answerlessTurnSummaries, chatTurnSummaries, type TurnStepsSummary } from "@/features/chat/model/turn-thinking";
-import { useAgentViewOnly } from "@/features/servers/model/use-server-roles";
+import { useAgentAccessLevel } from "@/features/servers/model/use-server-roles";
 import { useChatBackgroundColor } from "@/features/settings/model/chat-background";
 import { useChatRowShown, useThinkingDisplayPreference } from "@/features/settings/model/chat-details";
 import { liveVoiceWebRtc } from "@/features/voice/model/live-voice-webrtc";
@@ -359,7 +359,7 @@ export function ChatView({
       ? current.agents.find((item) => item.id === target.id && item.serverId === target.serverId)
       : undefined,
   );
-  const agentChatViewOnly = useAgentViewOnly(target.serverId, target.kind === "agent" ? target.id : "");
+  const agentChatAccessLevel = useAgentAccessLevel(target.serverId, target.kind === "agent" ? target.id : "");
   const canDeleteChatHistory = useMobileWorkspaceSelector((current) =>
     target.kind === "agent" ? current.canDeleteChatHistory(target.serverId) : false,
   );
@@ -377,17 +377,17 @@ export function ChatView({
   const slashCommands = createChatSlashCommands({
     target: { serverId: target.serverId, agentId: target.kind === "agent" ? target.id : "" },
     canDeleteHistory: () =>
-      target.kind === "agent" && canDeleteChatHistory && !agentChatViewOnly && chatAgent !== undefined,
+      target.kind === "agent" && canDeleteChatHistory && agentChatAccessLevel === "manage" && chatAgent !== undefined,
     canNewChat: () =>
       target.kind === "agent" &&
       canStartNewChat &&
-      !agentChatViewOnly &&
+      agentChatAccessLevel !== "view" &&
       chatAgent !== undefined &&
       agentChatUsage?.compacting !== true,
     canCompact: () =>
       target.kind === "agent" &&
       canCompactHere &&
-      !agentChatViewOnly &&
+      agentChatAccessLevel !== "view" &&
       chatAgent !== undefined &&
       agentChatUsage !== undefined &&
       agentChatUsage.compacting !== true &&
