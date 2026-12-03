@@ -40,6 +40,7 @@ asarUnpack:
   - node_modules/effect/**/*
   - node_modules/@koromix/koffi-*/**/*
   - node_modules/@lydell/node-pty*/**/*
+  - node_modules/@napi-rs/keyring*/**/*
 extraResources:
   - from: resources/managed-skills
     to: managed-skills

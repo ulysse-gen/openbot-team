@@ -1632,6 +1632,7 @@
     "tr",
     "zh"
   ],
+  "error.provider.claudeExternalApiKeyRefused": ["th"],
   "error.provider.customAgentUsagePromptInvalid": ["ko"],
   "error.provider.customAgentsUnavailable": ["de", "es", "fr", "it", "ja", "ko", "nl", "pl", "pt", "ru", "tr", "zh"],
   "error.provider.removeDownloadsFailed": ["nl"],

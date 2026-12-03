@@ -23,6 +23,7 @@ export const AGENT_PROVIDERS = [
   "devin",
   "copilot",
   "mistral",
+  "zcode",
 ] as const;
 export type AgentProviderId = (typeof AGENT_PROVIDERS)[number];
 
@@ -440,6 +441,29 @@ const AGENT_PROVIDER_DESCRIPTOR_TABLE = {
     approvalsInFullAccess: true,
     foldersInFullAccess: false,
   },
+  zcode: {
+    id: "zcode",
+    displayName: "ZCode",
+    cliName: "ZCode CLI",
+    onboardingDescription: "GLM models with a Z.ai account",
+    signInMessage: "Sign in with Z.ai to use ZCode.",
+    installGuideLink: "zcode-install",
+    defaultModel: "GLM-5.4",
+    legacyModelPrefix: null,
+    authKind: "zcode",
+    pickerOrder: 17,
+    localCodeSignIn: null,
+    signInPageEnd: "page",
+    skillFolders: [".agents/skills", ".claude/skills"],
+    homeSkills: "native",
+    workspaceInstructionFiles: ["AGENTS.md", "CLAUDE.md"],
+    workspaceEnforcement: "confined-process",
+    steer: "deferred",
+    concurrentTurns: true,
+    reportsUsage: true,
+    approvalsInFullAccess: true,
+    foldersInFullAccess: false,
+  },
   openrouter: {
     id: "openrouter",
     displayName: "OpenRouter",
@@ -588,6 +612,7 @@ export const LOCAL_ONLY_PROVIDERS = [
   "inception",
   "deepseek",
   "openrouter",
+  "zcode",
   "hermes",
   "acp",
 ] as const satisfies readonly AgentProviderId[];

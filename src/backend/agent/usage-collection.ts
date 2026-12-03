@@ -126,6 +126,21 @@ export function collectProviderUsage(
     });
     return;
   }
+  if (session.provider === "zcode") {
+    const nativeTurnId = getString(params, "turnId");
+    if (!nativeTurnId) return;
+    usage.record({
+      agentId: agent.id,
+      sessionId: session.id,
+      turnId: nativeTurnId,
+      provider: session.provider,
+      model,
+      counterId: `${session.id}:zcode:${nativeTurnId}`,
+      baseline: false,
+      tokens: acpTokens(value),
+    });
+    return;
+  }
   if (session.provider === "grok") {
     const ticks = cost(value.costUsdTicks);
     usage.record({
