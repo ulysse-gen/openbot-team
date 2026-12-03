@@ -91,6 +91,12 @@ const reportSchema = z.object({
     allowedMobileDispatches: z.string(),
     passed: z.boolean(),
   }),
+  compactGuard: z.object({
+    duplicateBlocked: z.boolean(),
+    releasedOnSuccess: z.boolean(),
+    releasedOnFailure: z.boolean(),
+    passed: z.boolean(),
+  }),
   cases: z.array(caseSchema),
   passed: z.boolean(),
 });

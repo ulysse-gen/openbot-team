@@ -32,6 +32,7 @@ interface CaseSetup {
   dictated?: boolean;
   held?: boolean;
   promptAnswer?: boolean;
+  dictatedDraftText?: string;
 }
 
 interface CaseResult {
@@ -52,6 +53,7 @@ interface Harness {
   dictated: boolean;
   held: boolean;
   promptAnswer: boolean;
+  dictatedDraftText: string | undefined;
   deliveries: Array<{ target: ConversationTarget; text: string }>;
   commandRuns: number;
   composerErrors: string[];
@@ -67,6 +69,7 @@ const harness: Harness = {
   dictated: false,
   held: false,
   promptAnswer: false,
+  dictatedDraftText: undefined,
   deliveries: [],
   commandRuns: 0,
   composerErrors: [],
@@ -210,6 +213,10 @@ const actions = createComposerActions({
     return true;
   },
   slashCommands: () => harness.registry,
+  dictatedDraftText: (dispatchTarget) =>
+    dispatchTarget.agentId === target.agentId && dispatchTarget.serverId === target.serverId
+      ? harness.dictatedDraftText
+      : undefined,
 });
 
 function fileAttachment(): DraftAttachment {
@@ -235,6 +242,7 @@ async function runCase(name: string, setup: CaseSetup): Promise<CaseResult> {
   harness.dictated = setup.dictated ?? false;
   harness.held = setup.held ?? false;
   harness.promptAnswer = setup.promptAnswer ?? false;
+  harness.dictatedDraftText = setup.dictatedDraftText;
   harness.deliveries = [];
   harness.commandRuns = 0;
   harness.composerErrors = [];
@@ -339,6 +347,27 @@ check(dictated, "the handler never runs", dictated.commandRuns === 0);
 check(dictated, "no command error", dictated.composerErrors.length === 0);
 results.push(dictated);
 
+const dictatedOrigin = await runCase("dictatedDraftOriginSendsOrdinary", {
+  registry: [finishingCommand("boom", "throw")],
+  text: "/boom",
+  dictatedDraftText: "/boom",
+});
+check(dictatedOrigin, "a finished dictated transcript submits ordinarily", dictatedOrigin.submitted === true);
+check(dictatedOrigin, "the transcript reaches delivery", dictatedOrigin.deliveredTexts[0] === "/boom");
+check(dictatedOrigin, "the handler never runs", dictatedOrigin.commandRuns === 0);
+check(dictatedOrigin, "no command error", dictatedOrigin.composerErrors.length === 0);
+results.push(dictatedOrigin);
+
+const replacedDraft = await runCase("replacedDraftEligibleForDispatch", {
+  registry: [finishingCommand("boom", "throw")],
+  text: "/boom",
+  dictatedDraftText: "/older dictated text",
+});
+check(replacedDraft, "a replaced ordinary draft dispatches", replacedDraft.submitted === false);
+check(replacedDraft, "the handler runs once", replacedDraft.commandRuns === 1);
+check(replacedDraft, "nothing reaches delivery", replacedDraft.deliveredTexts.length === 0);
+results.push(replacedDraft);
+
 const held = await runCase("heldDictatedResumeStaysDictated", {
   registry: [finishingCommand("boom", "throw")],
   text: "/boom",
@@ -393,6 +422,65 @@ check(nonMatch, "non-match submits ordinarily", nonMatch.submitted === true);
 check(nonMatch, "non-match text reaches delivery", nonMatch.deliveredTexts[0] === "/OK later");
 check(nonMatch, "the handler never runs", nonMatch.commandRuns === 0);
 results.push(nonMatch);
+
+const compactGuardCalls: string[] = [];
+let releaseCompact: (() => void) | undefined;
+const compactGuardCommands = createAgentChatSlashCommands({
+  activeTarget: () => ({ agentId: "chief", serverId: "local" }),
+  deleteHistory: () => undefined,
+  startNewChat: () => undefined,
+  working: () => false,
+  compacting: () => false,
+  compactEligible: () => true,
+  requestDialog: () => {},
+  compact: () => async () => {
+    compactGuardCalls.push("slow");
+    await new Promise<void>((resolve) => {
+      releaseCompact = resolve;
+    });
+  },
+});
+const slowCompact = compactGuardCommands.find((command) => command.name === "compact");
+if (!slowCompact) throw new Error("the desktop registry must ship the compact command");
+slowCompact.run({ target: { agentId: "chief", serverId: "local" } });
+slowCompact.run({ target: { agentId: "chief", serverId: "local" } });
+const duplicateBlocked = compactGuardCalls.length === 1;
+releaseCompact?.();
+await new Promise<void>((resolve) => {
+  setTimeout(resolve, 0);
+});
+slowCompact.run({ target: { agentId: "chief", serverId: "local" } });
+const releasedOnSuccess = compactGuardCalls.length === 2;
+
+const compactFailureCalls: string[] = [];
+const compactFailureCommands = createAgentChatSlashCommands({
+  activeTarget: () => ({ agentId: "chief", serverId: "local" }),
+  deleteHistory: () => undefined,
+  startNewChat: () => undefined,
+  working: () => false,
+  compacting: () => false,
+  compactEligible: () => true,
+  requestDialog: () => {},
+  compact: () => async () => {
+    compactFailureCalls.push("failing");
+    throw new Error("compact refused");
+  },
+});
+const failingCompact = compactFailureCommands.find((command) => command.name === "compact");
+if (!failingCompact) throw new Error("the failing registry must ship the compact command");
+failingCompact.run({ target: { agentId: "chief", serverId: "local" } });
+await new Promise<void>((resolve) => {
+  setTimeout(resolve, 0);
+});
+failingCompact.run({ target: { agentId: "chief", serverId: "local" } });
+const releasedOnFailure = compactFailureCalls.length === 2;
+
+const compactGuard = {
+  duplicateBlocked,
+  releasedOnSuccess,
+  releasedOnFailure,
+  passed: duplicateBlocked && releasedOnSuccess && releasedOnFailure,
+};
 
 const requestedDialogs: Array<string> = [];
 const unavailableFeedback: string[] = [];
@@ -475,8 +563,9 @@ for (const result of results) result.passed = result.failures.length === 0;
 const report = {
   fallbackMessage: t("composer.error.commandFailed"),
   production,
+  compactGuard,
   cases: results,
-  passed: production.passed && results.every((result) => result.passed),
+  passed: compactGuard.passed && production.passed && results.every((result) => result.passed),
 };
 
 Object.assign(globalThis, { __COMPOSER_SLASH_E2E__: JSON.stringify(report) });
