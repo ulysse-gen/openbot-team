@@ -12,8 +12,10 @@ fork releases reach the desktop app.
   commits on upstream `main` (their release workflow enforces this). Until the
   first pin move it stays at the upstream `main` tip, so the first pin lands as
   a clean fast-forward.
-- Implementation branches — `{type}/{slug}`, one feature each, based on
+- Fork implementation branches — `{type}/{slug}`, one feature each, based on
   **`main`** (the release pin) plus that feature's changes, and nothing else.
+- Upstream contribution branches — `upstream/{type}/{slug}`. Their PRs target
+  `nightly-labs/openbot:main`. Replace every `/` with `-` for the worktree directory name.
 - Before a pull request into `fork/main`: merge `fork/main` into the branch so
   it is up to date, then open the PR. Before a pull request into upstream:
   bring the branch up to date with upstream `main` (merge, or rebase while the

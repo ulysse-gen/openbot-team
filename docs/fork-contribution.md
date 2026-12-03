@@ -23,16 +23,19 @@ earlier briefing.
 
 ## Branch and worktree names
 
-- Branches: `{type}/{slug}`. Type is a clear category — `feature`, `fix`, `hotfix`, `chore`,
+- Use `{type}/{slug}` for fork work and `upstream/{type}/{slug}` for contributions intended for
+  `nightly-labs/openbot:main`. Type is a clear category — `feature`, `fix`, `hotfix`, `chore`,
   or a similar obvious one (`docs`, `test`, `refactor`, `review`). Slug is short, lowercase,
   hyphen-separated, and describes the work: `fix/agent-list-duplicates`,
-  `feature/offline-presets`. `main` and `fork/main` are exempt. New work follows this rule;
-  branches already in progress keep their names.
-- Worktrees: `.worktrees/{type}-{slug}` — the branch name with `/` replaced by `-`, so it is
-  one safe path segment with no spaces: branch `fix/agent-list-duplicates` lives in
-  `.worktrees/fix-agent-list-duplicates`.
+  `feature/offline-presets`, `upstream/feature/zcode-provider`. `main` and `fork/main` are exempt.
+  Rename existing branches only when Ulysse requests it.
+- Worktrees use the branch name with every `/` replaced by `-`, as one safe path segment under
+  `.worktrees/`. Examples: `.worktrees/fix-agent-list-duplicates` and
+  `.worktrees/upstream-feature-zcode-provider`.
 - `changelog.d` files keep upstream's naming: named after the branch, with `-` for `/`
   (`changelog.d/fix-agent-list-duplicates.md`).
+- Before opening an upstream PR, update against `nightly-labs/openbot:main` and verify the diff
+  contains only the intended contribution.
 
 ## Worktree environment
 
