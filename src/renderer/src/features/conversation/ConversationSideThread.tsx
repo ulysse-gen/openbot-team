@@ -270,7 +270,15 @@ export function ConversationSideThread(props: { threadId: string; resizer: JSX.E
                     )
                   }
                 />
-                <ThreadSendRecovery composer={threadComposer} draftKey={draftKey()} />
+                <ThreadSendRecovery
+                  composer={threadComposer}
+                  draftKey={draftKey()}
+                  onOpen={(file) =>
+                    fromThread(() =>
+                      canPreviewAttachment(file) ? void previewAttachment(file) : attachmentAction(file, "open"),
+                    )
+                  }
+                />
               </>
             }
             draft={draft()?.text ?? ""}

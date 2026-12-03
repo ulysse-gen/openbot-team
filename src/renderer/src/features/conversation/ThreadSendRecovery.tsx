@@ -1,3 +1,4 @@
+import type { DraftAttachment } from "@openbot/contracts/ipc";
 import { Button, ConfirmDialog } from "@openbot/ui";
 import { ComposerNotice } from "@openbot/ui/features/conversation/ComposerNotice";
 import { useText } from "@openbot/ui/text";
@@ -7,6 +8,7 @@ import type { createThreadComposerActions } from "./stores/thread-composer-actio
 export function ThreadSendRecovery(props: {
   composer: ReturnType<typeof createThreadComposerActions>;
   draftKey: string | undefined;
+  onOpen: (file: DraftAttachment) => void;
 }) {
   const { t } = useText();
   const [active, setActive] = createSignal(true);
@@ -42,39 +44,53 @@ export function ThreadSendRecovery(props: {
               title={t("composer.threadSend.title")}
               body={t("composer.error.threadSendUnknown")}
               action={
-                <Show when={props.composer.pendingIdentity(props.draftKey)?.startsWith("legacy:")}>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    type="button"
-                    onClick={() => {
-                      const key = props.draftKey;
-                      const identity = props.composer.pendingIdentity(key);
-                      if (key && identity) setChoice({ key, identity });
-                    }}
-                  >
-                    {t("composer.threadSend.resolve")}
-                  </Button>
-                </Show>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  type="button"
+                  onClick={() => {
+                    const key = props.draftKey;
+                    const identity = props.composer.pendingIdentity(key);
+                    if (key && identity) setChoice({ key, identity });
+                  }}
+                >
+                  {t("composer.threadSend.resolve")}
+                </Button>
               }
             />
             <details>
               <summary>{t("composer.threadSend.details")}</summary>
               <pre style={{ "white-space": "pre-wrap", "overflow-wrap": "anywhere" }}>{saved().text}</pre>
               <ul>
-                <For each={saved().attachments}>{(file) => <li>{file.name}</li>}</For>
+                <For each={saved().attachments}>
+                  {(file) => (
+                    <li>
+                      <Button variant="ghost" size="sm" type="button" onClick={() => props.onOpen(file)}>
+                        {file.name}
+                      </Button>
+                    </li>
+                  )}
+                </For>
               </ul>
             </details>
           </>
         )}
       </Show>
-      <For each={props.composer.archivedLegacySends(props.draftKey)}>
+      <For each={props.composer.archivedPendingSends(props.draftKey)}>
         {(saved) => (
           <details>
             <summary>{t("composer.threadSend.archived")}</summary>
             <pre style={{ "white-space": "pre-wrap", "overflow-wrap": "anywhere" }}>{saved.text}</pre>
             <ul>
-              <For each={saved.attachments}>{(file) => <li>{file.name}</li>}</For>
+              <For each={saved.attachments}>
+                {(file) => (
+                  <li>
+                    <Button variant="ghost" size="sm" type="button" onClick={() => props.onOpen(file)}>
+                      {file.name}
+                    </Button>
+                  </li>
+                )}
+              </For>
             </ul>
           </details>
         )}
@@ -90,7 +106,7 @@ export function ThreadSendRecovery(props: {
           const selected = choice();
           setChoice(null);
           if (selected && props.draftKey === selected.key)
-            void props.composer.resolveLegacySend(selected.key, selected.identity);
+            void props.composer.resolvePendingSend(selected.key, selected.identity);
         }}
       />
     </>

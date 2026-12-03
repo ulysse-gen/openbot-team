@@ -15,6 +15,7 @@ import {
   EMPTY_DRAFT,
   insertAtSelection,
   insertPastedText,
+  type RecoveredThreadDraft,
   readLegacySendResolutions,
   readRecoveredThreadDraftsStrict,
   storeLegacySendResolution,
@@ -29,6 +30,10 @@ import { currentConversationTarget } from "./composer-store";
 const { t, errorMessage } = currentText();
 
 type Drafts = Record<string, ComposerDraft>;
+
+function recoveryIdentity(entry: RecoveredThreadDraft | undefined): string | undefined {
+  return entry?.pending ? (entry.pendingId ?? `legacy:${entry.editId}:${JSON.stringify(entry.pending)}`) : undefined;
+}
 
 const activeRecoveredSends = new Map<string, string>();
 const [activeSendRevision, setActiveSendRevision] = createSignal(0);
@@ -279,8 +284,7 @@ export function createThreadComposerActions(deps: ThreadComposerActionsDeps) {
       try {
         const recovered = readRecoveredThreadDraftsStrict();
         const entry = recovered[key];
-        const identity =
-          entry?.pending && !entry.pendingId ? `legacy:${entry.editId}:${JSON.stringify(entry.pending)}` : undefined;
+        const identity = recoveryIdentity(entry);
         const resolved = identity && readLegacySendResolutions(key).some((item) => item.identity === identity);
         if (entry?.pending && !resolved) {
           actionToast.error(t("composer.error.threadSendUnknown"));
@@ -389,17 +393,17 @@ export function createThreadComposerActions(deps: ThreadComposerActionsDeps) {
     });
   }
 
-  function legacyResolved(key: string, identity: string): boolean {
+  function sendResolved(key: string, identity: string): boolean {
     return readLegacySendResolutions(key).some((item) => item.identity === identity);
   }
 
-  async function resolveLegacySend(key: string, identity: string): Promise<boolean> {
+  async function resolvePendingSend(key: string, identity: string): Promise<boolean> {
     if (!navigator.locks || activeSend(key)) return false;
     try {
       return await navigator.locks.request(`openbot:thread-send:${key}`, { ifAvailable: true }, (lock) => {
-        if (!lock || pendingIdentity(key) !== identity || !identity.startsWith("legacy:")) return false;
+        if (!lock || pendingIdentity(key) !== identity) return false;
         const entry = readRecoveredThreadDraftsStrict()[key];
-        if (!entry?.pending || entry.pendingId || legacyResolved(key, identity)) return false;
+        if (!entry?.pending || sendResolved(key, identity)) return false;
         storeLegacySendResolution(key, identity, entry.pending);
         refreshRecovery();
         window.dispatchEvent(new Event("openbot:thread-send-change"));
@@ -411,7 +415,7 @@ export function createThreadComposerActions(deps: ThreadComposerActionsDeps) {
     }
   }
 
-  function archivedLegacySends(key: string | undefined): ComposerDraft[] {
+  function archivedPendingSends(key: string | undefined): ComposerDraft[] {
     recoveryRevision();
     if (!key) return [];
     try {
@@ -427,9 +431,8 @@ export function createThreadComposerActions(deps: ThreadComposerActionsDeps) {
     if (!key) return undefined;
     try {
       const entry = readRecoveredThreadDraftsStrict()[key];
-      const identity =
-        entry?.pending && !entry.pendingId ? `legacy:${entry.editId}:${JSON.stringify(entry.pending)}` : undefined;
-      return identity && legacyResolved(key, identity) ? undefined : entry?.pending;
+      const identity = recoveryIdentity(entry);
+      return identity && sendResolved(key, identity) ? undefined : entry?.pending;
     } catch {
       return undefined;
     }
@@ -441,9 +444,7 @@ export function createThreadComposerActions(deps: ThreadComposerActionsDeps) {
     if (!key) return undefined;
     try {
       const entry = readRecoveredThreadDraftsStrict()[key];
-      return entry?.pending
-        ? (entry.pendingId ?? `legacy:${entry.editId}:${JSON.stringify(entry.pending)}`)
-        : undefined;
+      return recoveryIdentity(entry);
     } catch {
       return undefined;
     }
@@ -453,8 +454,8 @@ export function createThreadComposerActions(deps: ThreadComposerActionsDeps) {
     pendingSend,
     pendingIdentity,
     activeSend,
-    resolveLegacySend,
-    archivedLegacySends,
+    resolvePendingSend,
+    archivedPendingSends,
     openDraftKey,
     sideDraftKey,
     draft,

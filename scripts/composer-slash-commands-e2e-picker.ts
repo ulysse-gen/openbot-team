@@ -12,6 +12,7 @@ import { actionToast } from "../src/renderer/src/action-toast";
 import {
   clearStoredThreadQueueEdit,
   EMPTY_DRAFT,
+  readRecoveredThreadDraftsStrict,
   readStoredThreadQueueEdit,
   readThreadEditRecoveries,
   recoverAppliedThreadEdit,
@@ -673,12 +674,12 @@ export async function runSubmitPathChecks(base: ConversationProps): Promise<Reco
     const noticeHost = document.createElement("div");
     document.body.append(noticeHost);
     const disposeNotice = render(
-      () => createComponent(ThreadSendRecovery, { composer, draftKey: "thread" }),
+      () => createComponent(ThreadSendRecovery, { composer, draftKey: "thread", onOpen: () => {} }),
       noticeHost,
     );
     await settle();
     checks.activeOtherContextHidesUncertainNotice = !noticeHost.textContent?.includes("Delivery not confirmed");
-    checks.legacyResolutionRefusesActiveOtherContext = !(await composer.resolveLegacySend("thread", identity));
+    checks.legacyResolutionRefusesActiveOtherContext = !(await composer.resolvePendingSend("thread", identity));
     release();
     await active;
     await navigator.locks.request("openbot:thread-send:thread", () => {});
@@ -688,16 +689,16 @@ export async function runSubmitPathChecks(base: ConversationProps): Promise<Reco
     noticeHost.remove();
     const changed = { ...legacyPending, text: "replacement" };
     writeRecoveredThreadDrafts({ thread: { editId: "experimental", draft: EMPTY_DRAFT, pending: changed } });
-    checks.staleLegacyConfirmationCannotResolveReplacement = !(await composer.resolveLegacySend("thread", identity));
+    checks.staleLegacyConfirmationCannotResolveReplacement = !(await composer.resolvePendingSend("thread", identity));
     writeRecoveredThreadDrafts({
       thread: { editId: "experimental", draft: state.threadDrafts().thread ?? EMPTY_DRAFT, pending: legacyPending },
     });
     let hostCalls = 0;
     checks.legacyResolutionPreservesContentAndInput =
-      (await composer.resolveLegacySend("thread", identity)) &&
+      (await composer.resolvePendingSend("thread", identity)) &&
       state.threadDrafts().thread?.text === "new input" &&
-      composer.archivedLegacySends("thread")[0]?.text === "uncertain message" &&
-      composer.archivedLegacySends("thread")[0]?.attachments[0]?.id === "kept" &&
+      composer.archivedPendingSends("thread")[0]?.text === "uncertain message" &&
+      composer.archivedPendingSends("thread")[0]?.attachments[0]?.id === "kept" &&
       hostCalls === 0;
     const beforeSendReload = createStableConversationState({ onTypingChange: () => {} }, true);
     checks.legacyResolutionReloadKeepsNewInput =
@@ -727,8 +728,12 @@ export async function runSubmitPathChecks(base: ConversationProps): Promise<Reco
       { ifAvailable: true },
       (lock) => !lock,
     );
+    const activeIdentity = composer.pendingIdentity("thread");
     checks.liveSendBlocksOtherContextAndStaleResolution =
-      lockedElsewhere && !(await composer.resolveLegacySend("thread", identity));
+      lockedElsewhere &&
+      !(await composer.resolvePendingSend("thread", identity)) &&
+      Boolean(activeIdentity) &&
+      !(await composer.resolvePendingSend("thread", activeIdentity ?? ""));
     completeSend(true);
     checks.resolvedLegacyAllowsNewSend = (await sending) && hostCalls === 1;
     const reloaded = createStableConversationState({ onTypingChange: () => {} }, true, {
@@ -738,11 +743,124 @@ export async function runSubmitPathChecks(base: ConversationProps): Promise<Reco
     });
     checks.resolvedLegacyDoesNotRestoreSentDraft =
       (reloaded.threadDrafts().thread?.text ?? "") === "" &&
-      composer.archivedLegacySends("thread")[0]?.text === "uncertain message";
-    writeRecoveredThreadDrafts({
-      thread: { editId: "experimental", draft: EMPTY_DRAFT, pending: changed, pendingId: "current" },
+      composer.archivedPendingSends("thread")[0]?.text === "uncertain message";
+    state.setThreadDrafts((all) => ({
+      ...all,
+      thread: { ...EMPTY_DRAFT, text: "lost delivery", attachments: [keptAttachment] },
+    }));
+    flush();
+    const failed = await composer.send(
+      {
+        onSend: async () => {
+          hostCalls++;
+          return false;
+        },
+      },
+      "",
+      "thread",
+    );
+    const lostRecord = readRecoveredThreadDraftsStrict();
+    const lostIdentity = composer.pendingIdentity("thread");
+    if (!lostIdentity || !lostRecord.thread?.pendingId) throw new Error("missing identified pending send");
+    const afterLoss = createStableConversationState({ onTypingChange: () => {} }, true);
+    const afterLossComposer = createThreadComposerActions({
+      props: threadProps,
+      threadDrafts: afterLoss.threadDrafts,
+      setThreadDrafts: afterLoss.setThreadDrafts,
+      pastePreviews: () => [],
+      setPastePreviews: () => {},
     });
-    checks.legacyResolutionRefusesCurrentIdentity = !(await composer.resolveLegacySend("thread", "current"));
+    afterLoss.setThreadDrafts((all) => ({ ...all, thread: { ...EMPTY_DRAFT, text: "fresh input" } }));
+    flush();
+    const savedWithInput = readRecoveredThreadDraftsStrict();
+    const savedEntry = savedWithInput.thread;
+    if (!savedEntry) throw new Error("missing saved thread send");
+    writeRecoveredThreadDrafts({
+      ...savedWithInput,
+      thread: { ...savedEntry, pending: changed, pendingId: "replacement" },
+    });
+    checks.staleIdentifiedConfirmationCannotResolveReplacement = !(await afterLossComposer.resolvePendingSend(
+      "thread",
+      lostIdentity,
+    ));
+    writeRecoveredThreadDrafts(savedWithInput);
+    const callsBeforeResolution = hostCalls;
+    const storageBefore = Storage.prototype.setItem;
+    try {
+      Storage.prototype.setItem = () => {
+        throw new Error("storage unavailable");
+      };
+      checks.identifiedResolutionStorageFailureKeepsPending =
+        !(await afterLossComposer.resolvePendingSend("thread", lostIdentity)) &&
+        afterLossComposer.pendingIdentity("thread") === lostIdentity &&
+        afterLoss.threadDrafts().thread?.text === "fresh input";
+    } finally {
+      Storage.prototype.setItem = storageBefore;
+    }
+    checks.identifiedResolutionPreservesContentAndInput =
+      !failed &&
+      (await afterLossComposer.resolvePendingSend("thread", lostIdentity)) &&
+      hostCalls === callsBeforeResolution &&
+      afterLoss.threadDrafts().thread?.text === "fresh input" &&
+      afterLossComposer
+        .archivedPendingSends("thread")
+        .some((item) => item.text === "lost delivery" && item.attachments[0]?.id === "kept");
+    const afterResolution = createStableConversationState({ onTypingChange: () => {} }, true);
+    const afterResolutionComposer = createThreadComposerActions({
+      props: threadProps,
+      threadDrafts: afterResolution.threadDrafts,
+      setThreadDrafts: afterResolution.setThreadDrafts,
+      pastePreviews: () => [],
+      setPastePreviews: () => {},
+    });
+    checks.identifiedResolutionReloadAllowsNewSend =
+      afterResolution.threadDrafts().thread?.text === "fresh input" &&
+      (await afterResolutionComposer.send(
+        {
+          onSend: async () => {
+            hostCalls++;
+            return true;
+          },
+        },
+        "",
+        "thread",
+      )) &&
+      hostCalls === callsBeforeResolution + 1;
+    const fileOnly = { ...EMPTY_DRAFT, attachments: [keptAttachment] };
+    writeRecoveredThreadDrafts({
+      thread: { editId: "experimental", draft: EMPTY_DRAFT, pending: fileOnly, pendingId: "attachment-only" },
+    });
+    let opened = "";
+    const attachmentHost = document.createElement("div");
+    document.body.append(attachmentHost);
+    const disposeAttachments = render(
+      () =>
+        createComponent(ThreadSendRecovery, {
+          composer: afterResolutionComposer,
+          draftKey: "thread",
+          onOpen: (file) => {
+            opened = file.id;
+          },
+        }),
+      attachmentHost,
+    );
+    await navigator.locks.request("openbot:thread-send:thread", () => {});
+    await settle();
+    const pendingDetails = [...attachmentHost.querySelectorAll("details")].find(
+      (details) => details.querySelector("summary")?.textContent === "View saved message",
+    );
+    pendingDetails?.querySelector("button")?.click();
+    checks.identifiedAttachmentOnlyPendingOpens = opened === "kept";
+    opened = "";
+    checks.attachmentOnlyResolved = await afterResolutionComposer.resolvePendingSend("thread", "attachment-only");
+    await settle();
+    const archivedDetails = [...attachmentHost.querySelectorAll("details")].filter(
+      (details) => details.querySelector("summary")?.textContent === "Message kept after delivery check",
+    );
+    archivedDetails.at(-1)?.querySelector("button")?.click();
+    checks.identifiedAttachmentOnlyArchiveOpens = opened === "kept";
+    disposeAttachments();
+    attachmentHost.remove();
     frame.remove();
     dispose();
   });

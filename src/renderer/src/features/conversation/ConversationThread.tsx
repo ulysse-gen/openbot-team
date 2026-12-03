@@ -282,7 +282,13 @@ export function ConversationThread() {
                     canPreviewAttachment(file) ? void previewAttachment(file) : attachmentAction(file, "open")
                   }
                 />
-                <ThreadSendRecovery composer={threadComposer} draftKey={threadComposer.openDraftKey()} />
+                <ThreadSendRecovery
+                  composer={threadComposer}
+                  draftKey={threadComposer.openDraftKey()}
+                  onOpen={(file) =>
+                    canPreviewAttachment(file) ? void previewAttachment(file) : attachmentAction(file, "open")
+                  }
+                />
               </>
             }
             draft={draft()?.text ?? ""}
