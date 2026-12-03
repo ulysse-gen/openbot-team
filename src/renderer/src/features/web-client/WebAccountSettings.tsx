@@ -126,12 +126,20 @@ export default function WebAccountSettings(props: WebAccountSettingsProps) {
   const showAgentSteps = useShowAgentSteps();
   const compactMessageActions = useCompactMessageActions();
   const slashCommandAutoConfirmStatus = useSlashCommandAutoConfirmStatus();
+  const showSlashCommandAutoConfirmSaveFailure = (enabled: boolean, requestId: number): void => {
+    toast.error(t(enabled ? "settings.preferences.saveFailed" : "settings.slashCommandAutoConfirm.disableFailed"), {
+      action: {
+        label: t("common.retry"),
+        onClick: () => {
+          const result = retrySlashCommandAutoConfirm(requestId);
+          if (!result.saved) showSlashCommandAutoConfirmSaveFailure(enabled, result.requestId);
+        },
+      },
+    });
+  };
   const saveSlashCommandAutoConfirm = (enabled: boolean): void => {
     const result = setSlashCommandAutoConfirm(enabled);
-    if (result.saved) return;
-    toast.error(t(enabled ? "settings.preferences.saveFailed" : "settings.slashCommandAutoConfirm.disableFailed"), {
-      action: { label: t("common.retry"), onClick: () => retrySlashCommandAutoConfirm(result.requestId) },
-    });
+    if (!result.saved) showSlashCommandAutoConfirmSaveFailure(enabled, result.requestId);
   };
   const bubbleStyle = useChatBubbleStyle();
   const chatBackground = useWebChatBackground();
