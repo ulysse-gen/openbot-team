@@ -685,6 +685,17 @@ export async function runSubmitPathChecks(base: ConversationProps): Promise<Reco
     await navigator.locks.request("openbot:thread-send:thread", () => {});
     await settle();
     checks.inactiveUncertainNoticeVisible = noticeHost.textContent?.includes("Delivery not confirmed") === true;
+    const openDetails = noticeHost.querySelector("details");
+    if (!openDetails) throw new Error("missing pending details");
+    openDetails.open = true;
+    state.setThreadDrafts((all) => ({
+      ...all,
+      thread: { ...(all.thread ?? EMPTY_DRAFT), text: "new input while viewing recovery" },
+    }));
+    await settle();
+    checks.pendingDetailsStayOpenWhileTyping = noticeHost.querySelector("details") === openDetails && openDetails.open;
+    state.setThreadDrafts((all) => ({ ...all, thread: { ...(all.thread ?? EMPTY_DRAFT), text: "new input" } }));
+    await settle();
     disposeNotice();
     noticeHost.remove();
     const changed = { ...legacyPending, text: "replacement" };

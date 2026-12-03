@@ -2,7 +2,7 @@ import type { DraftAttachment } from "@openbot/contracts/ipc";
 import { Button, ConfirmDialog } from "@openbot/ui";
 import { ComposerNotice } from "@openbot/ui/features/conversation/ComposerNotice";
 import { useText } from "@openbot/ui/text";
-import { createEffect, createSignal, For, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, For, onCleanup, Show } from "solid-js";
 import type { createThreadComposerActions } from "./stores/thread-composer-actions";
 
 export function ThreadSendRecovery(props: {
@@ -14,25 +14,30 @@ export function ThreadSendRecovery(props: {
   const [active, setActive] = createSignal(true);
   const [choice, setChoice] = createSignal<{ key: string; identity: string } | null>(null);
   const pending = () => props.composer.pendingSend(props.draftKey);
+  const identity = createMemo(() => props.composer.pendingIdentity(props.draftKey));
   createEffect(
-    () => [props.draftKey, props.composer.pendingIdentity(props.draftKey), pending()] as const,
-    ([key, identity, saved]) => {
+    () => {
+      const key = props.draftKey;
+      const target = identity();
       let cancelled = false;
+      onCleanup(() => {
+        cancelled = true;
+      });
+      return { key, target, cancelled: () => cancelled };
+    },
+    ({ key, target, cancelled }) => {
       setActive(true);
       if (!navigator.locks) setActive(false);
-      if (key && identity && saved && navigator.locks) {
+      if (key && target && navigator.locks) {
         void navigator.locks.request(`openbot:thread-send:${key}`, { ifAvailable: true }, (lock) => {
-          if (cancelled) return;
+          if (cancelled()) return;
           if (lock) setActive(false);
           else
             void navigator.locks.request(`openbot:thread-send:${key}`, () => {
-              if (!cancelled) setActive(false);
+              if (!cancelled()) setActive(false);
             });
         });
       }
-      return () => {
-        cancelled = true;
-      };
     },
   );
   return (
