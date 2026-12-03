@@ -134,11 +134,12 @@ export function confirmDeleteHistory(agent: MobileAgent, actions: MobileWorkspac
   );
 }
 
-export function runCompact(agent: MobileAgent, actions: MobileWorkspaceChatActions, taskId?: string): Promise<void> {
+export function runCompact(agent: MobileAgent, actions: MobileWorkspaceChatActions, taskId?: string): Promise<boolean> {
   return actions
     .compactContext(agent.id, agent.serverId, taskId)
     .then(() => {
       void haptics.notification("success");
+      return true;
     })
     .catch((cause: unknown) => {
       void haptics.notification("error");
@@ -149,6 +150,7 @@ export function runCompact(agent: MobileAgent, actions: MobileWorkspaceChatActio
         text.t("mobile.agent.compact.failed"),
         text.errorMessage(cause, text.t("mobile.agent.compact.failedBody")),
       );
+      return false;
     });
 }
 
@@ -218,8 +220,8 @@ export function AgentCompactSection({
     setRequesting(true);
     setStarted(false);
     void runCompact(agent, actions, taskId)
-      .then(() => {
-        setStarted(true);
+      .then((started) => {
+        setStarted(started);
       })
       .finally(() => setRequesting(false));
   }
