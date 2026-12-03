@@ -8,6 +8,7 @@ import {
 } from "@openbot/contracts/ipc";
 import type { AppTextKey } from "@openbot/i18n";
 import {
+  Button,
   Item,
   ItemActions,
   ItemContent,
@@ -43,6 +44,10 @@ import { useI18n } from "../../i18n-context";
 import { useInterfaceSizeChoice } from "../../interface-size";
 import { useLayout } from "../../layout";
 import { useLogoColorChoice } from "../../logo-color";
+import {
+  retrySlashCommandAutoConfirm,
+  useSlashCommandAutoConfirmStatus,
+} from "../../slash-command-confirmation-preference";
 import { ChatBackdropSetting } from "./ChatBackdropSetting";
 import { ExternalLinkSelect } from "./ExternalLinkSelect";
 import { MotionSwitches } from "./MotionSwitches";
@@ -69,6 +74,7 @@ interface SettingsGeneralTabProps {
 
 export function SettingsGeneralTab(props: SettingsGeneralTabProps) {
   const i18n = useI18n();
+  const slashAutoConfirmStatus = useSlashCommandAutoConfirmStatus();
   const layout = useLayout();
   const backgroundRow = () =>
     props.platform === "darwin"
@@ -126,11 +132,28 @@ export function SettingsGeneralTab(props: SettingsGeneralTabProps) {
             />
             <SwitchField
               data-settings-row="settings.slashCommandAutoConfirm.title"
-              checked={props.value.slashCommandAutoConfirm}
+              checked={slashAutoConfirmStatus().enabled}
               onChange={(checked) => props.onUpdateSetting("slashCommandAutoConfirm", checked)}
               label={i18n.t("settings.slashCommandAutoConfirm.title")}
               description={i18n.t("settings.slashCommandAutoConfirm.description")}
             />
+            <Show when={slashAutoConfirmStatus().unsavedDisable}>
+              <Item class="settings-modal-row" role="alert">
+                <ItemContent>
+                  <ItemDescription>{i18n.t("settings.slashCommandAutoConfirm.disableFailed")}</ItemDescription>
+                </ItemContent>
+                <ItemActions>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => retrySlashCommandAutoConfirm(slashAutoConfirmStatus().requestId)}
+                  >
+                    {i18n.t("common.retry")}
+                  </Button>
+                </ItemActions>
+              </Item>
+            </Show>
             <Item data-settings-row="settings.externalLinks.title" class="settings-modal-row">
               <ItemContent>
                 <ItemTitle>{i18n.t("settings.externalLinks.title")}</ItemTitle>

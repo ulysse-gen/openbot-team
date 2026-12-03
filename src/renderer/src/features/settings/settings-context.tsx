@@ -30,6 +30,7 @@ import { readSendShortcutMode, setSendShortcutMode, useSendShortcutMode } from "
 import { createSimpleContext } from "../../simple-context";
 import {
   readSlashCommandAutoConfirm,
+  retrySlashCommandAutoConfirm,
   setSlashCommandAutoConfirm,
   useSlashCommandAutoConfirm,
 } from "../../slash-command-confirmation-preference";
@@ -254,13 +255,21 @@ const Settings = createSimpleContext({
 
     let dynamicIslandSaveCount = 0;
 
+    function showSlashSaveFailure(enabled: boolean, requestId: number): void {
+      showSlashAutoConfirmSaveFailure(enabled, () => {
+        const result = retrySlashCommandAutoConfirm(requestId);
+        setGeneralSettings((current) => ({
+          ...current,
+          slashCommandAutoConfirm: slashCommandAutoConfirm(),
+        }));
+        if (!result.saved) showSlashSaveFailure(enabled, result.requestId);
+      });
+    }
+
     function persistSlashCommandAutoConfirm(enabled: boolean): void {
-      if (setSlashCommandAutoConfirm(enabled)) return;
-      setGeneralSettings((current) => ({
-        ...current,
-        slashCommandAutoConfirm: readSlashCommandAutoConfirm(),
-      }));
-      showSlashAutoConfirmSaveFailure(enabled, () => persistSlashCommandAutoConfirm(enabled));
+      const result = setSlashCommandAutoConfirm(enabled);
+      setGeneralSettings((current) => ({ ...current, slashCommandAutoConfirm: slashCommandAutoConfirm() }));
+      if (!result.saved) showSlashSaveFailure(enabled, result.requestId);
     }
 
     function updateGeneralSettings(value: GeneralSettingsValue, options: { analyticsChosen?: boolean } = {}): void {

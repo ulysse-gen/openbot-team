@@ -6,6 +6,7 @@ import { dictatedOriginAfterWrite } from "../apps/mobile/src/features/chat/model
 import {
   createSlashAutoConfirmWriter,
   readSlashAutoConfirmPreference,
+  type SlashAutoConfirmPreference,
 } from "../apps/mobile/src/shared/lib/slash-auto-confirm-preference-writer";
 import { EMPTY_DRAFT } from "../src/renderer/src/features/conversation/composer-draft";
 import { composerDraftKey } from "../src/renderer/src/features/conversation/conversation-keys";
@@ -26,7 +27,10 @@ import {
   STORY_PRESENCE,
   STORY_SERVERS,
 } from "../src/renderer/src/preview/fixtures";
-import { createSlashCommandAutoConfirmPreference } from "../src/renderer/src/slash-command-confirmation-preference";
+import {
+  createSlashCommandAutoConfirmPreference,
+  type SlashCommandAutoConfirmState,
+} from "../src/renderer/src/slash-command-confirmation-preference";
 
 const { t, errorMessage } = currentText();
 const target: ConversationTarget = { agentId: STORY_AGENTS[0]?.id ?? "chief", serverId: "local" };
@@ -829,7 +833,12 @@ const autoConfirm = {
 };
 
 const desktopPreferenceValues = new Map<string, string>();
-let desktopPublished = false;
+let desktopPublished: SlashCommandAutoConfirmState = {
+  enabled: false,
+  unsavedDisable: false,
+  failedChoice: null,
+  requestId: 0,
+};
 let failDesktopSet: string | null = null;
 let failDesktopRemove = false;
 const desktopPreference = createSlashCommandAutoConfirmPreference(
@@ -860,15 +869,39 @@ const desktopInvalidReadDefaultsOff = !createSlashCommandAutoConfirmPreference(
   () => undefined,
 ).read();
 failDesktopSet = "true";
-const desktopFailedOptInStaysOff = !desktopPreference.set(true) && !desktopPublished;
+const desktopFailedOptInStaysOff = !desktopPreference.set(true).saved && !desktopPublished.enabled;
 failDesktopSet = null;
 desktopPreferenceValues.set("openbot:slash-command-auto-confirm", "true");
-desktopPublished = true;
+desktopPreference.acceptExternal();
 failDesktopSet = "false";
 failDesktopRemove = true;
-const desktopFailedDisableStaysOff = !desktopPreference.set(false) && !desktopPublished && desktopPreference.read();
+const desktopDisableFailure = desktopPreference.set(false);
+const desktopFailedDisableShowsSafeWarning =
+  !desktopDisableFailure.saved &&
+  !desktopPublished.enabled &&
+  desktopPublished.unsavedDisable &&
+  desktopPreference.read();
+const staleDesktopRetryId = desktopDisableFailure.requestId;
 failDesktopRemove = false;
-const desktopDisableFallbackAndReload = desktopPreference.set(false) && !desktopPreference.read();
+const desktopRetryDisable = desktopPreference.retry(staleDesktopRetryId);
+const desktopRetryClearsWarningAndReloads =
+  desktopRetryDisable.saved &&
+  !desktopPublished.enabled &&
+  !desktopPublished.unsavedDisable &&
+  !desktopPreference.read();
+desktopPreferenceValues.set("openbot:slash-command-auto-confirm", "true");
+desktopPreference.acceptExternal();
+failDesktopSet = "false";
+failDesktopRemove = true;
+const supersededDesktopFailure = desktopPreference.set(false);
+failDesktopSet = null;
+failDesktopRemove = false;
+const newerDesktopChoiceSupersedesRetry =
+  !supersededDesktopFailure.saved &&
+  desktopPreference.set(true).saved &&
+  desktopPreference.retry(supersededDesktopFailure.requestId).saved &&
+  desktopPublished.enabled &&
+  !desktopPublished.unsavedDisable;
 
 function deferred<T>() {
   let resolve!: (value: T | PromiseLike<T>) => void;
@@ -887,7 +920,13 @@ const mobileDefaultOff =
   });
 let failMobileSet = false;
 let failMobileRemove = false;
-let mobilePublished = { enabled: false, executionEnabled: false };
+let mobilePublished: SlashAutoConfirmPreference = {
+  enabled: false,
+  pending: false,
+  unsavedDisable: false,
+  failedChoice: null,
+  requestId: 0,
+};
 const mobileFailureWriter = createSlashAutoConfirmWriter(
   false,
   {
@@ -906,15 +945,17 @@ const mobileFailureWriter = createSlashAutoConfirmWriter(
   },
 );
 failMobileSet = true;
-const mobileFailedOptInStaysOff = !(await mobileFailureWriter(true)) && !mobilePublished.executionEnabled;
+const mobileFailedOptIn = await mobileFailureWriter.set(true);
+const mobileFailedOptInStaysOff = !mobileFailedOptIn.saved && !mobilePublished.enabled;
 mobileStorageValues.set("preference", JSON.stringify({ enabled: true }));
-mobilePublished = { enabled: true, executionEnabled: true };
+let failMobileDisableWrite = true;
 const mobileDisableWriter = createSlashAutoConfirmWriter(
   true,
   {
     getItem: () => mobileStorageValues.get("preference") ?? null,
-    setItem: async () => {
-      throw new Error("mobile write failed");
+    setItem: async (value) => {
+      if (failMobileDisableWrite && value.includes("false")) throw new Error("mobile write failed");
+      mobileStorageValues.set("preference", value);
     },
     removeItem: async () => {
       if (failMobileRemove) throw new Error("mobile remove failed");
@@ -926,21 +967,42 @@ const mobileDisableWriter = createSlashAutoConfirmWriter(
   },
 );
 failMobileRemove = true;
-const mobileFailedDisableStaysSafe =
-  !(await mobileDisableWriter(false)) &&
-  mobilePublished.enabled &&
-  !mobilePublished.executionEnabled &&
+const mobileDisableFailure = await mobileDisableWriter.set(false);
+const mobileFailedDisableShowsSafeWarning =
+  !mobileDisableFailure.saved &&
+  !mobilePublished.enabled &&
+  mobilePublished.unsavedDisable &&
+  mobilePublished.failedChoice === false &&
   readSlashAutoConfirmPreference(() => mobileStorageValues.get("preference") ?? null);
+const staleMobileRetryId = mobileDisableFailure.requestId;
 failMobileRemove = false;
-const mobileDisableFallbackAndReload =
-  (await mobileDisableWriter(false)) &&
+const mobileRetryDisable = await mobileDisableWriter.retry(staleMobileRetryId);
+const mobileRetryClearsWarningAndReloads =
+  mobileRetryDisable.saved &&
+  !mobilePublished.enabled &&
+  !mobilePublished.unsavedDisable &&
   !readSlashAutoConfirmPreference(() => mobileStorageValues.get("preference") ?? null);
+mobileStorageValues.set("preference", JSON.stringify({ enabled: true }));
+failMobileRemove = true;
+const supersededMobileFailure = await mobileDisableWriter.set(false);
+failMobileDisableWrite = false;
+const newerMobileChoiceSupersedesRetry =
+  (await mobileDisableWriter.set(true)).saved &&
+  (await mobileDisableWriter.retry(supersededMobileFailure.requestId)).saved &&
+  mobilePublished.enabled &&
+  !mobilePublished.unsavedDisable;
 
 async function checkMobileWriteRace(firstChoice: boolean, lastChoice: boolean, initial: boolean): Promise<boolean> {
   const writes: string[] = [];
   const gates = [deferred<void>(), deferred<void>()];
   const started = [deferred<void>(), deferred<void>()];
-  let state = { enabled: initial, executionEnabled: initial };
+  let state: SlashAutoConfirmPreference = {
+    enabled: initial,
+    pending: false,
+    unsavedDisable: false,
+    failedChoice: null,
+    requestId: 0,
+  };
   const writer = createSlashAutoConfirmWriter(
     initial,
     {
@@ -957,21 +1019,21 @@ async function checkMobileWriteRace(firstChoice: boolean, lastChoice: boolean, i
       state = next;
     },
   );
-  const first = writer(firstChoice);
+  const first = writer.set(firstChoice);
   await started[0]?.promise;
-  const second = writer(lastChoice);
+  const second = writer.set(lastChoice);
   gates[0]?.resolve();
   await started[1]?.promise;
-  const staleResponseStayedSafe = !state.executionEnabled;
+  const staleResponseStayedSafe = !state.enabled && state.pending;
   gates[1]?.resolve();
   const [firstResult, secondResult] = await Promise.all([first, second]);
   return (
-    firstResult &&
-    secondResult &&
+    firstResult.saved &&
+    secondResult.saved &&
     staleResponseStayedSafe &&
     writes.length === 2 &&
     state.enabled === lastChoice &&
-    state.executionEnabled === lastChoice
+    !state.pending
   );
 }
 
@@ -981,24 +1043,28 @@ const preferenceDurability = {
   desktopDefaultOff,
   desktopInvalidReadDefaultsOff,
   desktopFailedOptInStaysOff,
-  desktopFailedDisableStaysOff,
-  desktopDisableFallbackAndReload,
+  desktopFailedDisableShowsSafeWarning,
+  desktopRetryClearsWarningAndReloads,
+  newerDesktopChoiceSupersedesRetry,
   mobileDefaultOff,
   mobileFailedOptInStaysOff,
-  mobileFailedDisableStaysSafe,
-  mobileDisableFallbackAndReload,
+  mobileFailedDisableShowsSafeWarning,
+  mobileRetryClearsWarningAndReloads,
+  newerMobileChoiceSupersedesRetry,
   mobileOnThenOffLastChoiceWins,
   mobileOffThenOnLastChoiceWins,
   passed:
     desktopDefaultOff &&
     desktopInvalidReadDefaultsOff &&
     desktopFailedOptInStaysOff &&
-    desktopFailedDisableStaysOff &&
-    desktopDisableFallbackAndReload &&
+    desktopFailedDisableShowsSafeWarning &&
+    desktopRetryClearsWarningAndReloads &&
+    newerDesktopChoiceSupersedesRetry &&
     mobileDefaultOff &&
     mobileFailedOptInStaysOff &&
-    mobileFailedDisableStaysSafe &&
-    mobileDisableFallbackAndReload &&
+    mobileFailedDisableShowsSafeWarning &&
+    mobileRetryClearsWarningAndReloads &&
+    newerMobileChoiceSupersedesRetry &&
     mobileOnThenOffLastChoiceWins &&
     mobileOffThenOnLastChoiceWins,
 };

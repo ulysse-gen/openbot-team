@@ -1,6 +1,14 @@
 export interface SlashAutoConfirmPreference {
   enabled: boolean;
-  executionEnabled: boolean;
+  pending: boolean;
+  unsavedDisable: boolean;
+  failedChoice: boolean | null;
+  requestId: number;
+}
+
+export interface SlashAutoConfirmWriteResult {
+  saved: boolean;
+  requestId: number;
 }
 
 export interface SlashAutoConfirmStorage {
@@ -25,15 +33,22 @@ export function createSlashAutoConfirmWriter(
   initialEnabled: boolean,
   storage: SlashAutoConfirmStorage,
   publish: (state: SlashAutoConfirmPreference) => void,
-): (enabled: boolean) => Promise<boolean> {
+): {
+  set: (enabled: boolean) => Promise<SlashAutoConfirmWriteResult>;
+  retry: (requestId: number) => Promise<SlashAutoConfirmWriteResult>;
+} {
   let durableEnabled = initialEnabled;
+  let effectiveEnabled = initialEnabled;
   let latestRequest = 0;
+  let failedChoice: boolean | null = null;
   let writeChain: Promise<void> = Promise.resolve();
 
-  return (enabled) => {
-    const request = ++latestRequest;
-    publish({ enabled, executionEnabled: false });
-    let result = false;
+  const set = (enabled: boolean): Promise<SlashAutoConfirmWriteResult> => {
+    const requestId = ++latestRequest;
+    failedChoice = null;
+    if (!enabled) effectiveEnabled = false;
+    publish({ enabled: effectiveEnabled, pending: true, unsavedDisable: false, failedChoice: null, requestId });
+    let saved = false;
     writeChain = writeChain.then(async () => {
       try {
         if (enabled) {
@@ -46,14 +61,31 @@ export function createSlashAutoConfirmWriter(
           }
         }
         durableEnabled = enabled;
-        result = true;
+        saved = true;
       } catch {
-        result = false;
+        saved = false;
       }
-      if (request === latestRequest) {
-        publish({ enabled: result ? enabled : durableEnabled, executionEnabled: result && enabled });
+      if (requestId === latestRequest) {
+        effectiveEnabled = saved ? enabled : enabled && durableEnabled;
+        failedChoice = saved ? null : enabled;
+        publish({
+          enabled: effectiveEnabled,
+          pending: false,
+          unsavedDisable: !saved && !enabled && durableEnabled,
+          failedChoice,
+          requestId,
+        });
       }
     });
-    return writeChain.then(() => request !== latestRequest || result);
+    return writeChain.then(() => ({ saved: requestId !== latestRequest || saved, requestId }));
   };
+
+  const retry = (requestId: number): Promise<SlashAutoConfirmWriteResult> => {
+    if (requestId !== latestRequest || failedChoice === null) {
+      return Promise.resolve({ saved: true, requestId: latestRequest });
+    }
+    return set(failedChoice);
+  };
+
+  return { set, retry };
 }

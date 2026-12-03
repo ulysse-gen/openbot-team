@@ -4,6 +4,7 @@ import {
   createSlashAutoConfirmWriter,
   readSlashAutoConfirmPreference,
   type SlashAutoConfirmPreference,
+  type SlashAutoConfirmWriteResult,
 } from "./slash-auto-confirm-preference-writer";
 
 const key = "openbot.mobile.slash-auto-confirm.v1";
@@ -11,10 +12,13 @@ const initialEnabled = readSlashAutoConfirmPreference(() => SecureStore.getItem(
 
 export const useSlashAutoConfirmPreference = create<SlashAutoConfirmPreference>(() => ({
   enabled: initialEnabled,
-  executionEnabled: initialEnabled,
+  pending: false,
+  unsavedDisable: false,
+  failedChoice: null,
+  requestId: 0,
 }));
 
-const writePreference = createSlashAutoConfirmWriter(
+const writer = createSlashAutoConfirmWriter(
   initialEnabled,
   {
     getItem: () => SecureStore.getItem(key),
@@ -24,6 +28,10 @@ const writePreference = createSlashAutoConfirmWriter(
   (state) => useSlashAutoConfirmPreference.setState(state),
 );
 
-export function setSlashAutoConfirmPreference(enabled: boolean): Promise<boolean> {
-  return writePreference(enabled);
+export function setSlashAutoConfirmPreference(enabled: boolean): Promise<SlashAutoConfirmWriteResult> {
+  return writer.set(enabled);
+}
+
+export function retrySlashAutoConfirmPreference(requestId: number): Promise<SlashAutoConfirmWriteResult> {
+  return writer.retry(requestId);
 }
