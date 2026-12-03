@@ -27,6 +27,7 @@ import {
   type ComposerActionsDeps,
   createComposerActions,
 } from "../src/renderer/src/features/conversation/stores/composer-actions";
+import { createThreadComposerActions } from "../src/renderer/src/features/conversation/stores/thread-composer-actions";
 import { createThreadQueue } from "../src/renderer/src/features/conversation/stores/thread-queue-edit";
 import { createMockOpenBot } from "../src/renderer/src/preview/mock-openbot";
 import {
@@ -575,6 +576,52 @@ export async function runSubmitPathChecks(base: ConversationProps): Promise<Reco
   await threadQueue.save("thread");
   await threadQueue.cancel();
   checks.threadAppliedDoesNotRetryOrCancel = unsafeRequests === 0;
+  storeThreadQueueEdit({ ...uncertain, draft: threadDraft });
+  threadEdit = uncertain;
+  outcome = "applied";
+  await threadQueue.save("thread");
+  await createRoot(async (dispose) => {
+    const state = createStableConversationState({ onTypingChange: () => {} }, true);
+    const composer = createThreadComposerActions({
+      props: threadProps,
+      threadDrafts: state.threadDrafts,
+      setThreadDrafts: state.setThreadDrafts,
+      pastePreviews: () => [],
+      setPastePreviews: () => {},
+    });
+    const originalSet = Storage.prototype.setItem;
+    let hostCalls = 0;
+    const send = async () => {
+      hostCalls += 1;
+      Storage.prototype.setItem = () => {
+        throw new Error("storage full");
+      };
+      return true;
+    };
+    try {
+      const accepted = await composer.send({ onSend: send }, "", "thread");
+      await settle();
+      checks.acceptedStorageFailureDoesNotLeaveResendableDraft =
+        accepted && (state.threadDrafts().thread?.text ?? "") === "";
+      composer.setText("thread", "new text");
+      await settle();
+      checks.storageFailureKeepsNewInputVisible = state.threadDrafts().thread?.text === "new text";
+    } finally {
+      Storage.prototype.setItem = originalSet;
+    }
+    const restarted = createStableConversationState({ onTypingChange: () => {} }, true);
+    const again = createThreadComposerActions({
+      props: threadProps,
+      threadDrafts: restarted.threadDrafts,
+      setThreadDrafts: restarted.setThreadDrafts,
+      pastePreviews: () => [],
+      setPastePreviews: () => {},
+    });
+    restarted.setThreadDrafts((all) => ({ ...all, thread: { ...EMPTY_DRAFT, text: "retry" } }));
+    const retried = await again.send({ onSend: send }, "", "thread");
+    checks.unknownSendNeverResendsAfterReload = !retried && hostCalls === 1;
+    dispose();
+  });
   actionToast.error = realError;
   actionToast.warning = realWarning;
   window.localStorage.removeItem("openbot:thread-queue-edit");

@@ -10,7 +10,13 @@ import { DRAFT_THREAD_ID } from "@openbot/ui/features/conversation/threads/threa
 import { currentText } from "@openbot/ui/text";
 import { actionToast } from "../../../action-toast";
 import { refuseUnsupportedSlash } from "../../../slash-input";
-import { EMPTY_DRAFT, insertAtSelection, insertPastedText } from "../composer-draft";
+import {
+  EMPTY_DRAFT,
+  insertAtSelection,
+  insertPastedText,
+  readRecoveredThreadDraftsStrict,
+  writeRecoveredThreadDrafts,
+} from "../composer-draft";
 import { threadDraftKey } from "../conversation-keys";
 import { conversationRuntime } from "../conversation-runtime";
 import type { ComposerDraft, ConversationProps, ConversationThreads } from "../conversation-types";
@@ -238,6 +244,7 @@ export function createThreadComposerActions(deps: ThreadComposerActionsDeps) {
   ): Promise<boolean> {
     const target = currentConversationTarget(deps.props);
     await importsEnded(key);
+    if (key && deps.draftLocked?.(key)) return false;
     const images = key ? rowImages(key) : [];
     const typedText = key ? draft(key).text.trim() : typed;
     if (refuseUnsupportedSlash(typedText)) return false;
@@ -248,11 +255,60 @@ export function createThreadComposerActions(deps: ThreadComposerActionsDeps) {
     const replyToMessageId = key && deps.props.threads?.acceptsReplies ? draft(key).replyToMessageId : null;
     const referenced = attachmentReferenceIds(text);
     for (const image of images) referenced.add(image.id);
-    const sent = await threads.onSend(
-      text,
-      attachments.filter((attachment) => referenced.has(attachment.id)).map((attachment) => attachment.id),
-      replyToMessageId,
-    );
+    let guarded = false;
+    if (key) {
+      try {
+        const recovered = readRecoveredThreadDraftsStrict();
+        const entry = recovered[key];
+        if (entry?.pending) {
+          actionToast.error(t("composer.error.threadSendUnknown"));
+          return false;
+        }
+        if (entry) {
+          recovered[key] = { ...entry, draft: EMPTY_DRAFT, pending: draft(key) };
+          writeRecoveredThreadDrafts(recovered);
+          guarded = true;
+          updateDraft(key, () => EMPTY_DRAFT);
+        }
+      } catch {
+        actionToast.error(t("composer.error.saveEditLocally"));
+        return false;
+      }
+    }
+    let sent: boolean;
+    try {
+      sent = await threads.onSend(
+        text,
+        attachments.filter((attachment) => referenced.has(attachment.id)).map((attachment) => attachment.id),
+        replyToMessageId,
+      );
+    } catch (error) {
+      if (!guarded) throw error;
+      actionToast.error(t("composer.error.threadSendUnknown"));
+      return false;
+    }
+    if (guarded && key) {
+      if (!sent) {
+        actionToast.error(t("composer.error.threadSendUnknown"));
+        return false;
+      }
+      try {
+        const recovered = readRecoveredThreadDraftsStrict();
+        const entry = recovered[key];
+        if (!entry?.pending) throw new Error("Missing pending thread send.");
+        const { pending: _pending, ...completed } = entry;
+        recovered[key] = completed;
+        writeRecoveredThreadDrafts(recovered);
+      } catch {
+        actionToast.error(t("composer.error.threadSendUnknown"));
+      }
+      if (target)
+        discard(
+          attachments.filter((attachment) => !referenced.has(attachment.id)),
+          target.serverId,
+        );
+      return true;
+    }
     if (!sent || !key) return sent;
     const known = new Set(attachments.map((attachment) => attachment.id));
     updateDraft(key, (current) => ({

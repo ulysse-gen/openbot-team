@@ -26,6 +26,7 @@ import {
   EMPTY_DRAFT,
   QUEUE_EDIT_STORAGE_KEY,
   readRecoveredThreadDrafts,
+  readRecoveredThreadDraftsStrict,
   readStoredQueueEdit,
   readStoredThreadQueueEdit,
   type StoredQueueEdit,
@@ -151,17 +152,21 @@ export function createStableConversationState(
   ) {
     const next = typeof update === "function" ? update(threadDrafts()) : update;
     if (persistDrafts) {
-      const recovered = readRecoveredThreadDrafts();
-      let changed = false;
-      for (const [key, item] of Object.entries(recovered)) {
-        if (threadQueueEdit()?.draftKey === key) continue;
-        const draft = next[key] ?? EMPTY_DRAFT;
-        if (draft !== item.draft) {
-          recovered[key] = { ...item, draft };
-          changed = true;
+      try {
+        const recovered = readRecoveredThreadDraftsStrict();
+        let changed = false;
+        for (const [key, item] of Object.entries(recovered)) {
+          if (threadQueueEdit()?.draftKey === key) continue;
+          const draft = next[key] ?? EMPTY_DRAFT;
+          if (draft !== item.draft) {
+            recovered[key] = { ...item, draft };
+            changed = true;
+          }
         }
+        if (changed) writeRecoveredThreadDrafts(recovered);
+      } catch {
+        actionToast.error(currentText().t("composer.error.saveEditLocally"));
       }
-      if (changed) writeRecoveredThreadDrafts(recovered);
     }
     return setThreadDraftSignal(next);
   }

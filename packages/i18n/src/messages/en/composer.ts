@@ -152,6 +152,8 @@ export const messages = defineMessages("composer", {
   "composer.voice.languageUnsupported": "Could not read the reply aloud. This language is not available yet.",
   "composer.error.saveEditTryAgain": "Could not save this edit on this computer. Try again.",
   "composer.error.recoveryReady": "The queued edit is ready. Remove the leading slash and save.",
+  "composer.error.threadSendUnknown":
+    "The previous thread message may have been sent. Its content is saved for recovery. Check the thread before sending again.",
   "composer.error.threadRecoveryUnavailable":
     "The thread edit cannot be recovered safely yet. Your draft is saved. The original queued message may be sent when its hold expires.",
   "composer.error.recoveryUnavailable":

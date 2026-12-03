@@ -162,22 +162,32 @@ const RECOVERED_THREAD_DRAFTS_KEY = "openbot:recovered-thread-drafts";
 export interface RecoveredThreadDraft {
   editId: string;
   draft: ComposerDraft;
+  pending?: ComposerDraft;
 }
 
 export function readRecoveredThreadDrafts(): Record<string, RecoveredThreadDraft> {
   try {
-    const value = JSON.parse(window.localStorage.getItem(RECOVERED_THREAD_DRAFTS_KEY) ?? "{}");
-    if (!isDynamicRecord(value)) return {};
-    return Object.fromEntries(
-      Object.entries(value).flatMap(([key, item]) =>
-        isDynamicRecord(item) && isString(item.editId) && isComposerDraft(item.draft)
-          ? [[key, { editId: item.editId, draft: item.draft }]]
-          : [],
-      ),
-    );
+    return readRecoveredThreadDraftsStrict();
   } catch {
     return {};
   }
+}
+
+export function readRecoveredThreadDraftsStrict(): Record<string, RecoveredThreadDraft> {
+  const value = JSON.parse(window.localStorage.getItem(RECOVERED_THREAD_DRAFTS_KEY) ?? "{}");
+  if (!isDynamicRecord(value)) throw new Error("Invalid recovered thread drafts.");
+  return Object.fromEntries(
+    Object.entries(value).map(([key, item]) => {
+      if (
+        !isDynamicRecord(item) ||
+        !isString(item.editId) ||
+        !isComposerDraft(item.draft) ||
+        (item.pending !== undefined && !isComposerDraft(item.pending))
+      )
+        throw new Error("Invalid recovered thread draft.");
+      return [key, { editId: item.editId, draft: item.draft, ...(item.pending ? { pending: item.pending } : {}) }];
+    }),
+  );
 }
 
 export function writeRecoveredThreadDrafts(drafts: Record<string, RecoveredThreadDraft>): void {
