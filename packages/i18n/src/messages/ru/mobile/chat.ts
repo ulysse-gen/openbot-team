@@ -272,6 +272,7 @@ export const messages = {
   "mobile.chat.composer.messageAgent": "Сообщение для {name}",
   "mobile.chat.composer.pasteFailed": "Не удалось прикрепить вставленный текст",
   "mobile.chat.composer.commandFailed": "Не удалось выполнить команду. Попробуйте снова.",
+  "mobile.chat.slash.unavailable": "Эта команда сейчас недоступна.",
   "mobile.chat.voice.listening": "Слушаю…",
   "mobile.chat.liveVoice.start": "Начать голосовой разговор",
   "mobile.chat.liveVoice.status": "{name} · {phase}",

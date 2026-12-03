@@ -205,6 +205,7 @@ export const messages = {
   "mobile.chat.composer.messageAgent": "给 {name} 发消息",
   "mobile.chat.composer.pasteFailed": "无法附加粘贴的文本",
   "mobile.chat.composer.commandFailed": "无法执行该命令，请重试。",
+  "mobile.chat.slash.unavailable": "该命令当前不可用。",
   "mobile.chat.voice.listening": "正在聆听…",
   "mobile.chat.liveVoice.start": "开始语音对话",
   "mobile.chat.liveVoice.status": "{name} · {phase}",

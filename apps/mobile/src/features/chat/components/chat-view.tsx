@@ -14,12 +14,13 @@ import { Typography } from "heroui-native";
 import { useThemeColor } from "heroui-native/hooks";
 import ArrowDown from "lucide-react-native/icons/arrow-down";
 import { type ReactNode, type SetStateAction, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Keyboard, useColorScheme, View } from "react-native";
+import { Alert, Keyboard, useColorScheme, View } from "react-native";
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
 import { KeyboardGestureArea } from "react-native-keyboard-controller";
 import Animated, { useSharedValue } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { scheduleOnRN } from "react-native-worklets";
+import { confirmDeleteHistory, confirmNewChat, runCompact } from "@/features/agents/components/agent-chat-settings";
 import { MobileConversationAnalytics } from "@/features/analytics/conversation";
 import { reportMobileNotification } from "@/features/analytics/failure-reports";
 import { mobileAnalytics } from "@/features/analytics/mobile-analytics";
@@ -47,6 +48,7 @@ import {
   presentChatMessages,
 } from "@/features/chat/model/chat-messages";
 import { answerlessTurnSummaries, chatTurnSummaries, type TurnStepsSummary } from "@/features/chat/model/turn-thinking";
+import { useAgentViewOnly } from "@/features/servers/model/use-server-roles";
 import { useChatBackgroundColor } from "@/features/settings/model/chat-background";
 import { useChatRowShown, useThinkingDisplayPreference } from "@/features/settings/model/chat-details";
 import { liveVoiceWebRtc } from "@/features/voice/model/live-voice-webrtc";
@@ -69,6 +71,7 @@ import {
 } from "@/features/workspace/components/use-live-workspace";
 import type { MobileAgent } from "@/features/workspace/context/mobile-workspace-context";
 import {
+  useMobileWorkspaceActions,
   useMobileWorkspaceReader,
   useMobileWorkspaceSelector,
 } from "@/features/workspace/context/mobile-workspace-context";
@@ -92,10 +95,11 @@ import {
   takeComposerRequest,
   useComposerRequest,
 } from "../model/composer-requests";
+import { canCompact } from "../model/context-usage";
 import { type OutboxMessage, outboxChatKey, outboxChatMessage, outboxRowId, outboxTargetKey } from "../model/outbox";
 import type { OutboxDraft, OutboxStore } from "../model/outbox-store";
 import { queueReceiptMessages, queueRowsWithHeldEdit } from "../model/queue-edit-draft";
-import { slashCommands } from "../model/slash-commands";
+import { createChatSlashCommands } from "../model/slash-commands";
 import { retainConfirmedAttachments } from "../model/upload-chat-attachments";
 import { voiceAccent, voicePalette } from "../model/voice-palette";
 import { rememberImageDimensions } from "./attachment-preview";
@@ -116,6 +120,7 @@ import { addPastedFiles, ChatDropTarget } from "./composer-paste-target";
 import { type ComposerVoice, liveVoice } from "./composer-voice";
 import type { ChatQueueController } from "./use-chat-queue";
 import { useComposerDictation, useComposerDictationWithSettings } from "./use-composer-dictation";
+import { useContextUsage } from "./use-context-usage";
 import type { LiveChannel, LiveConversation } from "./use-live-conversation";
 import { useVoiceDictationAvailable } from "./use-voice-dictation";
 
@@ -348,6 +353,58 @@ export function ChatView({
   const appActive = useAppActive();
   const reducedTransparency = useReducedTransparency();
   const server = useMobileWorkspaceSelector((current) => current.servers.find((item) => item.id === target.serverId));
+  const workspaceActions = useMobileWorkspaceActions();
+  const chatAgent = useMobileWorkspaceSelector((current) =>
+    target.kind === "agent"
+      ? current.agents.find((item) => item.id === target.id && item.serverId === target.serverId)
+      : undefined,
+  );
+  const agentChatViewOnly = useAgentViewOnly(target.serverId, target.kind === "agent" ? target.id : "");
+  const canDeleteChatHistory = useMobileWorkspaceSelector((current) =>
+    target.kind === "agent" ? current.canDeleteChatHistory(target.serverId) : false,
+  );
+  const canStartNewChat = useMobileWorkspaceSelector((current) =>
+    target.kind === "agent" ? current.canStartNewChat(target.serverId) : false,
+  );
+  const canCompactHere = useMobileWorkspaceSelector((current) =>
+    target.kind === "agent" ? current.canCompactContext(target.serverId) : false,
+  );
+  const agentChatUsage = useContextUsage(
+    target.kind === "agent"
+      ? { serverId: target.serverId, agentId: target.id }
+      : { serverId: target.serverId, agentId: "" },
+  );
+  const slashCommands = createChatSlashCommands({
+    target: { serverId: target.serverId, agentId: target.kind === "agent" ? target.id : "" },
+    canDeleteHistory: () =>
+      target.kind === "agent" && canDeleteChatHistory && !agentChatViewOnly && chatAgent !== undefined,
+    canNewChat: () =>
+      target.kind === "agent" &&
+      canStartNewChat &&
+      !agentChatViewOnly &&
+      chatAgent !== undefined &&
+      agentChatUsage?.compacting !== true,
+    canCompact: () =>
+      target.kind === "agent" &&
+      canCompactHere &&
+      !agentChatViewOnly &&
+      chatAgent !== undefined &&
+      agentChatUsage !== undefined &&
+      agentChatUsage.compacting !== true &&
+      canCompact(agentChatUsage),
+    confirmDeleteHistory: () => {
+      if (target.kind === "agent" && chatAgent) confirmDeleteHistory(chatAgent, workspaceActions);
+    },
+    confirmNewChat: () => {
+      if (target.kind === "agent" && chatAgent) confirmNewChat(chatAgent, workspaceActions);
+    },
+    requestCompact: () => {
+      if (target.kind === "agent" && chatAgent) void runCompact(chatAgent, workspaceActions);
+    },
+    unavailable: () => {
+      Alert.alert(t("mobile.chat.slash.unavailable"), undefined);
+    },
+  });
   const insets = useSafeAreaInsets();
   const keyboardOffset = Math.max(insets.bottom, 10) - 10;
   const [foreground, muted, fieldBackground, raised, action, actionForeground, background] = useThemeColor([

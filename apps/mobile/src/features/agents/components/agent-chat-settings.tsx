@@ -63,6 +63,95 @@ function ActionRowFrame({
   );
 }
 
+type MobileWorkspaceChatActions = ReturnType<typeof useMobileWorkspaceActions>;
+
+export function runNewChat(agent: MobileAgent, actions: MobileWorkspaceChatActions): Promise<void> {
+  return actions
+    .startNewChat(agent.id, agent.serverId)
+    .then(() => {
+      void haptics.notification("success");
+    })
+    .catch((cause: unknown) => {
+      void haptics.notification("error");
+      const text = currentText();
+      showFailureAlert(
+        cause,
+        "agent",
+        text.t("mobile.agent.newChat.failed"),
+        text.errorMessage(cause, text.t("mobile.agent.newChat.failedBody")),
+      );
+    });
+}
+
+export function confirmNewChat(agent: MobileAgent, actions: MobileWorkspaceChatActions): void {
+  const { t } = currentText();
+  Alert.alert(t("mobile.agent.newChat.confirmTitle", { name: agent.name }), t("mobile.agent.newChat.confirmBody"), [
+    { text: t("common.cancel"), style: "cancel" },
+    {
+      text: t("mobile.agent.newChat.confirm"),
+      onPress: () => {
+        void runNewChat(agent, actions);
+      },
+    },
+  ]);
+}
+
+export function runDeleteHistory(agent: MobileAgent, actions: MobileWorkspaceChatActions): Promise<void> {
+  return actions
+    .deleteAgentHistory(agent.id, agent.serverId)
+    .then(() => {
+      void haptics.notification("success");
+      if (actions.conversationStore.get(agent.id))
+        void actions.loadLatestMessages(agent.id, agent.serverId).catch(() => undefined);
+    })
+    .catch((cause: unknown) => {
+      void haptics.notification("error");
+      const text = currentText();
+      showFailureAlert(
+        cause,
+        "agent",
+        text.t("mobile.agent.deleteHistory.failed"),
+        text.errorMessage(cause, text.t("mobile.agent.deleteHistory.failedBody")),
+      );
+    });
+}
+
+export function confirmDeleteHistory(agent: MobileAgent, actions: MobileWorkspaceChatActions): void {
+  const { t } = currentText();
+  Alert.alert(
+    t("mobile.agent.deleteHistory.confirmTitle", { name: agent.name }),
+    t("mobile.agent.deleteHistory.confirmBody"),
+    [
+      { text: t("common.cancel"), style: "cancel" },
+      {
+        text: t("mobile.agent.deleteHistory.confirm"),
+        style: "destructive",
+        onPress: () => {
+          void runDeleteHistory(agent, actions);
+        },
+      },
+    ],
+  );
+}
+
+export function runCompact(agent: MobileAgent, actions: MobileWorkspaceChatActions, taskId?: string): Promise<void> {
+  return actions
+    .compactContext(agent.id, agent.serverId, taskId)
+    .then(() => {
+      void haptics.notification("success");
+    })
+    .catch((cause: unknown) => {
+      void haptics.notification("error");
+      const text = currentText();
+      showFailureAlert(
+        cause,
+        "agent",
+        text.t("mobile.agent.compact.failed"),
+        text.errorMessage(cause, text.t("mobile.agent.compact.failedBody")),
+      );
+    });
+}
+
 export function AgentNewChatSection({
   agent,
   available,
@@ -73,26 +162,12 @@ export function AgentNewChatSection({
   grouped?: boolean;
 }) {
   const { t } = useText();
-  const { startNewChat } = useMobileWorkspaceActions();
+  const actions = useMobileWorkspaceActions();
   const [starting, setStarting] = useState(false);
 
   function start(): void {
     setStarting(true);
-    startNewChat(agent.id, agent.serverId)
-      .then(() => {
-        void haptics.notification("success");
-      })
-      .catch((cause: unknown) => {
-        void haptics.notification("error");
-        const text = currentText();
-        showFailureAlert(
-          cause,
-          "agent",
-          text.t("mobile.agent.newChat.failed"),
-          text.errorMessage(cause, text.t("mobile.agent.newChat.failedBody")),
-        );
-      })
-      .finally(() => setStarting(false));
+    void runNewChat(agent, actions).finally(() => setStarting(false));
   }
 
   return (
@@ -135,27 +210,16 @@ export function AgentCompactSection({
   compacting?: boolean;
 }) {
   const { t } = useText();
-  const { compactContext } = useMobileWorkspaceActions();
+  const actions = useMobileWorkspaceActions();
   const [requesting, setRequesting] = useState(false);
   const [started, setStarted] = useState(false);
 
   function compact(): void {
     setRequesting(true);
     setStarted(false);
-    compactContext(agent.id, agent.serverId, taskId)
+    void runCompact(agent, actions, taskId)
       .then(() => {
         setStarted(true);
-        void haptics.notification("success");
-      })
-      .catch((cause: unknown) => {
-        void haptics.notification("error");
-        const text = currentText();
-        showFailureAlert(
-          cause,
-          "agent",
-          text.t("mobile.agent.compact.failed"),
-          text.errorMessage(cause, text.t("mobile.agent.compact.failedBody")),
-        );
       })
       .finally(() => setRequesting(false));
   }
@@ -184,27 +248,12 @@ export function AgentCompactSection({
 
 export function AgentDeleteHistoryRow({ agent, available }: { agent: MobileAgent; available: boolean }) {
   const { t } = useText();
-  const { deleteAgentHistory, loadLatestMessages, conversationStore } = useMobileWorkspaceActions();
+  const actions = useMobileWorkspaceActions();
   const [deleting, setDeleting] = useState(false);
 
   function remove(): void {
     setDeleting(true);
-    deleteAgentHistory(agent.id, agent.serverId)
-      .then(() => {
-        void haptics.notification("success");
-        if (conversationStore.get(agent.id)) void loadLatestMessages(agent.id, agent.serverId).catch(() => undefined);
-      })
-      .catch((cause: unknown) => {
-        void haptics.notification("error");
-        const text = currentText();
-        showFailureAlert(
-          cause,
-          "agent",
-          text.t("mobile.agent.deleteHistory.failed"),
-          text.errorMessage(cause, text.t("mobile.agent.deleteHistory.failedBody")),
-        );
-      })
-      .finally(() => setDeleting(false));
+    void runDeleteHistory(agent, actions).finally(() => setDeleting(false));
   }
 
   return (

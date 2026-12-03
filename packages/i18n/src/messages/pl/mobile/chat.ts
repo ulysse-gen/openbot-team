@@ -275,6 +275,7 @@ export const messages = {
   "mobile.chat.composer.messageAgent": "Wiadomość do: {name}",
   "mobile.chat.composer.pasteFailed": "Nie udało się załączyć wklejonego tekstu",
   "mobile.chat.composer.commandFailed": "Nie można było wykonać polecenia. Spróbuj ponownie.",
+  "mobile.chat.slash.unavailable": "To polecenie jest obecnie niedostępne.",
   "mobile.chat.voice.listening": "Słucham…",
   "mobile.chat.liveVoice.start": "Rozpocznij rozmowę głosową",
   "mobile.chat.liveVoice.status": "{name} · {phase}",

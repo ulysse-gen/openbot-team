@@ -291,6 +291,7 @@ export const messages = {
   "mobile.chat.composer.messageAgent": "مراسلة {name}",
   "mobile.chat.composer.pasteFailed": "تعذّر إرفاق النص الملصق",
   "mobile.chat.composer.commandFailed": "تعذّر تنفيذ الأمر. حاول مرة أخرى.",
+  "mobile.chat.slash.unavailable": "هذا الأمر غير متوفر حاليًا.",
   "mobile.chat.voice.listening": "جارٍ الاستماع…",
   "mobile.chat.liveVoice.start": "بدء محادثة صوتية",
   "mobile.chat.liveVoice.status": "{name} · {phase}",
