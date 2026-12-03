@@ -17,7 +17,7 @@ import SquareMenu from "lucide-react-native/icons/square-menu";
 import Vibrate from "lucide-react-native/icons/vibrate";
 import WandSparkles from "lucide-react-native/icons/wand-sparkles";
 import { useCallback } from "react";
-import { useColorScheme } from "react-native";
+import { Alert, useColorScheme } from "react-native";
 import { mobileUserName } from "@/features/auth/api/mobile-user-name";
 import { useMobileSession } from "@/features/auth/context/mobile-session-context";
 import { CreditStar } from "@/features/settings/components/credit-star";
@@ -44,6 +44,19 @@ export function SettingsScreen() {
   const { t, format } = useText();
   const dark = useColorScheme() === "dark";
   const slashAutoConfirm = useSlashAutoConfirmPreference((state) => state.enabled);
+  const saveSlashAutoConfirm = (enabled: boolean): void => {
+    void setSlashAutoConfirmPreference(enabled).then((saved) => {
+      if (saved) return;
+      Alert.alert(
+        t("mobile.settings.slashAutoConfirm.title"),
+        t(enabled ? "mobile.settings.saveFailed" : "mobile.settings.slashAutoConfirm.disableFailed"),
+        [
+          { text: t("common.cancel"), style: "cancel" },
+          { text: t("common.retry"), onPress: () => saveSlashAutoConfirm(enabled) },
+        ],
+      );
+    });
+  };
   const managesAgents = useMobileWorkspaceSelector((workspace) => agentDefaultsServers(workspace).length > 0);
   const displayName = session ? mobileUserName(session.user) : t("mobile.settings.home.profile");
   const apiUrl = session?.apiUrl ?? "";
@@ -129,7 +142,7 @@ export function SettingsScreen() {
             disabled={false}
             label={t("mobile.settings.slashAutoConfirm.title")}
             dark={dark}
-            onValueChange={setSlashAutoConfirmPreference}
+            onValueChange={saveSlashAutoConfirm}
           />
         </SettingsRow>
       </SettingsSection>

@@ -25,6 +25,8 @@ export const messages = {
   "mobile.settings.slashAutoConfirm.title": "Slash-Befehlsbestätigungen überspringen",
   "mobile.settings.slashAutoConfirm.description":
     "/clear und /newchat ohne Nachfrage ausführen. /clear löscht den Chat und /newchat startet einen neuen Chat.",
+  "mobile.settings.slashAutoConfirm.disableFailed":
+    "Automatische Befehle bleiben vorerst aus, aber die gespeicherte Auswahl kann nach einem Neustart zurückkehren.",
   "mobile.settings.home.about": "Über OpenBot",
   "mobile.settings.home.support": "Support",
   "mobile.settings.home.supportHint": "Hilfe erhalten und ein Supportprotokoll speichern",

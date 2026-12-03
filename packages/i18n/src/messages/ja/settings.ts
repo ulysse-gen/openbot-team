@@ -141,6 +141,8 @@ export const messages = {
   "settings.slashCommandAutoConfirm.title": "スラッシュコマンドの確認をスキップ",
   "settings.slashCommandAutoConfirm.description":
     "/clear と /newchat を確認なしで実行します。/clear はチャットを削除し、/newchat は新しいチャットを開始します。",
+  "settings.slashCommandAutoConfirm.disableFailed":
+    "自動コマンドは現在オフですが、保存済みの設定が再起動後に戻ることがあります。",
   "settings.busyMessage.title": "作業中のエージェントの方向を修正",
   "settings.busyMessage.description":
     "新しいメッセージはキューに入らず、エージェントの現在の作業に加わります。対応していないエージェントでは、キューで待機します。",

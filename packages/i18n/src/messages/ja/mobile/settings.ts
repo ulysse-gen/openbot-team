@@ -25,6 +25,8 @@ export const messages = {
   "mobile.settings.slashAutoConfirm.title": "スラッシュコマンドの確認をスキップ",
   "mobile.settings.slashAutoConfirm.description":
     "/clear と /newchat を確認なしで実行します。/clear はチャットを削除し、/newchat は新しいチャットを開始します。",
+  "mobile.settings.slashAutoConfirm.disableFailed":
+    "自動コマンドは現在オフですが、保存済みの設定が再起動後に戻ることがあります。",
   "mobile.settings.home.about": "OpenBot について",
   "mobile.settings.home.support": "サポート",
   "mobile.settings.home.supportHint": "ヘルプとサポートログの保存",

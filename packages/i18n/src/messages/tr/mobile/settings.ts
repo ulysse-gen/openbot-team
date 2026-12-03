@@ -25,6 +25,8 @@ export const messages = {
   "mobile.settings.slashAutoConfirm.title": "Eğik çizgi komut onaylarını atla",
   "mobile.settings.slashAutoConfirm.description":
     "/clear ve /newchat komutlarını sormadan çalıştırır. /clear sohbeti siler, /newchat yeni bir sohbet başlatır.",
+  "mobile.settings.slashAutoConfirm.disableFailed":
+    "Otomatik komutlar şimdilik kapalı, ancak kaydedilen seçim yeniden başlatmadan sonra geri gelebilir.",
   "mobile.settings.home.about": "OpenBot hakkında",
   "mobile.settings.home.support": "Destek",
   "mobile.settings.home.supportHint": "Yardım alın ve destek günlüğünü kaydedin",

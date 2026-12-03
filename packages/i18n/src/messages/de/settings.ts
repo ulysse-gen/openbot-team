@@ -144,6 +144,8 @@ export const messages = {
   "settings.slashCommandAutoConfirm.title": "Slash-Befehlsbestätigungen überspringen",
   "settings.slashCommandAutoConfirm.description":
     "/clear und /newchat ohne Nachfrage ausführen. /clear löscht den Chat und /newchat startet einen neuen Chat.",
+  "settings.slashCommandAutoConfirm.disableFailed":
+    "Automatische Befehle bleiben vorerst aus, aber die gespeicherte Auswahl kann nach einem Neustart zurückkehren.",
   "settings.busyMessage.title": "Agenten während der Arbeit steuern",
   "settings.busyMessage.description":
     "Neue Nachrichten fließen in die aktuelle Arbeit des Agenten ein, nicht in die Warteschlange. Bei Agenten, die das nicht können, warten sie in der Warteschlange.",

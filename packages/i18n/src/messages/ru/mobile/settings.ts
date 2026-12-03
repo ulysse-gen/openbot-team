@@ -25,6 +25,8 @@ export const messages = {
   "mobile.settings.slashAutoConfirm.title": "Пропускать подтверждения команд с косой чертой",
   "mobile.settings.slashAutoConfirm.description":
     "Выполнять /clear и /newchat без вопроса. /clear удаляет чат, /newchat начинает новый.",
+  "mobile.settings.slashAutoConfirm.disableFailed":
+    "Автоматические команды пока выключены, но сохранённый выбор может вернуться после перезапуска.",
   "mobile.settings.home.about": "Об OpenBot",
   "mobile.settings.home.support": "Поддержка",
   "mobile.settings.home.supportHint": "Помощь и сохранение журнала поддержки",

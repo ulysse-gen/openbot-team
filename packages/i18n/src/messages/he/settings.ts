@@ -137,6 +137,8 @@ export const messages = {
   "settings.slashCommandAutoConfirm.title": "דילוג על אישורי פקודות לוכסן",
   "settings.slashCommandAutoConfirm.description":
     "הרץ ‎/clear ו-‎/newchat ללא שאלה. ‎/clear מוחק את הצ'אט ו-‎/newchat מתחיל צ'אט חדש.",
+  "settings.slashCommandAutoConfirm.disableFailed":
+    "הפקודות האוטומטיות כבויות כעת, אך הבחירה השמורה עשויה לחזור לאחר הפעלה מחדש.",
   "settings.busyMessage.title": "הכוונת סוכנים בזמן שהם עובדים",
   "settings.busyMessage.description":
     "הודעות חדשות מצטרפות לעבודה הנוכחית של הסוכן ולא לתור. בסוכנים שלא תומכים בזה, ההודעות ממתינות בתור.",

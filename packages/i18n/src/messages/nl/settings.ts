@@ -142,6 +142,8 @@ export const messages = {
   "settings.slashCommandAutoConfirm.title": "Bevestiging van slash-opdrachten overslaan",
   "settings.slashCommandAutoConfirm.description":
     "Voert /clear en /newchat uit zonder te vragen. /clear verwijdert de chat en /newchat start een nieuwe.",
+  "settings.slashCommandAutoConfirm.disableFailed":
+    "Automatische opdrachten staan nu uit, maar de opgeslagen keuze kan na opnieuw opstarten terugkomen.",
   "settings.busyMessage.title": "Stuur agents bij terwijl ze werken",
   "settings.busyMessage.description":
     "Nieuwe berichten gaan naar het huidige werk van de agent, niet naar de wachtrij. Bij agents die dit niet kunnen, wachten ze in de wachtrij.",

@@ -137,6 +137,8 @@ export const messages = {
   "settings.slashCommandAutoConfirm.title": "تخطي تأكيدات أوامر الشرطة المائلة",
   "settings.slashCommandAutoConfirm.description":
     "شغّل /clear و /newchat دون سؤال. /clear يحذف المحادثة و /newchat يبدأ محادثة جديدة.",
+  "settings.slashCommandAutoConfirm.disableFailed":
+    "الأوامر التلقائية متوقفة الآن، لكن قد يعود الخيار المحفوظ بعد إعادة التشغيل.",
   "settings.busyMessage.title": "توجيه الوكلاء أثناء عملهم",
   "settings.busyMessage.description":
     "تنضم الرسائل الجديدة إلى العمل الحالي للوكيل، لا إلى قائمة الانتظار. مع الوكلاء الذين لا يدعمون ذلك، تنتظر الرسائل في قائمة الانتظار.",

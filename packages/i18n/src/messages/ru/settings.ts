@@ -140,6 +140,8 @@ export const messages = {
   "settings.slashCommandAutoConfirm.title": "Пропускать подтверждения команд с косой чертой",
   "settings.slashCommandAutoConfirm.description":
     "Выполнять /clear и /newchat без вопроса. /clear удаляет чат, /newchat начинает новый.",
+  "settings.slashCommandAutoConfirm.disableFailed":
+    "Автоматические команды пока выключены, но сохранённый выбор может вернуться после перезапуска.",
   "settings.busyMessage.title": "Направлять агентов, пока они работают",
   "settings.busyMessage.description":
     "Новые сообщения присоединяются к текущей работе агента, а не встают в очередь. У агентов, которые этого не поддерживают, они ждут в очереди.",

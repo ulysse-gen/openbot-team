@@ -131,6 +131,7 @@ export const messages = {
     "在消息旁显示“回应”“回复”和“更多”，并在消息之间显示时间。关闭后，所有操作和时间都显示在每条消息下方。",
   "settings.slashCommandAutoConfirm.title": "跳过斜杠命令确认",
   "settings.slashCommandAutoConfirm.description": "直接运行 /clear 和 /newchat。/clear 删除聊天，/newchat 开始新聊天。",
+  "settings.slashCommandAutoConfirm.disableFailed": "自动命令目前已关闭，但重启后可能会恢复已保存的选择。",
   "settings.busyMessage.title": "助手工作时的消息处理方式",
   "settings.busyMessage.description":
     "新消息会并入助手当前的工作，而不是进入队列。不支持此功能的助手会让消息在队列中等待。",

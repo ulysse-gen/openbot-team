@@ -382,7 +382,7 @@ export function ChatView({
       : { serverId: target.serverId, agentId: "" },
   );
   const compactRequestInFlight = useRef(false);
-  const slashAutoConfirm = useSlashAutoConfirmPreference((state) => state.enabled);
+  const slashAutoConfirm = useSlashAutoConfirmPreference((state) => state.executionEnabled);
   const slashAutoRunInFlight = useRef({ clear: false, newchat: false });
   const unavailableFeedback = () => {
     Alert.alert(t("mobile.chat.slash.unavailable"), undefined);

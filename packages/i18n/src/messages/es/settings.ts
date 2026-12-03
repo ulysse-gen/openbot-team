@@ -143,6 +143,8 @@ export const messages = {
   "settings.slashCommandAutoConfirm.title": "Omitir confirmaciones de comandos con barra",
   "settings.slashCommandAutoConfirm.description":
     "Ejecuta /clear y /newchat sin preguntar. /clear borra el chat y /newchat inicia uno nuevo.",
+  "settings.slashCommandAutoConfirm.disableFailed":
+    "Los comandos automáticos quedan desactivados por ahora, pero la opción guardada puede volver tras reiniciar.",
   "settings.busyMessage.title": "Orientar a los agentes mientras trabajan",
   "settings.busyMessage.description":
     "Los mensajes nuevos se incorporan al trabajo actual del agente, no a la cola. Con los agentes que no lo admiten, esperan en la cola.",

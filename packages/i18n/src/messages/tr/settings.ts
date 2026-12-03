@@ -141,6 +141,8 @@ export const messages = {
   "settings.slashCommandAutoConfirm.title": "Eğik çizgi komut onaylarını atla",
   "settings.slashCommandAutoConfirm.description":
     "/clear ve /newchat komutlarını sormadan çalıştırır. /clear sohbeti siler, /newchat yeni bir sohbet başlatır.",
+  "settings.slashCommandAutoConfirm.disableFailed":
+    "Otomatik komutlar şimdilik kapalı, ancak kaydedilen seçim yeniden başlatmadan sonra geri gelebilir.",
   "settings.busyMessage.title": "Ajanları çalışırken yönlendir",
   "settings.busyMessage.description":
     "Yeni mesajlar kuyruğa değil, ajanın mevcut işine eklenir. Bunu desteklemeyen ajanlarda kuyrukta bekler.",

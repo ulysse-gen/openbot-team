@@ -1,34 +1,29 @@
 import * as SecureStore from "expo-secure-store";
 import { create } from "zustand";
-
-interface SlashAutoConfirmPreference {
-  enabled: boolean;
-}
+import {
+  createSlashAutoConfirmWriter,
+  readSlashAutoConfirmPreference,
+  type SlashAutoConfirmPreference,
+} from "./slash-auto-confirm-preference-writer";
 
 const key = "openbot.mobile.slash-auto-confirm.v1";
+const initialEnabled = readSlashAutoConfirmPreference(() => SecureStore.getItem(key));
 
-function decode(stored: string | null): SlashAutoConfirmPreference {
-  let value: unknown = null;
-  try {
-    value = stored === null ? null : JSON.parse(stored);
-  } catch {
-    value = null;
-  }
-  const fields = new Map<string, unknown>(typeof value === "object" && value !== null ? Object.entries(value) : []);
-  return { enabled: fields.get("enabled") === true };
-}
+export const useSlashAutoConfirmPreference = create<SlashAutoConfirmPreference>(() => ({
+  enabled: initialEnabled,
+  executionEnabled: initialEnabled,
+}));
 
-function read(): SlashAutoConfirmPreference {
-  try {
-    return decode(SecureStore.getItem(key));
-  } catch {
-    return { enabled: false };
-  }
-}
+const writePreference = createSlashAutoConfirmWriter(
+  initialEnabled,
+  {
+    getItem: () => SecureStore.getItem(key),
+    setItem: (value) => SecureStore.setItemAsync(key, value),
+    removeItem: () => SecureStore.deleteItemAsync(key),
+  },
+  (state) => useSlashAutoConfirmPreference.setState(state),
+);
 
-export const useSlashAutoConfirmPreference = create<SlashAutoConfirmPreference>(read);
-
-export function setSlashAutoConfirmPreference(enabled: boolean): void {
-  useSlashAutoConfirmPreference.setState({ enabled });
-  SecureStore.setItemAsync(key, JSON.stringify({ enabled })).catch(() => undefined);
+export function setSlashAutoConfirmPreference(enabled: boolean): Promise<boolean> {
+  return writePreference(enabled);
 }

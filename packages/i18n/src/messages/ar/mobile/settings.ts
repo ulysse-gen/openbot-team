@@ -25,6 +25,8 @@ export const messages = {
   "mobile.settings.slashAutoConfirm.title": "تخطي تأكيدات أوامر الشرطة المائلة",
   "mobile.settings.slashAutoConfirm.description":
     "شغّل /clear و /newchat دون سؤال. /clear يحذف المحادثة و /newchat يبدأ محادثة جديدة.",
+  "mobile.settings.slashAutoConfirm.disableFailed":
+    "الأوامر التلقائية متوقفة الآن، لكن قد يعود الخيار المحفوظ بعد إعادة التشغيل.",
   "mobile.settings.home.about": "حول OpenBot",
   "mobile.settings.home.support": "الدعم",
   "mobile.settings.home.supportHint": "احصل على المساعدة واحفظ سجل الدعم",

@@ -86,6 +86,14 @@ function showSaveFailure(error: unknown): void {
   });
 }
 
+function showSlashAutoConfirmSaveFailure(enabled: boolean, retry: () => void): void {
+  const { t } = currentText();
+  actionToast.error(t(enabled ? "settings.preferences.saveFailed" : "settings.slashCommandAutoConfirm.disableFailed"), {
+    id: "slash-command-auto-confirm-save-failed",
+    action: { label: t("common.retry"), onClick: retry },
+  });
+}
+
 const Settings = createSimpleContext({
   name: "Settings",
   init: () => {
@@ -246,6 +254,15 @@ const Settings = createSimpleContext({
 
     let dynamicIslandSaveCount = 0;
 
+    function persistSlashCommandAutoConfirm(enabled: boolean): void {
+      if (setSlashCommandAutoConfirm(enabled)) return;
+      setGeneralSettings((current) => ({
+        ...current,
+        slashCommandAutoConfirm: readSlashCommandAutoConfirm(),
+      }));
+      showSlashAutoConfirmSaveFailure(enabled, () => persistSlashCommandAutoConfirm(enabled));
+    }
+
     function updateGeneralSettings(value: GeneralSettingsValue, options: { analyticsChosen?: boolean } = {}): void {
       const previous = generalSettings();
       function persistField<Key extends keyof GeneralSettingsValue, Response>(
@@ -279,7 +296,7 @@ const Settings = createSimpleContext({
         setCompactMessageActions(value.compactMessageActions);
       }
       if (previous.slashCommandAutoConfirm !== value.slashCommandAutoConfirm) {
-        setSlashCommandAutoConfirm(value.slashCommandAutoConfirm);
+        persistSlashCommandAutoConfirm(value.slashCommandAutoConfirm);
       }
       if (previous.soundFeedback !== value.soundFeedback || previous.soundTheme !== value.soundTheme) {
         setActionSoundChoice(value.soundFeedback ? value.soundTheme : "off");

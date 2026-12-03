@@ -122,6 +122,12 @@ export default function WebAccountSettings(props: WebAccountSettingsProps) {
   const showAgentSteps = useShowAgentSteps();
   const compactMessageActions = useCompactMessageActions();
   const slashCommandAutoConfirm = useSlashCommandAutoConfirm();
+  const saveSlashCommandAutoConfirm = (enabled: boolean): void => {
+    if (setSlashCommandAutoConfirm(enabled)) return;
+    toast.error(t(enabled ? "settings.preferences.saveFailed" : "settings.slashCommandAutoConfirm.disableFailed"), {
+      action: { label: t("common.retry"), onClick: () => saveSlashCommandAutoConfirm(enabled) },
+    });
+  };
   const bubbleStyle = useChatBubbleStyle();
   const chatBackground = useWebChatBackground();
   const webLiveVoice = useWebLiveVoice();
@@ -290,7 +296,7 @@ export default function WebAccountSettings(props: WebAccountSettingsProps) {
               />
               <SwitchField
                 checked={slashCommandAutoConfirm()}
-                onChange={(checked) => setSlashCommandAutoConfirm(checked)}
+                onChange={saveSlashCommandAutoConfirm}
                 label={t("settings.slashCommandAutoConfirm.title")}
                 description={t("settings.slashCommandAutoConfirm.description")}
               />

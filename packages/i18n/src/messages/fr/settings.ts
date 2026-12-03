@@ -145,6 +145,8 @@ export const messages = {
   "settings.slashCommandAutoConfirm.title": "Ignorer les confirmations des commandes slash",
   "settings.slashCommandAutoConfirm.description":
     "Exécute /clear et /newchat sans demander. /clear supprime la conversation et /newchat en démarre une nouvelle.",
+  "settings.slashCommandAutoConfirm.disableFailed":
+    "Les commandes automatiques restent désactivées pour l’instant, mais le choix enregistré peut revenir après redémarrage.",
   "settings.busyMessage.title": "Orienter les agents pendant leur travail",
   "settings.busyMessage.description":
     "Les nouveaux messages rejoignent le travail en cours de l’agent, pas la file. Avec les agents qui ne le permettent pas, ils attendent dans la file.",

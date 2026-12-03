@@ -137,6 +137,8 @@ export const messages = defineMessages("settings", {
   "settings.slashCommandAutoConfirm.title": "Skip slash command confirmations",
   "settings.slashCommandAutoConfirm.description":
     "Run /clear and /newchat without asking. /clear deletes the chat and /newchat starts a new chat.",
+  "settings.slashCommandAutoConfirm.disableFailed":
+    "Automatic commands are off for now, but the saved choice may return after restart.",
   "settings.busyMessage.title": "Steer agents while they work",
   "settings.busyMessage.description":
     "New messages join the agent’s current work, not the queue. Agents that cannot do this keep new messages in the queue.",

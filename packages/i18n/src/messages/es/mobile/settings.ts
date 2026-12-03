@@ -25,6 +25,8 @@ export const messages = {
   "mobile.settings.slashAutoConfirm.title": "Omitir confirmaciones de comandos con barra",
   "mobile.settings.slashAutoConfirm.description":
     "Ejecuta /clear y /newchat sin preguntar. /clear borra el chat y /newchat inicia uno nuevo.",
+  "mobile.settings.slashAutoConfirm.disableFailed":
+    "Los comandos automáticos quedan desactivados por ahora, pero la opción guardada puede volver tras reiniciar.",
   "mobile.settings.home.about": "Acerca de OpenBot",
   "mobile.settings.home.support": "Ayuda",
   "mobile.settings.home.supportHint": "Obtener ayuda y guardar un registro de soporte",

@@ -139,6 +139,8 @@ export const messages = {
   "settings.slashCommandAutoConfirm.title": "슬래시 명령 확인 건너뛰기",
   "settings.slashCommandAutoConfirm.description":
     "/clear 및 /newchat를 묻지 않고 실행합니다. /clear는 채팅을 삭제하고 /newchat는 새 채팅을 시작합니다.",
+  "settings.slashCommandAutoConfirm.disableFailed":
+    "자동 명령은 지금 꺼져 있지만, 저장된 설정이 재시작 후 다시 적용될 수 있어요.",
   "settings.busyMessage.title": "작업 중인 에이전트에 방향 지시",
   "settings.busyMessage.description":
     "새 메시지가 대기열이 아니라 에이전트의 현재 작업에 반영돼요. 지원하지 않는 에이전트에서는 대기열에서 기다려요.",

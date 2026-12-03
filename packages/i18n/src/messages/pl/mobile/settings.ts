@@ -25,6 +25,8 @@ export const messages = {
   "mobile.settings.slashAutoConfirm.title": "Pomijanie potwierdzeń poleceń ukośnika",
   "mobile.settings.slashAutoConfirm.description":
     "Uruchamia /clear i /newchat bez pytania. /clear usuwa czat, a /newchat rozpoczyna nowy.",
+  "mobile.settings.slashAutoConfirm.disableFailed":
+    "Automatyczne polecenia są teraz wyłączone, ale zapisany wybór może wrócić po ponownym uruchomieniu.",
   "mobile.settings.home.about": "O OpenBot",
   "mobile.settings.home.support": "Pomoc",
   "mobile.settings.home.supportHint": "Uzyskaj pomoc i zapisz dziennik pomocy",

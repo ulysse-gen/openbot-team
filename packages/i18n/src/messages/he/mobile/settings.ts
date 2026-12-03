@@ -24,6 +24,8 @@ export const messages = {
   "mobile.settings.slashAutoConfirm.title": "דילוג על אישורי פקודות לוכסן",
   "mobile.settings.slashAutoConfirm.description":
     "הרץ ‎/clear ו-‎/newchat ללא שאלה. ‎/clear מוחק את הצ'אט ו-‎/newchat מתחיל צ'אט חדש.",
+  "mobile.settings.slashAutoConfirm.disableFailed":
+    "הפקודות האוטומטיות כבויות כעת, אך הבחירה השמורה עשויה לחזור לאחר הפעלה מחדש.",
   "mobile.settings.home.about": "אודות OpenBot",
   "mobile.settings.home.support": "תמיכה",
   "mobile.settings.home.supportHint": "קבלת עזרה ושמירת יומן תמיכה",

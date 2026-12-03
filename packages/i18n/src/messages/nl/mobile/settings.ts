@@ -25,6 +25,8 @@ export const messages = {
   "mobile.settings.slashAutoConfirm.title": "Bevestiging van slash-opdrachten overslaan",
   "mobile.settings.slashAutoConfirm.description":
     "Voert /clear en /newchat uit zonder te vragen. /clear verwijdert de chat en /newchat start een nieuwe.",
+  "mobile.settings.slashAutoConfirm.disableFailed":
+    "Automatische opdrachten staan nu uit, maar de opgeslagen keuze kan na opnieuw opstarten terugkomen.",
   "mobile.settings.home.about": "Over OpenBot",
   "mobile.settings.home.support": "Ondersteuning",
   "mobile.settings.home.supportHint": "Krijg hulp en sla een ondersteuningslog op",

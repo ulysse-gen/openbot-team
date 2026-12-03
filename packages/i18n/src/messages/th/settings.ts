@@ -133,6 +133,7 @@ export const messages = {
   "settings.slashCommandAutoConfirm.title": "ข้ามการยืนยันคำสั่งสแลช",
   "settings.slashCommandAutoConfirm.description":
     "เรียกใช้ /clear และ /newchat โดยไม่ถาม /clear ลบแชทและ /newchat เริ่มแชทใหม่",
+  "settings.slashCommandAutoConfirm.disableFailed": "คำสั่งอัตโนมัติปิดอยู่ในขณะนี้ แต่ตัวเลือกที่บันทึกไว้อาจกลับมาหลังเริ่มแอปใหม่",
   "settings.busyMessage.title": "ปรับทิศทางเอเจนต์ขณะทำงาน",
   "settings.busyMessage.description":
     "ข้อความใหม่จะเข้าร่วมงานปัจจุบันของเอเจนต์ ไม่ใช่เข้าคิว เอเจนต์ที่ทำแบบนี้ไม่ได้จะเก็บข้อความใหม่ไว้ในคิว",
