@@ -1,6 +1,7 @@
 import { agentSteersTurns } from "@openbot/contracts/agent-providers";
 import { attachmentReferenceIds } from "@openbot/contracts/attachment-references";
 import type { AgentTask, QueueDelivery } from "@openbot/contracts/ipc";
+import { isSlashInput } from "@openbot/contracts/slash-commands";
 import { isQueueEditRejected } from "@openbot/contracts/team-protocol/queue-edit-v1";
 import type { AgentThreadQueue } from "@openbot/ui/features/conversation/threads/AgentThreadView";
 import { currentText } from "@openbot/ui/text";
@@ -139,6 +140,10 @@ export function createThreadQueue(deps: ThreadQueueDeps) {
   async function cancel(): Promise<boolean> {
     const edit = deps.edit();
     if (!edit || busy()) return false;
+    if (edit.pendingSave && isSlashInput(edit.pendingSave.text)) {
+      actionToast.error(t("composer.error.recoveryUnavailable"));
+      return false;
+    }
     setBusy(true);
     try {
       await runtime().editQueuedMessage(
@@ -170,6 +175,10 @@ export function createThreadQueue(deps: ThreadQueueDeps) {
     if (!edit || edit.draftKey !== key || busy()) return false;
     const current = draft(key);
     let pendingSave = edit.pendingSave;
+    if (pendingSave && isSlashInput(pendingSave.text)) {
+      actionToast.error(t("composer.error.recoveryUnavailable"));
+      return false;
+    }
     if (!pendingSave) {
       const text = current.text.trim();
       if (refuseUnsupportedSlash(text)) return false;

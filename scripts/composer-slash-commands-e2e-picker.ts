@@ -8,7 +8,8 @@ import { toast } from "@openbot/ui";
 import { ComposerEditor } from "@openbot/ui/features/conversation/ComposerEditor";
 import { createComponent, render } from "@solidjs/web";
 import { createSignal, flush } from "solid-js";
-import { EMPTY_DRAFT } from "../src/renderer/src/features/conversation/composer-draft";
+import { actionToast } from "../src/renderer/src/action-toast";
+import { EMPTY_DRAFT, type StoredThreadQueueEdit } from "../src/renderer/src/features/conversation/composer-draft";
 import { composerDraftKey } from "../src/renderer/src/features/conversation/conversation-keys";
 import type {
   ComposerDraft,
@@ -20,6 +21,7 @@ import {
   type ComposerActionsDeps,
   createComposerActions,
 } from "../src/renderer/src/features/conversation/stores/composer-actions";
+import { createThreadQueue } from "../src/renderer/src/features/conversation/stores/thread-queue-edit";
 import {
   readSlashCommandRunOnClick,
   setSlashCommandRunOnClick,
@@ -428,6 +430,72 @@ export async function runSubmitPathChecks(base: ConversationProps): Promise<Reco
   checks.rankingExactFirst = exact?.commands[exact.selected]?.name === "newchat";
   const unsupported = resolveSlashSubmission(registry, "/ok", { supported: false, spoken: false, hasContent: false });
   checks.unsupportedContextRefused = unsupported.kind === "refused" && unsupported.reason === "unsupported";
+
+  const attachment = {
+    id: "added",
+    name: "file.txt",
+    size: 1,
+    kind: "file" as const,
+    mimeType: "text/plain",
+    previewKind: "none" as const,
+    previewUrl: null,
+  };
+  const threadDraft: ComposerDraft = { text: " /ok", attachments: [attachment], replyToMessageId: null };
+  const uncertain: Omit<StoredThreadQueueEdit, "draft"> = {
+    ...target,
+    taskId: "task",
+    draftKey: "thread",
+    deliveryId: "delivery",
+    editId: "thread-edit",
+    originalAttachmentIds: [],
+    originalText: "old",
+    backup: EMPTY_DRAFT,
+    pendingSave: {
+      action: "save",
+      deliveryId: "delivery",
+      editId: "thread-edit",
+      text: " /ok",
+      keepAttachmentIds: [],
+      attachmentDraftIds: [attachment.id],
+    },
+  };
+  let threadEdit: Omit<StoredThreadQueueEdit, "draft"> | null = uncertain;
+  let threadDrafts: Record<string, ComposerDraft> = { thread: threadDraft };
+  let runtimeTouched = false;
+  const threadProps: ConversationProps = {
+    ...base,
+    get runtime(): ConversationProps["runtime"] {
+      runtimeTouched = true;
+      throw new Error("unexpected queue request");
+    },
+  };
+  const realError = actionToast.error;
+  const threadErrors: string[] = [];
+  actionToast.error = (message) => {
+    threadErrors.push(String(message));
+    return 0;
+  };
+  const threadQueue = createThreadQueue({
+    props: threadProps,
+    threadDrafts: () => threadDrafts,
+    setThreadDrafts: (update) => {
+      threadDrafts = update(threadDrafts);
+    },
+    edit: () => threadEdit,
+    setEdit: (value) => {
+      threadEdit = value;
+    },
+    persist: false,
+  });
+  const threadSaved = await threadQueue.save("thread");
+  const threadCancelled = await threadQueue.cancel();
+  checks.restoredThreadSlashNeverReplaysOrReleases = !threadSaved && !threadCancelled && !runtimeTouched;
+  checks.restoredThreadSlashKeepsDraftAndAttachment =
+    threadDrafts.thread === threadDraft &&
+    threadEdit === uncertain &&
+    threadDrafts.thread?.attachments[0]?.id === "added" &&
+    threadErrors.length === 2;
+  actionToast.error = realError;
 
   checks.clickSettingDefaultsToFill = !readSlashCommandRunOnClick();
   setSlashCommandRunOnClick(true);
