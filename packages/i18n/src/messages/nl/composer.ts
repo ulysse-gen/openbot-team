@@ -142,6 +142,7 @@ export const messages = {
   "composer.error.holdQueued": "Kan het bericht in de wachtrij niet vasthouden om te bewerken.",
   "composer.error.cancelEdit": "Kan de bewerking in de wachtrij niet annuleren. Probeer het opnieuw.",
   "composer.error.updateQueued": "Kan het bericht in de wachtrij niet bijwerken. Probeer het opnieuw.",
+  "composer.error.commandFailed": "De opdracht kon niet worden uitgevoerd. Probeer het opnieuw.",
   "composer.queueEdit.received": "De agent heeft dit bericht al ontvangen, dus je bewerking is beëindigd.",
   "composer.queueEdit.receivedKept":
     "De agent heeft dit bericht al ontvangen, dus je bewerking is beëindigd. Je wijzigingen staan nog in het berichtvak.",

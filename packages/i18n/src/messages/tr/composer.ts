@@ -143,6 +143,7 @@ export const messages = {
   "composer.error.holdQueued": "Kuyruktaki mesaj düzenleme için bekletilemedi.",
   "composer.error.cancelEdit": "Kuyruk düzenlemesi iptal edilemedi. Tekrar deneyin.",
   "composer.error.updateQueued": "Kuyruktaki mesaj güncellenemedi. Tekrar deneyin.",
+  "composer.error.commandFailed": "Komut çalıştırılamadı. Lütfen yeniden deneyin.",
   "composer.queueEdit.received": "Ajan bu mesajı zaten aldı, bu yüzden düzenlemeniz sona erdi.",
   "composer.queueEdit.receivedKept":
     "Ajan bu mesajı zaten aldı, bu yüzden düzenlemeniz sona erdi. Değişiklikleriniz hâlâ mesaj kutusunda.",

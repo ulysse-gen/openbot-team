@@ -139,6 +139,7 @@ export const messages = {
   "composer.error.holdQueued": "編集のためにキューのメッセージを保留できませんでした。",
   "composer.error.cancelEdit": "キューの編集をキャンセルできませんでした。もう一度お試しください。",
   "composer.error.updateQueued": "キューのメッセージを更新できませんでした。もう一度お試しください。",
+  "composer.error.commandFailed": "コマンドを実行できませんでした。もう一度お試しください。",
   "composer.queueEdit.received": "エージェントはこのメッセージをすでに受け取ったため、編集は終了しました。",
   "composer.queueEdit.receivedKept":
     "エージェントはこのメッセージをすでに受け取ったため、編集は終了しました。変更内容はメッセージ欄に残っています。",

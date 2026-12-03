@@ -204,6 +204,7 @@ export const messages = {
   "mobile.chat.composer.cancelReply": "取消回复",
   "mobile.chat.composer.messageAgent": "给 {name} 发消息",
   "mobile.chat.composer.pasteFailed": "无法附加粘贴的文本",
+  "mobile.chat.composer.commandFailed": "无法执行该命令，请重试。",
   "mobile.chat.voice.listening": "正在聆听…",
   "mobile.chat.liveVoice.start": "开始语音对话",
   "mobile.chat.liveVoice.status": "{name} · {phase}",

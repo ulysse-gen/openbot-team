@@ -129,6 +129,7 @@ export const messages = {
   "composer.error.holdQueued": "无法暂存这条排队消息以进行编辑。",
   "composer.error.cancelEdit": "无法取消队列编辑，请重试。",
   "composer.error.updateQueued": "无法更新排队消息，请重试。",
+  "composer.error.commandFailed": "无法执行该命令，请重试。",
   "composer.queueEdit.received": "智能体已收到这条消息，因此你的编辑已结束。",
   "composer.queueEdit.receivedKept": "智能体已收到这条消息，因此你的编辑已结束。你的修改仍在消息框中。",
   "composer.queueEdit.deletedKept": "这条消息已被删除，因此你的编辑已结束。你的修改仍在消息框中。",

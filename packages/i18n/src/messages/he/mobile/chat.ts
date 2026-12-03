@@ -216,6 +216,7 @@ export const messages = {
   "mobile.chat.composer.cancelReply": "ביטול התשובה",
   "mobile.chat.composer.messageAgent": "הודעה אל {name}",
   "mobile.chat.composer.pasteFailed": "לא ניתן לצרף את הטקסט שהודבק",
+  "mobile.chat.composer.commandFailed": "לא ניתן להריץ את הפקודה. נסה שוב.",
   "mobile.chat.voice.listening": "מאזין…",
   "mobile.chat.liveVoice.start": "התחלת שיחה קולית",
   "mobile.chat.liveVoice.status": "{name} · {phase}",
