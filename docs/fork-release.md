@@ -12,12 +12,14 @@ fork releases reach the desktop app.
   commits on upstream `main` (their release workflow enforces this). Until the
   first pin move it stays at the upstream `main` tip, so the first pin lands as
   a clean fast-forward.
-- Upstream pull-request branches — branch off upstream `main` (or rebase onto
-  it just before opening), one feature each, independent of each other.
-  Upstream reviews and runs CI against their working `main`, so these track it.
-  They never contain fork infrastructure.
-- Fork-feature branches — branch off `fork/main` and integrate through a pull
-  request into `fork/main` after a self-review says they are ready.
+- Implementation branches — `{type}/{slug}`, one feature each, based on
+  **`main`** (the release pin) plus that feature's changes, and nothing else.
+- Before a pull request into `fork/main`: merge `fork/main` into the branch so
+  it is up to date, then open the PR. Before a pull request into upstream:
+  bring the branch up to date with upstream `main` (merge, or rebase while the
+  branch has never been pushed or PR'd), then open the PR there. Upstream
+  reviews and runs CI against their working `main`, so upstream-bound branches
+  track it, and they never contain fork infrastructure.
 - `fork/main` — the integration branch: pinned `main` plus fork-only changes
   (the update feed, the release script, fork docs) and approved fork features.
   Sync it by **merge**, never rebase or force-push.
@@ -102,3 +104,4 @@ an older official build on the same profile afterwards.
 - `dist:linux:fork` — the Linux build chain with `--publish always`.
 - `scripts/fork-release.sh` — one-command local release.
 - `docs/fork-release.md` — this document.
+- `docs/fork-contribution.md` — integration, PR, and branch rules.

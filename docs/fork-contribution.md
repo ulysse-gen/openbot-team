@@ -34,6 +34,23 @@ earlier briefing.
 - `changelog.d` files keep upstream's naming: named after the branch, with `-` for `/`
   (`changelog.d/fix-agent-list-duplicates.md`).
 
+## Worktree environment
+
+- After creating a worktree, run `bun install --frozen-lockfile` in it
+  immediately. The pre-commit hook (Biome), the typechecks, and the tests need
+  it, and commits must be verified before they are pushed. Never work around a
+  failing hook with `--no-verify` when the cause is a missing install.
+
+## Diff hygiene
+
+- Changes are additive. When editing a file — i18n message files,
+  `untranslated.json`, configs, anything — add keys or lines where they belong
+  without moving, re-sorting, or reformatting existing content. A diff should
+  show only what changed semantically: moved blocks read as deletions plus
+  re-additions and make review harder. If a file genuinely needs restructuring,
+  that is its own separate, explicitly approved change, never a side effect of
+  a feature.
+
 ## Branches
 
 - When a pull request is merged, confirm with Ulysse whether the branch is
