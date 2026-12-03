@@ -141,7 +141,7 @@ export function createThreadQueue(deps: ThreadQueueDeps) {
     const edit = deps.edit();
     if (!edit || busy()) return false;
     if (edit.pendingSave && isSlashInput(edit.pendingSave.text)) {
-      actionToast.error(t("composer.error.recoveryUnavailable"));
+      actionToast.error(t("composer.error.threadRecoveryUnavailable"));
       return false;
     }
     setBusy(true);
@@ -176,7 +176,7 @@ export function createThreadQueue(deps: ThreadQueueDeps) {
     const current = draft(key);
     let pendingSave = edit.pendingSave;
     if (pendingSave && isSlashInput(pendingSave.text)) {
-      actionToast.error(t("composer.error.recoveryUnavailable"));
+      actionToast.error(t("composer.error.threadRecoveryUnavailable"));
       return false;
     }
     if (!pendingSave) {
