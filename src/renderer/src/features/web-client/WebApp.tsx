@@ -37,7 +37,7 @@ import {
 } from "../../error-reports";
 import { StaticI18nProvider } from "../../i18n-context";
 import { startupLoadingScene } from "../../startup-animation-preference";
-import { clearStoredQueueEdit, clearStoredThreadQueueEdit } from "../conversation/composer-draft";
+import { clearAllStoredThreadQueueEdits, clearStoredQueueEdit } from "../conversation/composer-draft";
 import { clearStoredComposerDrafts } from "../conversation/composer-draft-storage";
 import { clearStorageUsageCache } from "../files/storage-usage";
 import { AnalyticsConsentRow, ConsentNotice } from "../onboarding/AnalyticsConsent";
@@ -291,7 +291,7 @@ function WebAppContent(props: { createRuntime?: WebRuntimeFactory }) {
     if (ended) {
       clearStoredComposerDrafts();
       clearStoredQueueEdit();
-      clearStoredThreadQueueEdit();
+      void clearAllStoredThreadQueueEdits().catch(() => {});
     }
     resetAnalyticsBox();
   }

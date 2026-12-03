@@ -31,7 +31,7 @@ import {
   readStoredThreadQueueEdit,
   type StoredQueueEdit,
   type StoredThreadQueueEdit,
-  THREAD_QUEUE_EDIT_STORAGE_KEY,
+  updateStoredThreadQueueDraft,
   writeRecoveredThreadDrafts,
 } from "./composer-draft";
 import { type StoredComposerDrafts, writeComposerDraftsOnChange } from "./composer-draft-storage";
@@ -264,14 +264,9 @@ export function createStableConversationState(
       const persist = () => {
         const current = threadQueueEdit();
         if (current?.editId !== edit.editId) return;
-        try {
-          window.localStorage.setItem(
-            THREAD_QUEUE_EDIT_STORAGE_KEY,
-            JSON.stringify({ ...current, draft: threadDrafts()[current.draftKey] ?? EMPTY_DRAFT }),
-          );
-        } catch {
-          actionToast.error(currentText().t("composer.error.saveEditLocally"));
-        }
+        void updateStoredThreadQueueDraft(current.editId, threadDrafts()[current.draftKey] ?? EMPTY_DRAFT).catch(() =>
+          actionToast.error(currentText().t("composer.error.saveEditLocally")),
+        );
       };
       const timer = setTimeout(persist, 300);
       return () => {

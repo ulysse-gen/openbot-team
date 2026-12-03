@@ -53,8 +53,9 @@ export function createThreadQueue(deps: ThreadQueueDeps) {
     deps.setThreadDrafts((current) => ({ ...current, [key]: next }));
   }
 
-  function store(edit: StoredThreadQueueEdit): void {
-    if (deps.persist) storeThreadQueueEdit(edit);
+  async function store(edit: StoredThreadQueueEdit, expectedEditId: string | null): Promise<void> {
+    if (deps.persist && !(await storeThreadQueueEdit(edit, expectedEditId)))
+      throw new Error(t("composer.error.saveEditLocally"));
   }
 
   function discard(ids: Iterable<string>, serverId: string): void {
@@ -90,11 +91,18 @@ export function createThreadQueue(deps: ThreadQueueDeps) {
     );
   }
 
-  function finish(): void {
-    const edit = deps.edit();
+  async function finish(edit: ThreadQueueEdit): Promise<boolean> {
+    try {
+      if (deps.persist && !(await clearStoredThreadQueueEdit(edit.editId)))
+        throw new Error(t("composer.error.saveEditLocally"));
+    } catch {
+      actionToast.error(t("composer.error.saveEditLocally"));
+      return false;
+    }
+    if (deps.edit()?.editId !== edit.editId) return false;
     deps.setEdit(null);
-    if (edit) setDraft(edit.draftKey, draft(edit.draftKey));
-    if (deps.persist) clearStoredThreadQueueEdit();
+    setDraft(edit.draftKey, draft(edit.draftKey));
+    return true;
   }
 
   async function begin(task: AgentTask, delivery: QueueDelivery, key: string): Promise<void> {
@@ -120,7 +128,7 @@ export function createThreadQueue(deps: ThreadQueueDeps) {
     };
     setBusy(true);
     try {
-      store({ ...edit, draft: edited });
+      await store({ ...edit, draft: edited }, null);
       deps.setEdit(edit);
       setDraft(key, edited);
       await runtime().editQueuedMessage(
@@ -154,6 +162,7 @@ export function createThreadQueue(deps: ThreadQueueDeps) {
     }
     setBusy(true);
     try {
+      await store({ ...edit, draft: draft(edit.draftKey) }, edit.editId);
       await runtime().editQueuedMessage(
         { agentId: edit.agentId, action: "cancel", deliveryId: edit.deliveryId, editId: edit.editId },
         edit.serverId,
@@ -166,6 +175,7 @@ export function createThreadQueue(deps: ThreadQueueDeps) {
     } finally {
       setBusy(false);
     }
+    if (!(await finish(edit))) return false;
     const kept = new Set([...edit.originalAttachmentIds, ...edit.backup.attachments.map((item) => item.id)]);
     discard(
       draft(edit.draftKey)
@@ -174,7 +184,6 @@ export function createThreadQueue(deps: ThreadQueueDeps) {
       edit.serverId,
     );
     setDraft(edit.draftKey, edit.backup);
-    finish();
     return true;
   }
 
@@ -195,6 +204,7 @@ export function createThreadQueue(deps: ThreadQueueDeps) {
       }
       setBusy(true);
       try {
+        await store({ ...edit, draft: current }, edit.editId);
         const outcome = await runtime().reconcileQueuedSave(
           { agentId: edit.agentId, ...pendingSave, replacementEditId },
           edit.serverId,
@@ -202,11 +212,11 @@ export function createThreadQueue(deps: ThreadQueueDeps) {
         if (outcome === "reopened") {
           const { pendingSave: _pending, ...rest } = edit;
           const reopened = { ...rest, editId: replacementEditId };
-          store({ ...reopened, draft: current });
+          await store({ ...reopened, draft: current }, edit.editId);
           deps.setEdit(reopened);
           actionToast.warning(t("composer.error.recoveryReady"));
         } else if (outcome === "applied") {
-          end(new Set([...pendingSave.keepAttachmentIds, ...pendingSave.attachmentDraftIds]), true);
+          await end(new Set([...pendingSave.keepAttachmentIds, ...pendingSave.attachmentDraftIds]), true);
         } else {
           // Keep the stored edit and its attachment references when the outcome cannot be reopened.
           actionToast.error(t("composer.error.threadRecoveryUnavailable"));
@@ -231,6 +241,7 @@ export function createThreadQueue(deps: ThreadQueueDeps) {
       if (!text && sent.length === 0) return false;
       setBusy(true);
       try {
+        await store({ ...edit, draft: current }, edit.editId);
         await runtime().editQueuedMessage(
           { agentId: edit.agentId, action: "begin", deliveryId: edit.deliveryId, editId: edit.editId },
           edit.serverId,
@@ -248,7 +259,7 @@ export function createThreadQueue(deps: ThreadQueueDeps) {
           );
       } catch (error) {
         setBusy(false);
-        if (isQueueEditRejected(error)) end(new Set());
+        if (isQueueEditRejected(error)) await end(new Set());
         else actionToast.error(errorMessage(error, t("composer.error.holdQueued")));
         return false;
       }
@@ -261,25 +272,35 @@ export function createThreadQueue(deps: ThreadQueueDeps) {
         attachmentDraftIds,
       };
       try {
-        store({ ...edit, draft: current, pendingSave });
+        await store({ ...edit, draft: current, pendingSave }, edit.editId);
       } catch {
         setBusy(false);
         actionToast.error(t("composer.error.saveEditTryAgain"));
         return false;
       }
       deps.setEdit({ ...edit, pendingSave });
-    } else setBusy(true);
+    } else {
+      setBusy(true);
+      try {
+        await store({ ...edit, draft: current }, edit.editId);
+      } catch {
+        setBusy(false);
+        actionToast.error(t("composer.error.saveEditLocally"));
+        return false;
+      }
+    }
     try {
       await runtime().editQueuedMessage({ agentId: edit.agentId, ...pendingSave }, edit.serverId);
     } catch (error) {
       if (isQueueEditRejected(error)) {
         setBusy(false);
-        end(new Set(pendingSave.attachmentDraftIds));
+        await end(new Set(pendingSave.attachmentDraftIds));
       } else actionToast.error(errorMessage(error, t("composer.error.updateQueued")));
       return false;
     } finally {
       setBusy(false);
     }
+    if (!(await finish(edit))) return false;
     const sent = new Set([...pendingSave.keepAttachmentIds, ...pendingSave.attachmentDraftIds]);
     const original = new Set(edit.originalAttachmentIds);
     discard(
@@ -289,11 +310,10 @@ export function createThreadQueue(deps: ThreadQueueDeps) {
       edit.serverId,
     );
     setDraft(key, EMPTY_DRAFT);
-    finish();
     return true;
   }
 
-  function end(gone: ReadonlySet<string>, keepText = false): void {
+  async function end(gone: ReadonlySet<string>, keepText = false): Promise<void> {
     const edit = deps.edit();
     if (!edit) return;
     const current = draft(edit.draftKey);
@@ -315,12 +335,12 @@ export function createThreadQueue(deps: ThreadQueueDeps) {
       recovered[edit.draftKey] = { editId: edit.editId, draft: next };
       writeRecoveredThreadDrafts(recovered);
     }
+    if (!(await finish(edit))) return;
     discard(
       dropped.map((attachment) => attachment.id),
       edit.serverId,
     );
     setDraft(edit.draftKey, next);
-    finish();
     if (changed || keepText) actionToast.warning(t("composer.queueEdit.endedKept"));
   }
 
@@ -334,7 +354,7 @@ export function createThreadQueue(deps: ThreadQueueDeps) {
       return Boolean(editOf(task?.id) && task?.queue && !task.queue.some((item) => item.id === edit.deliveryId));
     },
     (gone) => {
-      if (gone) end(new Set());
+      if (gone) void end(new Set());
     },
   );
 

@@ -226,14 +226,50 @@ function decodeStoredThreadQueueEdit(value: unknown): StoredThreadQueueEdit | nu
   return { ...edit, taskId: value.taskId, draftKey: value.draftKey };
 }
 
-export function storeThreadQueueEdit(edit: StoredThreadQueueEdit): void {
-  window.localStorage.setItem(THREAD_QUEUE_EDIT_STORAGE_KEY, JSON.stringify(edit));
+// Every writer, including the debounced writer, must use this lock. The callback
+// does not await network work, so other windows are blocked only during storage I/O.
+async function mutateThreadQueueEdit(
+  change: (current: StoredThreadQueueEdit | null) => StoredThreadQueueEdit | null | undefined,
+): Promise<boolean> {
+  if (!navigator.locks) throw new Error("Thread edit storage locking is unavailable.");
+  return navigator.locks.request("openbot:thread-queue-edit", () => {
+    const raw = window.localStorage.getItem(THREAD_QUEUE_EDIT_STORAGE_KEY);
+    const current = raw === null ? null : decodeStoredThreadQueueEdit(JSON.parse(raw));
+    if (raw !== null && !current) throw new Error("Invalid saved thread edit.");
+    const next = change(current);
+    if (next === undefined) return false;
+    if (next === null) window.localStorage.removeItem(THREAD_QUEUE_EDIT_STORAGE_KEY);
+    else window.localStorage.setItem(THREAD_QUEUE_EDIT_STORAGE_KEY, JSON.stringify(next));
+    return true;
+  });
 }
 
-export function clearStoredThreadQueueEdit(): void {
-  try {
-    window.localStorage.removeItem(THREAD_QUEUE_EDIT_STORAGE_KEY);
-  } catch {}
+export function storeThreadQueueEdit(edit: StoredThreadQueueEdit, expectedEditId: string | null): Promise<boolean> {
+  return mutateThreadQueueEdit((current) => {
+    if ((current?.editId ?? null) !== expectedEditId) return undefined;
+    if (
+      current?.pendingSave &&
+      current.editId === edit.editId &&
+      JSON.stringify(current.pendingSave) !== JSON.stringify(edit.pendingSave)
+    )
+      return undefined;
+    return edit;
+  });
+}
+
+export function updateStoredThreadQueueDraft(editId: string, draft: ComposerDraft): Promise<boolean> {
+  return mutateThreadQueueEdit((current) =>
+    current?.editId === editId && !current.pendingSave ? { ...current, draft } : undefined,
+  );
+}
+
+export function clearStoredThreadQueueEdit(expectedEditId: string): Promise<boolean> {
+  return mutateThreadQueueEdit((current) => (current?.editId === expectedEditId ? null : undefined));
+}
+
+// Sign-out clears the slot under the same lock as ordinary edit mutations.
+export function clearAllStoredThreadQueueEdits(): Promise<boolean> {
+  return mutateThreadQueueEdit(() => null);
 }
 
 export function rowAttachments(text: string, attachments: readonly DraftAttachment[]): DraftAttachment[] {
