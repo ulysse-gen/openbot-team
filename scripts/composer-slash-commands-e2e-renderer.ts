@@ -435,6 +435,7 @@ const compactGuardCommands = createAgentChatSlashCommands({
   working: () => false,
   compacting: () => false,
   compactEligible: () => true,
+  autoConfirm: () => false,
   requestDialog: () => {},
   compact: () => async () => {
     compactGuardCalls.push("slow");
@@ -463,6 +464,7 @@ const compactFailureCommands = createAgentChatSlashCommands({
   working: () => false,
   compacting: () => false,
   compactEligible: () => true,
+  autoConfirm: () => false,
   requestDialog: () => {},
   compact: () => async () => {
     compactFailureCalls.push("failing");
@@ -601,6 +603,226 @@ const lifecycle = {
   passed: originSentOrdinary && typedAgainDispatches,
 };
 
+const buildAutoConfirmCommands = (options: {
+  autoConfirm: () => boolean;
+  deleteHistory: () => Promise<void>;
+  startNewChat: () => Promise<void>;
+  working: () => boolean;
+}): SlashCommandRegistry<ConversationTarget> =>
+  createAgentChatSlashCommands({
+    activeTarget: () => ({ agentId: "chief", serverId: "local" }),
+    deleteHistory: () => options.deleteHistory,
+    startNewChat: () => options.startNewChat,
+    compact: () => undefined,
+    working: options.working,
+    compacting: () => false,
+    compactEligible: () => true,
+    autoConfirm: options.autoConfirm,
+    requestDialog: (kind) => autoConfirmDialogs.push(kind),
+  });
+
+const autoConfirmDialogs: string[] = [];
+const autoConfirmedActions: string[] = [];
+let autoConfirmValue = false;
+const toggleable = buildAutoConfirmCommands({
+  autoConfirm: () => autoConfirmValue,
+  deleteHistory: async () => {
+    autoConfirmedActions.push("clear");
+  },
+  startNewChat: async () => {
+    autoConfirmedActions.push("newchat");
+  },
+  working: () => false,
+});
+const runCommand = (
+  registry: SlashCommandRegistry<ConversationTarget>,
+  name: string,
+  commandTarget: ConversationTarget = { agentId: "chief", serverId: "local" },
+): void => {
+  const command = registry.find((item) => item.name === name);
+  if (!command) throw new Error(`missing command ${name}`);
+  command.run({ target: commandTarget });
+};
+runCommand(toggleable, "clear");
+runCommand(toggleable, "newchat");
+const defaultOffUsesDialogs = autoConfirmDialogs.length === 2 && autoConfirmedActions.length === 0;
+autoConfirmValue = true;
+runCommand(toggleable, "clear");
+runCommand(toggleable, "newchat");
+const onRunsDirectly = autoConfirmedActions.join(",") === "clear,newchat" && autoConfirmDialogs.length === 2;
+autoConfirmValue = false;
+runCommand(toggleable, "clear");
+const roundTripRestoresConfirmation = autoConfirmDialogs.length === 3 && autoConfirmedActions.length === 2;
+
+const busyActions: string[] = [];
+const busyDialogs: string[] = [];
+const busyCommands = buildAutoConfirmCommands({
+  autoConfirm: () => true,
+  deleteHistory: async () => {
+    busyActions.push("clear");
+  },
+  startNewChat: async () => {
+    busyActions.push("newchat");
+  },
+  working: () => true,
+});
+runCommand(busyCommands, "clear");
+runCommand(busyCommands, "newchat");
+const busyGateHolds = busyActions.length === 0 && busyDialogs.length === 0;
+
+const offTargetActions: string[] = [];
+const offTargetDialogs: string[] = [];
+const offTargetCommands = buildAutoConfirmCommands({
+  autoConfirm: () => true,
+  deleteHistory: async () => {
+    offTargetActions.push("clear");
+  },
+  startNewChat: async () => {
+    offTargetActions.push("newchat");
+  },
+  working: () => false,
+});
+runCommand(offTargetCommands, "clear", { agentId: "other", serverId: "local" });
+const offTargetBlocked = offTargetActions.length === 0 && offTargetDialogs.length === 0;
+
+const failingCalls: string[] = [];
+const failingDialogs: string[] = [];
+const failingCommands = buildAutoConfirmCommands({
+  autoConfirm: () => true,
+  deleteHistory: async () => {
+    failingCalls.push("clear");
+    throw new Error("delete failed");
+  },
+  startNewChat: async () => {
+    failingCalls.push("newchat");
+  },
+  working: () => false,
+});
+runCommand(failingCommands, "clear");
+await new Promise<void>((resolve) => {
+  setTimeout(resolve, 0);
+});
+runCommand(failingCommands, "clear");
+await new Promise<void>((resolve) => {
+  setTimeout(resolve, 0);
+});
+const failureStaysLocalAndRecoverable = failingCalls.length === 2 && failingDialogs.length === 0;
+
+const duplicateCalls: string[] = [];
+let releaseAutoClear: (() => void) | undefined;
+const duplicateCommands = buildAutoConfirmCommands({
+  autoConfirm: () => true,
+  deleteHistory: async () => {
+    duplicateCalls.push("clear");
+    await new Promise<void>((resolve) => {
+      releaseAutoClear = resolve;
+    });
+  },
+  startNewChat: async () => {
+    duplicateCalls.push("newchat");
+  },
+  working: () => false,
+});
+runCommand(duplicateCommands, "clear");
+runCommand(duplicateCommands, "clear");
+const duplicateAutoBlocked = duplicateCalls.length === 1;
+releaseAutoClear?.();
+await new Promise<void>((resolve) => {
+  setTimeout(resolve, 0);
+});
+runCommand(duplicateCommands, "clear");
+const duplicateAutoReleased = duplicateCalls.length === 2;
+
+const mobileAutoRuns: string[] = [];
+const mobileAutoConfirms: string[] = [];
+const mobileAutoUnavailable: string[] = [];
+const autoOnMobileCommands = createChatSlashCommands({
+  target: { serverId: "local", agentId: "chief" },
+  canDeleteHistory: () => true,
+  canNewChat: () => true,
+  canCompact: () => true,
+  autoConfirm: () => true,
+  deleteHistory: async () => {
+    mobileAutoRuns.push("deleteHistory");
+  },
+  newChat: async () => {
+    mobileAutoRuns.push("newChat");
+  },
+  confirmDeleteHistory: () => mobileAutoConfirms.push("deleteHistory"),
+  confirmNewChat: () => mobileAutoConfirms.push("newChat"),
+  requestCompact: () => mobileAutoRuns.push("compact"),
+  unavailable: () => mobileAutoUnavailable.push("x"),
+});
+runCommand(autoOnMobileCommands, "clear");
+runCommand(autoOnMobileCommands, "newchat");
+const mobileOnRunsDirectly = mobileAutoRuns.join(",") === "deleteHistory,newChat" && mobileAutoConfirms.length === 0;
+const autoOffMobileCommands = createChatSlashCommands({
+  target: { serverId: "local", agentId: "chief" },
+  canDeleteHistory: () => true,
+  canNewChat: () => true,
+  canCompact: () => true,
+  autoConfirm: () => false,
+  deleteHistory: async () => {
+    mobileAutoRuns.push("deleteHistory");
+  },
+  newChat: async () => {
+    mobileAutoRuns.push("newChat");
+  },
+  confirmDeleteHistory: () => mobileAutoConfirms.push("deleteHistory"),
+  confirmNewChat: () => mobileAutoConfirms.push("newChat"),
+  requestCompact: () => mobileAutoRuns.push("compact"),
+  unavailable: () => mobileAutoUnavailable.push("x"),
+});
+runCommand(autoOffMobileCommands, "clear");
+runCommand(autoOffMobileCommands, "newchat");
+const mobileOffConfirms = mobileAutoConfirms.join(",") === "deleteHistory,newChat" && mobileAutoRuns.length === 2;
+const gatedMobileCommands = createChatSlashCommands({
+  target: { serverId: "local", agentId: "chief" },
+  canDeleteHistory: () => false,
+  canNewChat: () => false,
+  canCompact: () => true,
+  autoConfirm: () => true,
+  deleteHistory: async () => {
+    mobileAutoRuns.push("deleteHistory");
+  },
+  newChat: async () => {
+    mobileAutoRuns.push("newChat");
+  },
+  confirmDeleteHistory: () => mobileAutoConfirms.push("deleteHistory"),
+  confirmNewChat: () => mobileAutoConfirms.push("newChat"),
+  requestCompact: () => mobileAutoRuns.push("compact"),
+  unavailable: () => mobileAutoUnavailable.push("x"),
+});
+runCommand(gatedMobileCommands, "clear");
+runCommand(gatedMobileCommands, "newchat");
+const mobileGatesHold = mobileAutoRuns.length === 2 && mobileAutoUnavailable.length === 2;
+
+const autoConfirm = {
+  defaultOffUsesDialogs,
+  onRunsDirectly,
+  roundTripRestoresConfirmation,
+  busyGateHolds,
+  offTargetBlocked,
+  failureStaysLocalAndRecoverable,
+  duplicateAutoBlocked,
+  duplicateAutoReleased,
+  mobileOnRunsDirectly,
+  mobileOffConfirms,
+  mobileGatesHold,
+  passed:
+    defaultOffUsesDialogs &&
+    onRunsDirectly &&
+    roundTripRestoresConfirmation &&
+    busyGateHolds &&
+    offTargetBlocked &&
+    failureStaysLocalAndRecoverable &&
+    duplicateAutoBlocked &&
+    duplicateAutoReleased &&
+    mobileOnRunsDirectly &&
+    mobileOffConfirms &&
+    mobileGatesHold,
+};
+
 const originChecks: Record<string, boolean> = {
   noSpeechTypedStaysTyped: dictatedOriginAfterWrite("/clear", false, "/clear") === false,
   noSpeechDictatedStaysDictated: dictatedOriginAfterWrite("/clear", true, "/clear") === true,
@@ -627,6 +849,7 @@ const productionDesktopCommands = createAgentChatSlashCommands({
   working: () => false,
   compacting: () => false,
   compactEligible: () => false,
+  autoConfirm: () => false,
   requestDialog: (kind) => requestedDialogs.push(kind),
 });
 const productionMobileCommands = createChatSlashCommands({
@@ -634,6 +857,13 @@ const productionMobileCommands = createChatSlashCommands({
   canDeleteHistory: () => false,
   canNewChat: () => false,
   canCompact: () => false,
+  autoConfirm: () => false,
+  deleteHistory: async () => {
+    unavailableFeedback.push("deleteHistory");
+  },
+  newChat: async () => {
+    unavailableFeedback.push("newChat");
+  },
   confirmDeleteHistory: () => unavailableFeedback.push("deleteHistory"),
   confirmNewChat: () => unavailableFeedback.push("newChat"),
   requestCompact: () => unavailableFeedback.push("compact"),
@@ -644,6 +874,13 @@ const allowedMobileCommands = createChatSlashCommands({
   canDeleteHistory: () => true,
   canNewChat: () => true,
   canCompact: () => true,
+  autoConfirm: () => false,
+  deleteHistory: async () => {
+    allowedMobileDispatches.push("auto-deleteHistory");
+  },
+  newChat: async () => {
+    allowedMobileDispatches.push("auto-newChat");
+  },
   confirmDeleteHistory: () => allowedMobileDispatches.push("deleteHistory"),
   confirmNewChat: () => allowedMobileDispatches.push("newChat"),
   requestCompact: () => allowedMobileDispatches.push("compact"),
@@ -700,8 +937,10 @@ const report = {
   compactGuard,
   lifecycle,
   originResolution,
+  autoConfirm,
   cases: results,
   passed:
+    autoConfirm.passed &&
     originResolution.passed &&
     lifecycle.passed &&
     compactGuard.passed &&
