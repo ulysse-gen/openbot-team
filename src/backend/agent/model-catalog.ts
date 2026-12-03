@@ -146,6 +146,7 @@ export class ModelCatalog {
           : (fallback?.defaultReasoningEffort ?? "medium"),
         supportedReasoningEfforts: efforts.length ? efforts : (fallback?.supportedReasoningEfforts ?? ["medium"]),
         ...(server.reasoningEffortConfigurable === false ? { reasoningEffortConfigurable: false } : {}),
+        ...(server.inputs ? { inputs: server.inputs } : {}),
         ...(isOlderListing(server, serverModels) ? { listing: "older" as const } : {}),
         ...catalog.modelFields?.(server),
       });

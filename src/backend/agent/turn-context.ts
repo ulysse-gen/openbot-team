@@ -12,17 +12,28 @@ import {
   sectionTeammatesUpdate,
 } from "./developer-instructions";
 
+type MemoryState = { current: MemoryContext; delivered: MemoryContext | null };
+type TeammatesState = { current: SectionTeammates | null; delivered: SectionTeammates | null | undefined };
+type InstructionsFileState = {
+  current: InstructionsFileText | null;
+  delivered: InstructionsFileText | null | undefined;
+};
+type SavedLoginsState = { current: boolean; delivered: boolean | undefined };
+
+export interface TurnContextSnapshot {
+  memory: MemoryState | null;
+  teammates: TeammatesState | null;
+  instructionsFile: InstructionsFileState | null;
+  savedLogins: SavedLoginsState | null;
+  memoryOff: boolean;
+  stopNote: string | undefined;
+}
+
 export class TurnContext {
-  readonly #memories = new Map<string, { current: MemoryContext; delivered: MemoryContext | null }>();
-  readonly #teammates = new Map<
-    string,
-    { current: SectionTeammates | null; delivered: SectionTeammates | null | undefined }
-  >();
-  readonly #instructionsFiles = new Map<
-    string,
-    { current: InstructionsFileText | null; delivered: InstructionsFileText | null | undefined }
-  >();
-  readonly #savedLogins = new Map<string, { current: boolean; delivered: boolean | undefined }>();
+  readonly #memories = new Map<string, MemoryState>();
+  readonly #teammates = new Map<string, TeammatesState>();
+  readonly #instructionsFiles = new Map<string, InstructionsFileState>();
+  readonly #savedLogins = new Map<string, SavedLoginsState>();
   readonly #styleReminders = new Set<string>();
   readonly #memoryOff = new Set<string>();
   readonly #stopNotes = new Map<string, string>();
@@ -62,6 +73,32 @@ export class TurnContext {
   noteStop(threadId: string, params: unknown): void {
     if (isDynamicRecord(params) && isString(params.openBotStopNote))
       this.#stopNotes.set(threadId, params.openBotStopNote);
+  }
+
+  snapshot(threadId: string): TurnContextSnapshot {
+    return {
+      memory: structuredClone(this.#memories.get(threadId) ?? null),
+      teammates: structuredClone(this.#teammates.get(threadId) ?? null),
+      instructionsFile: structuredClone(this.#instructionsFiles.get(threadId) ?? null),
+      savedLogins: structuredClone(this.#savedLogins.get(threadId) ?? null),
+      memoryOff: this.#memoryOff.has(threadId),
+      stopNote: this.#stopNotes.get(threadId),
+    };
+  }
+
+  restore(threadId: string, snapshot: TurnContextSnapshot): void {
+    if (snapshot.memory) this.#memories.set(threadId, structuredClone(snapshot.memory));
+    else this.#memories.delete(threadId);
+    if (snapshot.teammates) this.#teammates.set(threadId, structuredClone(snapshot.teammates));
+    else this.#teammates.delete(threadId);
+    if (snapshot.instructionsFile) this.#instructionsFiles.set(threadId, structuredClone(snapshot.instructionsFile));
+    else this.#instructionsFiles.delete(threadId);
+    if (snapshot.savedLogins) this.#savedLogins.set(threadId, structuredClone(snapshot.savedLogins));
+    else this.#savedLogins.delete(threadId);
+    if (snapshot.memoryOff) this.#memoryOff.add(threadId);
+    else this.#memoryOff.delete(threadId);
+    if (snapshot.stopNote !== undefined) this.#stopNotes.set(threadId, snapshot.stopNote);
+    else this.#stopNotes.delete(threadId);
   }
 
   take(threadId: string, command = false): string[] {
