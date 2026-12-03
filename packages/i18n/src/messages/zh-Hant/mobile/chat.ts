@@ -206,6 +206,7 @@ export const messages = {
   "mobile.chat.composer.messageAgent": "給 {name} 發訊息",
   "mobile.chat.composer.pasteFailed": "無法附加貼上的文字",
   "mobile.chat.composer.commandFailed": "無法執行該命令，請重試。",
+  "mobile.chat.slash.unavailable": "該命令目前不可用。",
   "mobile.chat.voice.listening": "正在聆聽…",
   "mobile.chat.liveVoice.start": "開始語音對話",
   "mobile.chat.liveVoice.status": "{name} · {phase}",

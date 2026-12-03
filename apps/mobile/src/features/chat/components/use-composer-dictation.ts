@@ -4,7 +4,7 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react"
 import { BackHandler, Keyboard } from "react-native";
 import { Easing, ReduceMotion, type SharedValue, useSharedValue, withTiming } from "react-native-reanimated";
 import { speechNative } from "@/features/voice/model/speech-native";
-import type { DictationPhase } from "../model/voice-dictation";
+import { type DictationPhase, dictatedOriginAfterWrite } from "../model/voice-dictation";
 import { useVoiceDictation } from "./use-voice-dictation";
 
 export interface ComposerDictation {
@@ -17,6 +17,8 @@ export interface ComposerDictation {
   start: () => boolean;
   finish: () => void;
   finishDraft: () => Promise<string | null>;
+  dictatedDraft: () => boolean;
+  clearDictatedDraft: () => void;
 }
 
 const EASE_OUT = Easing.bezier(0.23, 1, 0.32, 1);
@@ -40,13 +42,21 @@ export function useComposerDictation({
     draftRef.current = draft;
   });
   const dictatedRef = useRef(draft);
+  const dictatedOrigin = useRef(false);
+  const sessionBase = useRef<string | null>(null);
+  const sessionOrigin = useRef(false);
   const presence = useSharedValue(0);
-  const dictation = useVoiceDictation({
-    enabled,
-    onDraft: (text) => {
+  const handleDictationDraft = useCallback(
+    (text: string) => {
+      dictatedOrigin.current = dictatedOriginAfterWrite(sessionBase.current, sessionOrigin.current, text);
       dictatedRef.current = text;
       onDraft(text);
     },
+    [onDraft],
+  );
+  const dictation = useVoiceDictation({
+    enabled,
+    onDraft: handleDictationDraft,
   });
   const { start: listen, finish: stop, phase } = dictation;
 
@@ -64,6 +74,8 @@ export function useComposerDictation({
   const start = useCallback(() => {
     if (activeRef.current || !listen(draftRef.current)) return false;
     dictatedRef.current = draftRef.current;
+    sessionBase.current = draftRef.current;
+    sessionOrigin.current = dictatedOrigin.current;
     moveTo(true);
     return true;
   }, [listen, moveTo]);
@@ -117,6 +129,10 @@ export function useComposerDictation({
       start,
       finish,
       finishDraft,
+      dictatedDraft: () => dictatedOrigin.current,
+      clearDictatedDraft: () => {
+        dictatedOrigin.current = false;
+      },
     }),
     [available, active, phase, level, presence, start, finish, finishDraft],
   );

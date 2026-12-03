@@ -206,6 +206,7 @@ export const messages = {
   "mobile.chat.composer.messageAgent": "ส่งข้อความถึง {name}",
   "mobile.chat.composer.pasteFailed": "แนบข้อความที่วางไม่ได้",
   "mobile.chat.composer.commandFailed": "เรียกใช้คำสั่งไม่สำเร็จ โปรดลองอีกครั้ง",
+  "mobile.chat.slash.unavailable": "คำสั่งนี้ไม่พร้อมใช้งานในขณะนี้",
   "mobile.chat.voice.listening": "กำลังฟัง…",
   "mobile.chat.liveVoice.start": "เริ่มสนทนาด้วยเสียง",
   "mobile.chat.liveVoice.status": "{name} · {phase}",

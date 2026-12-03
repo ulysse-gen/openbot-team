@@ -131,6 +131,7 @@ export const messages = {
   "composer.error.cancelEdit": "無法取消佇列編輯，請重試。",
   "composer.error.updateQueued": "無法更新排隊訊息，請重試。",
   "composer.error.commandFailed": "無法執行該命令，請重試。",
+  "composer.slash.unavailable": "該命令目前不可用。",
   "composer.queueEdit.received": "智慧體已收到這條訊息，因此你的編輯已結束。",
   "composer.queueEdit.receivedKept": "智慧體已收到這條訊息，因此你的編輯已結束。你的修改仍在訊息框中。",
   "composer.queueEdit.deletedKept": "這條訊息已被刪除，因此你的編輯已結束。你的修改仍在訊息框中。",

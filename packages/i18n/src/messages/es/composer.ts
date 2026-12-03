@@ -142,6 +142,7 @@ export const messages = {
   "composer.error.cancelEdit": "No se pudo cancelar la edición de la cola. Vuelve a intentarlo.",
   "composer.error.updateQueued": "No se pudo actualizar el mensaje en cola. Vuelve a intentarlo.",
   "composer.error.commandFailed": "No se pudo ejecutar el comando. Inténtalo de nuevo.",
+  "composer.slash.unavailable": "Este comando no está disponible en este momento.",
   "composer.queueEdit.received": "El agente ya recibió este mensaje, así que tu edición terminó.",
   "composer.queueEdit.receivedKept":
     "El agente ya recibió este mensaje, así que tu edición terminó. Tus cambios siguen en el cuadro de mensaje.",

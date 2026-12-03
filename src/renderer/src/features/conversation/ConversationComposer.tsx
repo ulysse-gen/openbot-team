@@ -37,6 +37,8 @@ import { spentUsageWindow } from "@openbot/team-client/plan-limits";
 import { Button, CopyButton, Input, toast } from "@openbot/ui";
 import { findModelOption } from "@openbot/ui/components/provider-accounts";
 import { splitServiceName } from "@openbot/ui/components/provider-model-options";
+import { AgentDeleteHistoryDialog } from "@openbot/ui/features/conversation/AgentDeleteHistoryDialog";
+import { AgentNewChatDialog } from "@openbot/ui/features/conversation/AgentNewChatDialog";
 import { AwaitingReplies } from "@openbot/ui/features/conversation/AwaitingReplies";
 import { ComposerAddMenu } from "@openbot/ui/features/conversation/ComposerAddMenu";
 import { ComposerAttachmentRow } from "@openbot/ui/features/conversation/ComposerAttachmentRow";
@@ -118,6 +120,8 @@ export function ConversationComposer() {
     previewAttachment,
     openExternalMessageUrl,
     props,
+    slashDialog,
+    dismissSlashDialog,
     quoteRequest,
     openQuote,
     taggableBrowserTabs,
@@ -974,6 +978,29 @@ export function ConversationComposer() {
               onVoice={openVoiceConversation()}
               newChat={newChatMenuItem()}
             />
+            <Show when={slashDialog()?.kind === "newChat" ? props.agent : undefined} keyed>
+              {(agent) => (
+                <AgentNewChatDialog
+                  agent={agent}
+                  open
+                  onClose={dismissSlashDialog}
+                  start={() => props.onClearAgentContext?.() ?? Promise.resolve()}
+                />
+              )}
+            </Show>
+            <Show
+              when={slashDialog()?.kind === "deleteHistory" && props.onDeleteAgentHistory ? props.agent : undefined}
+              keyed
+            >
+              {(agent) => (
+                <AgentDeleteHistoryDialog
+                  agent={agent}
+                  open
+                  onClose={dismissSlashDialog}
+                  remove={() => props.onDeleteAgentHistory?.() ?? Promise.resolve()}
+                />
+              )}
+            </Show>
             <div class="composer-primary-actions">
               <Show when={contextUsageView(context())}>
                 {(usage) => (

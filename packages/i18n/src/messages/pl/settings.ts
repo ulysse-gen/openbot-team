@@ -138,6 +138,11 @@ export const messages = {
   "settings.compactMessageActions.title": "Kompaktowe akcje wiadomości",
   "settings.compactMessageActions.description":
     "Pokazuje Reaguj, Odpowiedz i Więcej obok wiadomości, a godzinę między wiadomościami. Gdy jest wyłączone, wszystkie akcje i godzina są pod każdą wiadomością.",
+  "settings.slashCommandAutoConfirm.title": "Pomijanie potwierdzeń poleceń ukośnika",
+  "settings.slashCommandAutoConfirm.description":
+    "Uruchamia /clear i /newchat bez pytania. /clear usuwa czat, a /newchat rozpoczyna nowy.",
+  "settings.slashCommandAutoConfirm.disableFailed":
+    "Automatyczne polecenia są teraz wyłączone, ale zapisany wybór może wrócić po ponownym uruchomieniu.",
   "settings.busyMessage.title": "Kieruj agentami podczas pracy",
   "settings.busyMessage.description":
     "Nowe wiadomości dołączają do bieżącej pracy agenta, a nie do kolejki. W przypadku agentów, które tego nie obsługują, czekają w kolejce.",

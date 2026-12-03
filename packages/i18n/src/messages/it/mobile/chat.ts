@@ -215,6 +215,7 @@ export const messages = {
   "mobile.chat.composer.messageAgent": "Scrivi a {name}",
   "mobile.chat.composer.pasteFailed": "Impossibile allegare il testo incollato",
   "mobile.chat.composer.commandFailed": "Impossibile eseguire il comando. Riprova.",
+  "mobile.chat.slash.unavailable": "Questo comando non è disponibile al momento.",
   "mobile.chat.voice.listening": "In ascolto…",
   "mobile.chat.liveVoice.start": "Avvia conversazione vocale",
   "mobile.chat.liveVoice.status": "{name} · {phase}",

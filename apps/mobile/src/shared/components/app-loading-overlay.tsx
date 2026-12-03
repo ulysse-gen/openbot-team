@@ -13,6 +13,7 @@ import { BackHandler } from "react-native";
 
 import { useBloubStageRequest } from "@/shared/components/bloub-stage/bloub-stage-context";
 import { BLOUB_PRIORITY } from "@/shared/components/bloub-stage/bloub-stage-store";
+import { SlashAutoConfirmSaveFailureNotice } from "@/shared/components/slash-auto-confirm-save-failure-notice";
 
 interface AppLoadingOverlayContextValue {
   setLoadingLabel: (label: string | null) => void;
@@ -37,7 +38,12 @@ export function AppLoadingOverlayProvider({ children }: PropsWithChildren) {
     return () => subscription.remove();
   }, [present]);
 
-  return <AppLoadingOverlayContext.Provider value={value}>{children}</AppLoadingOverlayContext.Provider>;
+  return (
+    <AppLoadingOverlayContext.Provider value={value}>
+      {children}
+      <SlashAutoConfirmSaveFailureNotice />
+    </AppLoadingOverlayContext.Provider>
+  );
 }
 
 export function useScreenLoadingLabel(route: string, label: string | null) {

@@ -165,6 +165,7 @@ export interface ComposerActionsDeps {
   promptComposerAnswer: () => QuestionPromptComposerAnswer | undefined;
   holdForUnsavedKey: (resend: () => void) => boolean;
   slashCommands?: () => SlashCommandRegistry<ConversationTarget>;
+  dictatedDraftText?: (target: ConversationTarget) => string | undefined;
 }
 
 export async function importPastedFiles(
@@ -790,6 +791,7 @@ export function createComposerActions(deps: ComposerActionsDeps) {
   ): ComposerSlashCommand | null {
     if (deps.props.channel || !target || deps.submitting()) return null;
     if (draft.attachments.length > 0 || draft.replyToMessageId) return null;
+    if (deps.dictatedDraftText?.(target) === draft.text) return null;
     return matchSlashCommand(deps.slashCommands?.() ?? [], draft.text);
   }
 
@@ -854,7 +856,7 @@ export function createComposerActions(deps: ComposerActionsDeps) {
       !keyChoiceMade &&
       !voice &&
       targetShown(target) &&
-      deps.holdForUnsavedKey(() => void submitMessage(undefined, undefined, undefined, undefined, steer, true))
+      deps.holdForUnsavedKey(() => void submitMessage(undefined, undefined, undefined, voice, steer, true, dictated))
     )
       return false;
     stopTeamTyping();

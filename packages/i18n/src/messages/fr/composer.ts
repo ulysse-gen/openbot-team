@@ -146,6 +146,7 @@ export const messages = {
   "composer.error.cancelEdit": "Impossible d’annuler la modification du message en attente. Réessayez.",
   "composer.error.updateQueued": "Impossible de mettre à jour le message en attente. Réessayez.",
   "composer.error.commandFailed": "La commande n’a pas pu s’exécuter. Réessaie.",
+  "composer.slash.unavailable": "Cette commande n'est pas disponible pour le moment.",
   "composer.queueEdit.received": "L’agent a déjà reçu ce message, votre modification est donc terminée.",
   "composer.queueEdit.receivedKept":
     "L’agent a déjà reçu ce message, votre modification est donc terminée. Vos changements sont toujours dans la zone de message.",

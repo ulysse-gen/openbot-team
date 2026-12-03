@@ -28,6 +28,12 @@ import { usePlatform } from "../../platform";
 import { readRestoreLastWorkspace, writeRestoreLastWorkspace } from "../../restore-workspace-preference";
 import { readSendShortcutMode, setSendShortcutMode, useSendShortcutMode } from "../../send-shortcut-preference";
 import { createSimpleContext } from "../../simple-context";
+import {
+  readSlashCommandAutoConfirm,
+  retrySlashCommandAutoConfirm,
+  setSlashCommandAutoConfirm,
+  useSlashCommandAutoConfirm,
+} from "../../slash-command-confirmation-preference";
 import { useAuth } from "../account/account-context";
 import { useSetup } from "../onboarding/onboarding-context";
 import { mcpSignInRecord } from "../servers/mcp-servers";
@@ -78,6 +84,14 @@ function showSaveFailure(error: unknown): void {
   actionToast.error(errorMessage(error, t("settings.preferences.saveFailed")), {
     id: "settings-preference-save-failed",
     report: { operation: "settings", source: "action", cause_code: "unknown" },
+  });
+}
+
+function showSlashAutoConfirmSaveFailure(enabled: boolean, retry: () => void): void {
+  const { t } = currentText();
+  actionToast.error(t(enabled ? "settings.preferences.saveFailed" : "settings.slashCommandAutoConfirm.disableFailed"), {
+    id: "slash-command-auto-confirm-save-failed",
+    action: { label: t("common.retry"), onClick: retry },
   });
 }
 
@@ -142,6 +156,7 @@ const Settings = createSimpleContext({
         restoreLastWorkspace: readRestoreLastWorkspace(),
         showAgentSteps: readShowAgentSteps(),
         compactMessageActions: readCompactMessageActions(),
+        slashCommandAutoConfirm: readSlashCommandAutoConfirm(),
         soundFeedback: isActionSoundEnabled(),
         soundTheme: readActionSoundTheme(),
       },
@@ -169,6 +184,17 @@ const Settings = createSimpleContext({
       (compact) => {
         setGeneralSettings((current) =>
           current.compactMessageActions === compact ? current : { ...current, compactMessageActions: compact },
+        );
+      },
+    );
+    const slashCommandAutoConfirm = useSlashCommandAutoConfirm();
+    createEffect(
+      () => slashCommandAutoConfirm(),
+      (autoConfirm) => {
+        setGeneralSettings((current) =>
+          current.slashCommandAutoConfirm === autoConfirm
+            ? current
+            : { ...current, slashCommandAutoConfirm: autoConfirm },
         );
       },
     );
@@ -229,6 +255,23 @@ const Settings = createSimpleContext({
 
     let dynamicIslandSaveCount = 0;
 
+    function showSlashSaveFailure(enabled: boolean, requestId: number): void {
+      showSlashAutoConfirmSaveFailure(enabled, () => {
+        const result = retrySlashCommandAutoConfirm(requestId);
+        setGeneralSettings((current) => ({
+          ...current,
+          slashCommandAutoConfirm: readSlashCommandAutoConfirm(),
+        }));
+        if (!result.saved) showSlashSaveFailure(enabled, result.requestId);
+      });
+    }
+
+    function persistSlashCommandAutoConfirm(enabled: boolean): void {
+      const result = setSlashCommandAutoConfirm(enabled);
+      setGeneralSettings((current) => ({ ...current, slashCommandAutoConfirm: readSlashCommandAutoConfirm() }));
+      if (!result.saved) showSlashSaveFailure(enabled, result.requestId);
+    }
+
     function updateGeneralSettings(value: GeneralSettingsValue, options: { analyticsChosen?: boolean } = {}): void {
       const previous = generalSettings();
       function persistField<Key extends keyof GeneralSettingsValue, Response>(
@@ -260,6 +303,9 @@ const Settings = createSimpleContext({
       }
       if (previous.compactMessageActions !== value.compactMessageActions) {
         setCompactMessageActions(value.compactMessageActions);
+      }
+      if (previous.slashCommandAutoConfirm !== value.slashCommandAutoConfirm) {
+        persistSlashCommandAutoConfirm(value.slashCommandAutoConfirm);
       }
       if (previous.soundFeedback !== value.soundFeedback || previous.soundTheme !== value.soundTheme) {
         setActionSoundChoice(value.soundFeedback ? value.soundTheme : "off");

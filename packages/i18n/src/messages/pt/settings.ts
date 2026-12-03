@@ -140,6 +140,11 @@ export const messages = {
   "settings.compactMessageActions.title": "Ações de mensagem compactas",
   "settings.compactMessageActions.description":
     "Mostra Reagir, Responder e Mais ao lado de uma mensagem, e a hora entre as mensagens. Desativado, todas as ações e a hora aparecem abaixo de cada mensagem.",
+  "settings.slashCommandAutoConfirm.title": "Ignorar confirmações de comandos de barra",
+  "settings.slashCommandAutoConfirm.description":
+    "Executa /clear e /newchat sem perguntar. /clear exclui o chat e /newchat inicia um novo.",
+  "settings.slashCommandAutoConfirm.disableFailed":
+    "Os comandos automáticos estão desativados por enquanto, mas a escolha salva pode voltar após reiniciar.",
   "settings.busyMessage.title": "Orientar agentes enquanto trabalham",
   "settings.busyMessage.description":
     "Novas mensagens entram no trabalho atual do agente, não na fila. Com agentes que não suportam isso, elas esperam na fila.",

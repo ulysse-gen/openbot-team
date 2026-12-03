@@ -47,6 +47,11 @@ import { playSoundChoice, readTaskSound, setTaskSound } from "../../completion-s
 import { webReportsEnabled } from "../../error-reports";
 import { useLayout } from "../../layout";
 import { currentDevicePlatform, setSendShortcutMode, useSendShortcutMode } from "../../send-shortcut-preference";
+import {
+  retrySlashCommandAutoConfirm,
+  setSlashCommandAutoConfirm,
+  useSlashCommandAutoConfirmStatus,
+} from "../../slash-command-confirmation-preference";
 import { setVoiceTalkKey, useVoiceTalkKey } from "../conversation/voice-talk-key";
 import { ChatBackdropSetting } from "../settings/ChatBackdropSetting";
 import { type LiveVoiceAccountChoice, LiveVoiceAccountRow } from "../settings/LiveVoiceAccountRow";
@@ -120,6 +125,22 @@ export default function WebAccountSettings(props: WebAccountSettingsProps) {
   const layout = useLayout();
   const showAgentSteps = useShowAgentSteps();
   const compactMessageActions = useCompactMessageActions();
+  const slashCommandAutoConfirmStatus = useSlashCommandAutoConfirmStatus();
+  const showSlashCommandAutoConfirmSaveFailure = (enabled: boolean, requestId: number): void => {
+    toast.error(t(enabled ? "settings.preferences.saveFailed" : "settings.slashCommandAutoConfirm.disableFailed"), {
+      action: {
+        label: t("common.retry"),
+        onClick: () => {
+          const result = retrySlashCommandAutoConfirm(requestId);
+          if (!result.saved) showSlashCommandAutoConfirmSaveFailure(enabled, result.requestId);
+        },
+      },
+    });
+  };
+  const saveSlashCommandAutoConfirm = (enabled: boolean): void => {
+    const result = setSlashCommandAutoConfirm(enabled);
+    if (!result.saved) showSlashCommandAutoConfirmSaveFailure(enabled, result.requestId);
+  };
   const bubbleStyle = useChatBubbleStyle();
   const chatBackground = useWebChatBackground();
   const webLiveVoice = useWebLiveVoice();
@@ -286,6 +307,29 @@ export default function WebAccountSettings(props: WebAccountSettingsProps) {
                 label={t("settings.compactMessageActions.title")}
                 description={t("settings.compactMessageActions.description")}
               />
+              <SwitchField
+                checked={slashCommandAutoConfirmStatus().enabled}
+                onChange={saveSlashCommandAutoConfirm}
+                label={t("settings.slashCommandAutoConfirm.title")}
+                description={t("settings.slashCommandAutoConfirm.description")}
+              />
+              <Show when={slashCommandAutoConfirmStatus().unsavedDisable}>
+                <Item class="settings-modal-row" role="alert">
+                  <ItemContent>
+                    <ItemDescription>{t("settings.slashCommandAutoConfirm.disableFailed")}</ItemDescription>
+                  </ItemContent>
+                  <ItemActions>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={() => retrySlashCommandAutoConfirm(slashCommandAutoConfirmStatus().requestId)}
+                    >
+                      {t("common.retry")}
+                    </Button>
+                  </ItemActions>
+                </Item>
+              </Show>
               <Item class="settings-modal-row">
                 <ItemContent>
                   <ItemTitle>{t("settings.language.title")}</ItemTitle>
