@@ -664,6 +664,7 @@ export const ChatComposer = memo(function ChatComposer({
   const finishDictation = useCallback(() => {
     if (!dictation || sendingDictationRef.current) return;
     editAfterDictation.current = true;
+    dictatedDraft.current = true;
     dictation.finish();
   }, [dictation]);
   const toggleDictation = useCallback(() => {

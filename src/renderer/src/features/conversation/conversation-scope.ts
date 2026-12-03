@@ -264,6 +264,21 @@ export function createConversationViewScope(props: ConversationProps) {
   } = controller;
   const drafts = channel ? channelDrafts : agentDrafts;
   const setDrafts = channel ? setChannelDrafts : setAgentDrafts;
+  const dictatedDraftTexts = new Map<string, string>();
+  const trackDictatedDraft = (target: ConversationTarget, text: string): void => {
+    dictatedDraftTexts.set(composerDraftKey(target), text);
+  };
+  const setTrackedDrafts = (
+    update: (current: Record<string, ComposerDraft>) => Record<string, ComposerDraft>,
+  ): void => {
+    setDrafts((current) => {
+      const next = update(current);
+      for (const [key, text] of dictatedDraftTexts) {
+        if (next[key]?.text !== text) dictatedDraftTexts.delete(key);
+      }
+      return next;
+    });
+  };
   const setScopedComposerError = (error: string | null, targetOverride?: ConversationTarget, cause?: unknown): void => {
     const target = targetOverride ?? currentConversationTarget(props);
     if (!target) return;
@@ -1064,7 +1079,8 @@ export function createConversationViewScope(props: ConversationProps) {
     setVoiceThreadKey,
     setVoiceLevels,
     drafts,
-    setDrafts,
+    setDrafts: setTrackedDrafts,
+    onDictatedDraft: trackDictatedDraft,
     setConversationErrors,
     setComposerError: setScopedComposerError,
     setComposerFocusRequest,
@@ -1377,7 +1393,8 @@ export function createConversationViewScope(props: ConversationProps) {
     attachmentImports: resources.importTargetAgents,
     agentReady: () => agentReady() && !providerUpdateRequired(),
     drafts,
-    setDrafts,
+    setDrafts: setTrackedDrafts,
+    dictatedDraftText: (dispatchTarget) => dictatedDraftTexts.get(composerDraftKey(dispatchTarget)),
     editingAgentId,
     setEditingAgentId,
     editingServerId,

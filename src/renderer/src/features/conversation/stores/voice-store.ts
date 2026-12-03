@@ -94,6 +94,7 @@ export interface VoiceStoreDeps {
   setVoiceLevels: (levels: number[]) => void;
   drafts: () => Record<string, ComposerDraft>;
   setDrafts: (update: (current: Record<string, ComposerDraft>) => Record<string, ComposerDraft>) => void;
+  onDictatedDraft?: (target: ConversationTarget, text: string) => void;
   setConversationErrors: (update: (current: Record<string, string>) => Record<string, string>) => void;
   setComposerError: (error: string | null, targetOverride?: ConversationTarget) => void;
   setComposerFocusRequest: (update: (current: number) => number) => void;
@@ -463,6 +464,7 @@ export function createVoiceStore(deps: VoiceStoreDeps) {
         if (spokenReply) noteDictatedMessage(recordingTarget, result.text, inChannel(targetAgentId));
         const key = composerDraftKey(recordingTarget);
         deps.setDrafts((current) => ({ ...current, [key]: transcribedDraft }));
+        deps.onDictatedDraft?.(recordingTarget, transcribedDraft.text);
         if (notice) deps.setVoiceStopNotice?.(recordingTarget, notice);
         if (
           conversationOwnerId(deps.props) === targetAgentId &&
