@@ -982,7 +982,7 @@ export function ChatView({
     }
 
     const slashCommand =
-      target.kind === "agent" && files.length === 0 && !selection && editedMessages.current.size === 0
+      target.kind === "agent" && files.length === 0 && !selection && !replyTarget && editedMessages.current.size === 0
         ? matchSlashCommand(slashCommands, body)
         : null;
     if (slashCommand) {
