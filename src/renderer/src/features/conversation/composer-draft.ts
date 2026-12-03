@@ -158,6 +158,32 @@ export function queueEditChanged(
   );
 }
 
+const RECOVERED_THREAD_DRAFTS_KEY = "openbot:recovered-thread-drafts";
+export interface RecoveredThreadDraft {
+  editId: string;
+  draft: ComposerDraft;
+}
+
+export function readRecoveredThreadDrafts(): Record<string, RecoveredThreadDraft> {
+  try {
+    const value = JSON.parse(window.localStorage.getItem(RECOVERED_THREAD_DRAFTS_KEY) ?? "{}");
+    if (!isDynamicRecord(value)) return {};
+    return Object.fromEntries(
+      Object.entries(value).flatMap(([key, item]) =>
+        isDynamicRecord(item) && isString(item.editId) && isComposerDraft(item.draft)
+          ? [[key, { editId: item.editId, draft: item.draft }]]
+          : [],
+      ),
+    );
+  } catch {
+    return {};
+  }
+}
+
+export function writeRecoveredThreadDrafts(drafts: Record<string, RecoveredThreadDraft>): void {
+  window.localStorage.setItem(RECOVERED_THREAD_DRAFTS_KEY, JSON.stringify(drafts));
+}
+
 export const THREAD_QUEUE_EDIT_STORAGE_KEY = "openbot:thread-queue-edit";
 export interface StoredThreadQueueEdit extends StoredQueueEdit {
   taskId: string;

@@ -18,8 +18,10 @@ import {
   draftAfterEndedEdit,
   EMPTY_DRAFT,
   queueEditChanged,
+  readRecoveredThreadDrafts,
   type StoredThreadQueueEdit,
   storeThreadQueueEdit,
+  writeRecoveredThreadDrafts,
 } from "../composer-draft";
 import { conversationRuntime } from "../conversation-runtime";
 import type { ComposerDraft, ConversationProps } from "../conversation-types";
@@ -306,6 +308,11 @@ export function createThreadQueue(deps: ThreadQueueDeps) {
       edit.originalAttachmentIds,
       changed || keepText,
     );
+    if (keepText && deps.persist) {
+      const recovered = readRecoveredThreadDrafts();
+      recovered[edit.draftKey] = { editId: edit.editId, draft: next };
+      writeRecoveredThreadDrafts(recovered);
+    }
     discard(
       dropped.map((attachment) => attachment.id),
       edit.serverId,

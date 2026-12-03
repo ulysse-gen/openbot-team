@@ -7,7 +7,7 @@ import type { QueueEditRequest } from "@openbot/contracts/team-protocol/queue-ed
 import { toast } from "@openbot/ui";
 import { ComposerEditor } from "@openbot/ui/features/conversation/ComposerEditor";
 import { createComponent, render } from "@solidjs/web";
-import { createSignal, flush } from "solid-js";
+import { createRoot, createSignal, flush } from "solid-js";
 import { actionToast } from "../src/renderer/src/action-toast";
 import {
   EMPTY_DRAFT,
@@ -15,6 +15,7 @@ import {
   type StoredThreadQueueEdit,
   storeThreadQueueEdit,
 } from "../src/renderer/src/features/conversation/composer-draft";
+import { createStableConversationState } from "../src/renderer/src/features/conversation/conversation-controller";
 import { composerDraftKey } from "../src/renderer/src/features/conversation/conversation-keys";
 import type {
   ComposerDraft,
@@ -554,12 +555,30 @@ export async function runSubmitPathChecks(base: ConversationProps): Promise<Reco
   checks.threadAppliedPreservesOwnedAttachments =
     appliedDraft?.attachments.map((item) => item.id).join(",") === "kept" && !discarded.includes("added");
   checks.threadAppliedClearsPendingAcrossReload = readStoredThreadQueueEdit() === null;
+  storeThreadQueueEdit({ ...uncertain, draft: threadDraft });
+  createRoot((dispose) => {
+    const restored = createStableConversationState({ onTypingChange: () => {} }, true);
+    const recovered = restored.threadDrafts().thread;
+    checks.threadImmediateReloadRestoresUnlockedDraft =
+      restored.threadQueueEdit() === null &&
+      recovered?.text === "backup\n\n /ok" &&
+      recovered.attachments.map((file) => file.id).join(",") === "kept";
+    restored.setThreadDrafts((all) => ({ ...all, thread: { ...EMPTY_DRAFT, text: "changed", attachments: [] } }));
+    const again = createStableConversationState({ onTypingChange: () => {} }, true);
+    checks.threadLaterEditDoesNotResurrect =
+      again.threadDrafts().thread?.text === "changed" && again.threadDrafts().thread?.attachments.length === 0;
+    restored.setThreadDrafts((all) => ({ ...all, thread: EMPTY_DRAFT }));
+    const cleared = createStableConversationState({ onTypingChange: () => {} }, true);
+    checks.threadConsumedDoesNotResurrect = cleared.threadDrafts().thread?.text === "";
+    dispose();
+  });
   await threadQueue.save("thread");
   await threadQueue.cancel();
   checks.threadAppliedDoesNotRetryOrCancel = unsafeRequests === 0;
   actionToast.error = realError;
   actionToast.warning = realWarning;
   window.localStorage.removeItem("openbot:thread-queue-edit");
+  window.localStorage.removeItem("openbot:recovered-thread-drafts");
 
   checks.clickSettingDefaultsToFill = !readSlashCommandRunOnClick();
   setSlashCommandRunOnClick(true);

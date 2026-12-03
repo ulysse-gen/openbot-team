@@ -25,11 +25,13 @@ import {
   appendSkillExample,
   EMPTY_DRAFT,
   QUEUE_EDIT_STORAGE_KEY,
+  readRecoveredThreadDrafts,
   readStoredQueueEdit,
   readStoredThreadQueueEdit,
   type StoredQueueEdit,
   type StoredThreadQueueEdit,
   THREAD_QUEUE_EDIT_STORAGE_KEY,
+  writeRecoveredThreadDrafts,
 } from "./composer-draft";
 import { type StoredComposerDrafts, writeComposerDraftsOnChange } from "./composer-draft-storage";
 import { composerDraftKey } from "./conversation-keys";
@@ -130,14 +132,39 @@ export function createStableConversationState(
     ...(restoredEdit ? { [composerDraftKey(restoredEdit)]: restoredEdit.draft } : {}),
   });
   const [channelDrafts, setChannelDrafts] = createSignal<Record<string, ComposerDraft>>(storedDrafts?.channels ?? {});
-  const restoredThreadEdit = persistDrafts ? readStoredThreadQueueEdit() : null;
-  const [threadDrafts, setThreadDrafts] = createSignal<Record<string, ComposerDraft>>({
+  const recoveredThreads = persistDrafts ? readRecoveredThreadDrafts() : {};
+  const storedThreadEdit = persistDrafts ? readStoredThreadQueueEdit() : null;
+  const restoredThreadEdit =
+    storedThreadEdit && recoveredThreads[storedThreadEdit.draftKey]?.editId === storedThreadEdit.editId
+      ? null
+      : storedThreadEdit;
+  const [threadDrafts, setThreadDraftSignal] = createSignal<Record<string, ComposerDraft>>({
     ...storedDrafts?.threads,
+    ...Object.fromEntries(Object.entries(recoveredThreads).map(([key, item]) => [key, item.draft])),
     ...(restoredThreadEdit ? { [restoredThreadEdit.draftKey]: restoredThreadEdit.draft } : {}),
   });
   const [threadQueueEdit, setThreadQueueEdit] = createSignal<Omit<StoredThreadQueueEdit, "draft"> | null>(
     restoredThreadEdit,
   );
+  function setThreadDrafts(
+    update: Record<string, ComposerDraft> | ((current: Record<string, ComposerDraft>) => Record<string, ComposerDraft>),
+  ) {
+    const next = typeof update === "function" ? update(threadDrafts()) : update;
+    if (persistDrafts) {
+      const recovered = readRecoveredThreadDrafts();
+      let changed = false;
+      for (const [key, item] of Object.entries(recovered)) {
+        if (threadQueueEdit()?.draftKey === key) continue;
+        const draft = next[key] ?? EMPTY_DRAFT;
+        if (draft !== threadDrafts()[key]) {
+          recovered[key] = { ...item, draft };
+          changed = true;
+        }
+      }
+      if (changed) writeRecoveredThreadDrafts(recovered);
+    }
+    return setThreadDraftSignal(next);
+  }
   const [editingAgentId, setEditingAgentId] = createSignal<string | null>(restoredEdit?.agentId ?? null);
   const [editingServerId, setEditingServerId] = createSignal<string | null>(restoredEdit?.serverId ?? null);
   const [editingEditId, setEditingEditId] = createSignal<string | null>(restoredEdit?.editId ?? null);
