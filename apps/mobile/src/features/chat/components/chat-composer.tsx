@@ -697,7 +697,7 @@ export const ChatComposer = memo(function ChatComposer({
         return;
       }
       sendGate.edit();
-      sendAndCloseField(text, true);
+      sendAndCloseField(text, current.dictatedDraft());
     } finally {
       sendingDictationRef.current = false;
       setSendingDictation(false);

@@ -4,7 +4,7 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react"
 import { BackHandler, Keyboard } from "react-native";
 import { Easing, ReduceMotion, type SharedValue, useSharedValue, withTiming } from "react-native-reanimated";
 import { speechNative } from "@/features/voice/model/speech-native";
-import type { DictationPhase } from "../model/voice-dictation";
+import { type DictationPhase, dictatedOriginAfterWrite } from "../model/voice-dictation";
 import { useVoiceDictation } from "./use-voice-dictation";
 
 export interface ComposerDictation {
@@ -43,24 +43,20 @@ export function useComposerDictation({
   });
   const dictatedRef = useRef(draft);
   const dictatedOrigin = useRef(false);
+  const sessionBase = useRef<string | null>(null);
+  const sessionOrigin = useRef(false);
   const presence = useSharedValue(0);
   const handleDictationDraft = useCallback(
     (text: string) => {
-      const changed = text !== dictatedRef.current;
+      dictatedOrigin.current = dictatedOriginAfterWrite(sessionBase.current, sessionOrigin.current, text);
       dictatedRef.current = text;
       onDraft(text);
-      if (changed) dictatedOrigin.current = text.trim().length > 0;
     },
     [onDraft],
   );
-  const handleRestoreBase = useCallback(() => {
-    dictatedRef.current = draftRef.current;
-    dictatedOrigin.current = false;
-  }, []);
   const dictation = useVoiceDictation({
     enabled,
     onDraft: handleDictationDraft,
-    onRestoreBase: handleRestoreBase,
   });
   const { start: listen, finish: stop, phase } = dictation;
 
@@ -78,6 +74,8 @@ export function useComposerDictation({
   const start = useCallback(() => {
     if (activeRef.current || !listen(draftRef.current)) return false;
     dictatedRef.current = draftRef.current;
+    sessionBase.current = draftRef.current;
+    sessionOrigin.current = dictatedOrigin.current;
     moveTo(true);
     return true;
   }, [listen, moveTo]);
