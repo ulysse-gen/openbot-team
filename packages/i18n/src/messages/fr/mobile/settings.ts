@@ -22,6 +22,9 @@ export const messages = {
   "mobile.settings.about.privacy": "Politique de confidentialité",
   "mobile.settings.home.profile": "Profil",
   "mobile.settings.home.preferences": "Préférences",
+  "mobile.settings.slashAutoConfirm.title": "Ignorer les confirmations des commandes slash",
+  "mobile.settings.slashAutoConfirm.description":
+    "Exécute /clear et /newchat sans demander. /clear supprime la conversation et /newchat en démarre une nouvelle.",
   "mobile.settings.home.about": "À propos d’OpenBot",
   "mobile.settings.home.support": "Assistance",
   "mobile.settings.home.supportHint": "Obtenir de l’aide et enregistrer un journal d’assistance",

@@ -28,6 +28,11 @@ import { usePlatform } from "../../platform";
 import { readRestoreLastWorkspace, writeRestoreLastWorkspace } from "../../restore-workspace-preference";
 import { readSendShortcutMode, setSendShortcutMode, useSendShortcutMode } from "../../send-shortcut-preference";
 import { createSimpleContext } from "../../simple-context";
+import {
+  readSlashCommandAutoConfirm,
+  setSlashCommandAutoConfirm,
+  useSlashCommandAutoConfirm,
+} from "../../slash-command-confirmation-preference";
 import { useAuth } from "../account/account-context";
 import { useSetup } from "../onboarding/onboarding-context";
 import { mcpSignInRecord } from "../servers/mcp-servers";
@@ -142,6 +147,7 @@ const Settings = createSimpleContext({
         restoreLastWorkspace: readRestoreLastWorkspace(),
         showAgentSteps: readShowAgentSteps(),
         compactMessageActions: readCompactMessageActions(),
+        slashCommandAutoConfirm: readSlashCommandAutoConfirm(),
         soundFeedback: isActionSoundEnabled(),
         soundTheme: readActionSoundTheme(),
       },
@@ -169,6 +175,17 @@ const Settings = createSimpleContext({
       (compact) => {
         setGeneralSettings((current) =>
           current.compactMessageActions === compact ? current : { ...current, compactMessageActions: compact },
+        );
+      },
+    );
+    const slashCommandAutoConfirm = useSlashCommandAutoConfirm();
+    createEffect(
+      () => slashCommandAutoConfirm(),
+      (autoConfirm) => {
+        setGeneralSettings((current) =>
+          current.slashCommandAutoConfirm === autoConfirm
+            ? current
+            : { ...current, slashCommandAutoConfirm: autoConfirm },
         );
       },
     );
@@ -260,6 +277,9 @@ const Settings = createSimpleContext({
       }
       if (previous.compactMessageActions !== value.compactMessageActions) {
         setCompactMessageActions(value.compactMessageActions);
+      }
+      if (previous.slashCommandAutoConfirm !== value.slashCommandAutoConfirm) {
+        setSlashCommandAutoConfirm(value.slashCommandAutoConfirm);
       }
       if (previous.soundFeedback !== value.soundFeedback || previous.soundTheme !== value.soundTheme) {
         setActionSoundChoice(value.soundFeedback ? value.soundTheme : "off");

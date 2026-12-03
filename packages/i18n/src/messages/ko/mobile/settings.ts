@@ -22,6 +22,9 @@ export const messages = {
   "mobile.settings.about.privacy": "개인정보 처리방침",
   "mobile.settings.home.profile": "프로필",
   "mobile.settings.home.preferences": "환경설정",
+  "mobile.settings.slashAutoConfirm.title": "슬래시 명령 확인 건너뛰기",
+  "mobile.settings.slashAutoConfirm.description":
+    "/clear 및 /newchat를 묻지 않고 실행합니다. /clear는 채팅을 삭제하고 /newchat는 새 채팅을 시작합니다.",
   "mobile.settings.home.about": "OpenBot 정보",
   "mobile.settings.home.support": "지원",
   "mobile.settings.home.supportHint": "도움을 받고 지원 로그를 저장해요",

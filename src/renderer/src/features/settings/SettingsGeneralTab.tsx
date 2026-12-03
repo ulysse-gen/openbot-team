@@ -124,6 +124,13 @@ export function SettingsGeneralTab(props: SettingsGeneralTabProps) {
               label={i18n.t("settings.compactMessageActions.title")}
               description={i18n.t("settings.compactMessageActions.description")}
             />
+            <SwitchField
+              data-settings-row="settings.slashCommandAutoConfirm.title"
+              checked={props.value.slashCommandAutoConfirm}
+              onChange={(checked) => props.onUpdateSetting("slashCommandAutoConfirm", checked)}
+              label={i18n.t("settings.slashCommandAutoConfirm.title")}
+              description={i18n.t("settings.slashCommandAutoConfirm.description")}
+            />
             <Item data-settings-row="settings.externalLinks.title" class="settings-modal-row">
               <ItemContent>
                 <ItemTitle>{i18n.t("settings.externalLinks.title")}</ItemTitle>

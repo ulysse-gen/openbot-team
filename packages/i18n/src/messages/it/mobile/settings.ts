@@ -22,6 +22,9 @@ export const messages = {
   "mobile.settings.about.privacy": "Informativa sulla privacy",
   "mobile.settings.home.profile": "Profilo",
   "mobile.settings.home.preferences": "Preferenze",
+  "mobile.settings.slashAutoConfirm.title": "Salta le conferme dei comandi slash",
+  "mobile.settings.slashAutoConfirm.description":
+    "Esegui /clear e /newchat senza chiedere. /clear elimina la chat e /newchat ne avvia una nuova.",
   "mobile.settings.home.about": "Informazioni su OpenBot",
   "mobile.settings.home.support": "Assistenza",
   "mobile.settings.home.supportHint": "Ricevi aiuto e salva un log di assistenza",

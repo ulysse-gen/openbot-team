@@ -138,6 +138,9 @@ export const messages = {
   "settings.compactMessageActions.title": "Kompakt mesaj işlemleri",
   "settings.compactMessageActions.description":
     "Bir mesajın yanında Tepki ver, Yanıtla ve Daha fazla seçeneklerini, mesajların arasında da saati gösterir. Kapalıyken tüm işlemler ve saat her mesajın altında görünür.",
+  "settings.slashCommandAutoConfirm.title": "Eğik çizgi komut onaylarını atla",
+  "settings.slashCommandAutoConfirm.description":
+    "/clear ve /newchat komutlarını sormadan çalıştırır. /clear sohbeti siler, /newchat yeni bir sohbet başlatır.",
   "settings.busyMessage.title": "Ajanları çalışırken yönlendir",
   "settings.busyMessage.description":
     "Yeni mesajlar kuyruğa değil, ajanın mevcut işine eklenir. Bunu desteklemeyen ajanlarda kuyrukta bekler.",

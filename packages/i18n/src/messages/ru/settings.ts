@@ -137,6 +137,9 @@ export const messages = {
   "settings.compactMessageActions.title": "Компактные действия с сообщениями",
   "settings.compactMessageActions.description":
     "Показывает «Реакция», «Ответить» и «Ещё» рядом с сообщением, а время — между сообщениями. Если выключено, все действия и время показываются под каждым сообщением.",
+  "settings.slashCommandAutoConfirm.title": "Пропускать подтверждения команд с косой чертой",
+  "settings.slashCommandAutoConfirm.description":
+    "Выполнять /clear и /newchat без вопроса. /clear удаляет чат, /newchat начинает новый.",
   "settings.busyMessage.title": "Направлять агентов, пока они работают",
   "settings.busyMessage.description":
     "Новые сообщения присоединяются к текущей работе агента, а не встают в очередь. У агентов, которые этого не поддерживают, они ждут в очереди.",

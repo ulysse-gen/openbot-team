@@ -21,6 +21,8 @@ export const messages = {
   "mobile.settings.about.privacy": "隱私政策",
   "mobile.settings.home.profile": "個人資料",
   "mobile.settings.home.preferences": "偏好設定",
+  "mobile.settings.slashAutoConfirm.title": "跳過斜槓命令確認",
+  "mobile.settings.slashAutoConfirm.description": "直接執行 /clear 和 /newchat。/clear 刪除聊天，/newchat 開始新聊天。",
   "mobile.settings.home.about": "關於 OpenBot",
   "mobile.settings.home.support": "支援",
   "mobile.settings.home.supportHint": "取得幫助並儲存支援日誌",

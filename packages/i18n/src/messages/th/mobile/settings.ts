@@ -20,6 +20,9 @@ export const messages = {
   "mobile.settings.about.privacy": "นโยบายความเป็นส่วนตัว",
   "mobile.settings.home.profile": "โปรไฟล์",
   "mobile.settings.home.preferences": "ค่ากำหนด",
+  "mobile.settings.slashAutoConfirm.title": "ข้ามการยืนยันคำสั่งสแลช",
+  "mobile.settings.slashAutoConfirm.description":
+    "เรียกใช้ /clear และ /newchat โดยไม่ถาม /clear ลบแชทและ /newchat เริ่มแชทใหม่",
   "mobile.settings.home.about": "เกี่ยวกับ OpenBot",
   "mobile.settings.home.support": "ฝ่ายสนับสนุน",
   "mobile.settings.home.supportHint": "รับความช่วยเหลือและบันทึกล็อกสำหรับฝ่ายสนับสนุน",

@@ -22,6 +22,9 @@ export const messages = {
   "mobile.settings.about.privacy": "Gizlilik politikası",
   "mobile.settings.home.profile": "Profil",
   "mobile.settings.home.preferences": "Tercihler",
+  "mobile.settings.slashAutoConfirm.title": "Eğik çizgi komut onaylarını atla",
+  "mobile.settings.slashAutoConfirm.description":
+    "/clear ve /newchat komutlarını sormadan çalıştırır. /clear sohbeti siler, /newchat yeni bir sohbet başlatır.",
   "mobile.settings.home.about": "OpenBot hakkında",
   "mobile.settings.home.support": "Destek",
   "mobile.settings.home.supportHint": "Yardım alın ve destek günlüğünü kaydedin",

@@ -21,6 +21,9 @@ export const messages = defineMessages("mobile.settings", {
   "mobile.settings.about.privacy": "Privacy policy",
   "mobile.settings.home.profile": "Profile",
   "mobile.settings.home.preferences": "Preferences",
+  "mobile.settings.slashAutoConfirm.title": "Skip slash command confirmations",
+  "mobile.settings.slashAutoConfirm.description":
+    "Run /clear and /newchat without asking. /clear deletes the chat and /newchat starts a new chat.",
   "mobile.settings.home.about": "About OpenBot",
   "mobile.settings.home.support": "Support",
   "mobile.settings.home.supportHint": "Get help and save a support log",

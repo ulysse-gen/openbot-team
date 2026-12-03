@@ -17,10 +17,12 @@ import SquareMenu from "lucide-react-native/icons/square-menu";
 import Vibrate from "lucide-react-native/icons/vibrate";
 import WandSparkles from "lucide-react-native/icons/wand-sparkles";
 import { useCallback } from "react";
+import { useColorScheme } from "react-native";
 import { mobileUserName } from "@/features/auth/api/mobile-user-name";
 import { useMobileSession } from "@/features/auth/context/mobile-session-context";
 import { CreditStar } from "@/features/settings/components/credit-star";
 import { SettingsContent, SettingsRow, SettingsSection } from "@/features/settings/components/settings-content";
+import { SettingsSwitch } from "@/features/settings/components/settings-controls";
 import { RowIcon } from "@/features/settings/components/settings-row-icon";
 import { agentDefaultsServers } from "@/features/settings/model/agent-defaults";
 import { useBillingState } from "@/features/settings/model/billing";
@@ -29,6 +31,10 @@ import { shortcutsSupported } from "@/features/shortcuts/shortcuts-native";
 import { useMobileWorkspaceSelector } from "@/features/workspace/context/mobile-workspace-context";
 import { ProfileAvatar } from "@/shared/components/profile-avatar";
 import { useRefreshedMobileFeature } from "@/shared/lib/mobile-features";
+import {
+  setSlashAutoConfirmPreference,
+  useSlashAutoConfirmPreference,
+} from "@/shared/lib/slash-auto-confirm-preference";
 import { useText } from "@/shared/lib/text";
 
 const CREDITS_FRESH_MS = 30_000;
@@ -36,6 +42,8 @@ const CREDITS_FRESH_MS = 30_000;
 export function SettingsScreen() {
   const { session } = useMobileSession();
   const { t, format } = useText();
+  const dark = useColorScheme() === "dark";
+  const slashAutoConfirm = useSlashAutoConfirmPreference((state) => state.enabled);
   const managesAgents = useMobileWorkspaceSelector((workspace) => agentDefaultsServers(workspace).length > 0);
   const displayName = session ? mobileUserName(session.user) : t("mobile.settings.home.profile");
   const apiUrl = session?.apiUrl ?? "";
@@ -114,6 +122,15 @@ export function SettingsScreen() {
         </SettingsRow>
         <SettingsRow leading={<RowIcon icon={Languages} />} onPress={() => router.push("/settings/language")}>
           <Typography.Paragraph>{t("mobile.settings.language.title")}</Typography.Paragraph>
+        </SettingsRow>
+        <SettingsRow description={t("mobile.settings.slashAutoConfirm.description")}>
+          <SettingsSwitch
+            value={slashAutoConfirm}
+            disabled={false}
+            label={t("mobile.settings.slashAutoConfirm.title")}
+            dark={dark}
+            onValueChange={setSlashAutoConfirmPreference}
+          />
         </SettingsRow>
       </SettingsSection>
       <SettingsSection>

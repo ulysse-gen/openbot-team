@@ -22,6 +22,9 @@ export const messages = {
   "mobile.settings.about.privacy": "プライバシーポリシー",
   "mobile.settings.home.profile": "プロフィール",
   "mobile.settings.home.preferences": "環境設定",
+  "mobile.settings.slashAutoConfirm.title": "スラッシュコマンドの確認をスキップ",
+  "mobile.settings.slashAutoConfirm.description":
+    "/clear と /newchat を確認なしで実行します。/clear はチャットを削除し、/newchat は新しいチャットを開始します。",
   "mobile.settings.home.about": "OpenBot について",
   "mobile.settings.home.support": "サポート",
   "mobile.settings.home.supportHint": "ヘルプとサポートログの保存",

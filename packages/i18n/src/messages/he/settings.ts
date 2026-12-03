@@ -134,6 +134,9 @@ export const messages = {
   "settings.compactMessageActions.title": "פעולות הודעה קומפקטיות",
   "settings.compactMessageActions.description":
     "הצגת תגובה, מענה ועוד לצד הודעה, ואת השעה בין הודעות. כשההגדרה כבויה, כל הפעולות והשעה מוצגות מתחת לכל הודעה.",
+  "settings.slashCommandAutoConfirm.title": "דילוג על אישורי פקודות לוכסן",
+  "settings.slashCommandAutoConfirm.description":
+    "הרץ ‎/clear ו-‎/newchat ללא שאלה. ‎/clear מוחק את הצ'אט ו-‎/newchat מתחיל צ'אט חדש.",
   "settings.busyMessage.title": "הכוונת סוכנים בזמן שהם עובדים",
   "settings.busyMessage.description":
     "הודעות חדשות מצטרפות לעבודה הנוכחית של הסוכן ולא לתור. בסוכנים שלא תומכים בזה, ההודעות ממתינות בתור.",

@@ -141,6 +141,9 @@ export const messages = {
   "settings.compactMessageActions.title": "Kompakte Nachrichtenaktionen",
   "settings.compactMessageActions.description":
     "Zeigt Reagieren, Antworten und Mehr neben einer Nachricht und die Uhrzeit zwischen den Nachrichten. Ist es aus, stehen alle Aktionen und die Uhrzeit unter jeder Nachricht.",
+  "settings.slashCommandAutoConfirm.title": "Slash-Befehlsbestätigungen überspringen",
+  "settings.slashCommandAutoConfirm.description":
+    "/clear und /newchat ohne Nachfrage ausführen. /clear löscht den Chat und /newchat startet einen neuen Chat.",
   "settings.busyMessage.title": "Agenten während der Arbeit steuern",
   "settings.busyMessage.description":
     "Neue Nachrichten fließen in die aktuelle Arbeit des Agenten ein, nicht in die Warteschlange. Bei Agenten, die das nicht können, warten sie in der Warteschlange.",
