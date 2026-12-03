@@ -102,6 +102,10 @@ const reportSchema = z.object({
     typedAgainDispatches: z.boolean(),
     passed: z.boolean(),
   }),
+  originResolution: z.object({
+    checks: z.record(z.string(), z.boolean()),
+    passed: z.boolean(),
+  }),
   cases: z.array(caseSchema),
   passed: z.boolean(),
 });

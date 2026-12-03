@@ -2,6 +2,7 @@ import type { DraftAttachment } from "@openbot/contracts/ipc";
 import type { SlashCommand, SlashCommandRegistry } from "@openbot/contracts/slash-commands";
 import { currentText } from "@openbot/ui/text";
 import { createChatSlashCommands } from "../apps/mobile/src/features/chat/model/slash-commands";
+import { dictatedOriginAfterWrite } from "../apps/mobile/src/features/chat/model/voice-dictation";
 import { EMPTY_DRAFT } from "../src/renderer/src/features/conversation/composer-draft";
 import { composerDraftKey } from "../src/renderer/src/features/conversation/conversation-keys";
 import type {
@@ -600,6 +601,21 @@ const lifecycle = {
   passed: originSentOrdinary && typedAgainDispatches,
 };
 
+const originChecks: Record<string, boolean> = {
+  noSpeechTypedStaysTyped: dictatedOriginAfterWrite("/clear", false, "/clear") === false,
+  noSpeechDictatedStaysDictated: dictatedOriginAfterWrite("/clear", true, "/clear") === true,
+  dictatedSlashTextBecomesDictated: dictatedOriginAfterWrite("", false, "/clear") === true,
+  interimThenEmptyRestoresTyped:
+    dictatedOriginAfterWrite("/clear", false, "hello") === true &&
+    dictatedOriginAfterWrite("/clear", false, "/clear") === false,
+  restoreTypedStaysTyped: dictatedOriginAfterWrite("/clear", false, "/clear") === false,
+  restoreDictatedStaysDictated: dictatedOriginAfterWrite("/hello world", true, "/hello world") === true,
+};
+const originResolution = {
+  checks: originChecks,
+  passed: Object.values(originChecks).every((value) => value),
+};
+
 const requestedDialogs: Array<string> = [];
 const unavailableFeedback: string[] = [];
 const allowedMobileDispatches: string[] = [];
@@ -683,8 +699,14 @@ const report = {
   production,
   compactGuard,
   lifecycle,
+  originResolution,
   cases: results,
-  passed: lifecycle.passed && compactGuard.passed && production.passed && results.every((result) => result.passed),
+  passed:
+    originResolution.passed &&
+    lifecycle.passed &&
+    compactGuard.passed &&
+    production.passed &&
+    results.every((result) => result.passed),
 };
 
 Object.assign(globalThis, { __COMPOSER_SLASH_E2E__: JSON.stringify(report) });
