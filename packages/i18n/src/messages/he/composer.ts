@@ -139,6 +139,7 @@ export const messages = {
   "composer.error.cancelEdit": "לא ניתן לבטל את עריכת התור. יש לנסות שוב.",
   "composer.error.updateQueued": "לא ניתן לעדכן את ההודעה בתור. יש לנסות שוב.",
   "composer.error.commandFailed": "לא ניתן להריץ את הפקודה. נסה שוב.",
+  "composer.slash.unavailable": "הפקודה הזו אינה זמינה כרגע.",
   "composer.queueEdit.received": "הסוכן כבר קיבל את ההודעה הזו, ולכן העריכה הסתיימה.",
   "composer.queueEdit.receivedKept":
     "הסוכן כבר קיבל את ההודעה הזו, ולכן העריכה הסתיימה. השינויים שלך עדיין בתיבת ההודעה.",

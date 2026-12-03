@@ -22,6 +22,7 @@ import type { QuestionPromptComposerAnswer } from "@openbot/ui/components/Questi
 import type { AgentMessage } from "@openbot/ui/data";
 import { awaitingReplyEnded } from "@openbot/ui/features/conversation/AwaitingReplies";
 import type { QuoteRequest } from "@openbot/ui/features/conversation/ComposerEditor";
+import { contextUsageView } from "@openbot/ui/features/conversation/ContextUsage";
 import type { AgentThreadVoice } from "@openbot/ui/features/conversation/threads/AgentThreadView";
 import { MAIN_THREAD_ID } from "@openbot/ui/features/conversation/threads/thread-types";
 import { currentText } from "@openbot/ui/text";
@@ -73,7 +74,7 @@ import {
   workspaceAgentOfPath,
 } from "./quoted-text";
 import type { SkillSuggestionSaveResult } from "./SkillSuggestionChatCard";
-import { slashCommands } from "./slash-commands";
+import { createAgentChatSlashCommands, type SlashDialogRequest } from "./slash-commands";
 import { createActivityStore } from "./stores/activity-store";
 import { createBrowserStore } from "./stores/browser-store";
 import { createComposerActions } from "./stores/composer-actions";
@@ -1338,6 +1339,35 @@ export function createConversationViewScope(props: ConversationProps) {
     const key = draftHeldPromptKey();
     return key !== null && key === openPromptKey() ? undefined : promptComposerAnswer();
   };
+  const contextState = () =>
+    props.contextState?.agentId === props.agent?.id && props.contextState?.threadId === props.agent?.threadId
+      ? props.contextState
+      : undefined;
+  const [slashDialogRequest, setSlashDialogRequest] = createSignal<SlashDialogRequest>();
+  const chatSlashCommands = createAgentChatSlashCommands({
+    activeTarget: () => currentConversationTarget(props),
+    deleteHistory: () => props.onDeleteAgentHistory,
+    startNewChat: () => props.onClearAgentContext,
+    compact: () => props.onCompactAgentContext,
+    working: () => agentActivity() === "Working",
+    compacting: () => contextState()?.compaction?.status === "running",
+    compactEligible: () => {
+      const usage = contextUsageView(contextState());
+      return usage !== undefined && (usage.sizeUnknown || usage.autoCompactAt !== null);
+    },
+    requestDialog: (kind, target) => setSlashDialogRequest({ kind, target }),
+  });
+  const slashDialog = () => {
+    const request = slashDialogRequest();
+    if (!request) return undefined;
+    const active = currentConversationTarget(props);
+    return active !== undefined &&
+      active.agentId === request.target.agentId &&
+      active.serverId === request.target.serverId
+      ? request
+      : undefined;
+  };
+  const dismissSlashDialog = () => setSlashDialogRequest(undefined);
   const actions = createComposerActions({
     props,
     attachmentBusy,
@@ -1420,7 +1450,7 @@ export function createConversationViewScope(props: ConversationProps) {
     attachmentPicker: () => attachmentPicker,
     promptComposerAnswer: composerPromptAnswer,
     holdForUnsavedKey,
-    slashCommands: () => slashCommands,
+    slashCommands: () => chatSlashCommands,
   });
   const {
     updateTeamTyping,
@@ -3045,6 +3075,8 @@ export function createConversationViewScope(props: ConversationProps) {
     openFileFromThread,
     previewAttachment,
     props,
+    slashDialog,
+    dismissSlashDialog,
     queuePanelVisible,
     queueOpen,
     renderedQueueDeliveries,

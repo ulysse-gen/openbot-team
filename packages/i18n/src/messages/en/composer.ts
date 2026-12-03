@@ -138,6 +138,7 @@ export const messages = defineMessages("composer", {
   "composer.error.cancelEdit": "Could not cancel the queue edit. Try again.",
   "composer.error.updateQueued": "Could not update the queued message. Try again.",
   "composer.error.commandFailed": "The command could not run. Try again.",
+  "composer.slash.unavailable": "This command is not available right now.",
   "composer.queueEdit.received": "The agent already received this message, so your edit ended.",
   "composer.queueEdit.receivedKept":
     "The agent already received this message, so your edit ended. Your changes are still in the message box.",

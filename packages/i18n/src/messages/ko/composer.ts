@@ -135,6 +135,7 @@ export const messages = {
   "composer.error.cancelEdit": "대기열 수정을 취소할 수 없었어요. 다시 시도해 주세요.",
   "composer.error.updateQueued": "대기열 메시지를 업데이트할 수 없었어요. 다시 시도해 주세요.",
   "composer.error.commandFailed": "명령을 실행하지 못했습니다. 다시 시도해 주세요.",
+  "composer.slash.unavailable": "이 명령은 지금 사용할 수 없습니다.",
   "composer.queueEdit.received": "에이전트가 이미 이 메시지를 받아서 편집이 끝났습니다.",
   "composer.queueEdit.receivedKept":
     "에이전트가 이미 이 메시지를 받아서 편집이 끝났습니다. 변경한 내용은 메시지 입력란에 남아 있습니다.",
