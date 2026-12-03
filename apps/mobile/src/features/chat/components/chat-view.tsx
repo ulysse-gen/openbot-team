@@ -955,7 +955,7 @@ export function ChatView({
     };
   }, [stopTurn, activeTurnId, target.id, errorMessage, t, failureContext]);
 
-  function sendMessage(value: string): void {
+  function sendMessage(value: string, dictated = false): void {
     if (!canSend) return;
     const body = value.trim();
     const files = attachments.items;
@@ -982,15 +982,21 @@ export function ChatView({
     }
 
     const slashCommand =
-      target.kind === "agent" && files.length === 0 && !selection && !replyTarget && editedMessages.current.size === 0
+      target.kind === "agent" &&
+      !dictated &&
+      files.length === 0 &&
+      !selection &&
+      !replyTarget &&
+      editedMessages.current.size === 0
         ? matchSlashCommand(slashCommands, body)
         : null;
     if (slashCommand) {
       Keyboard.dismiss();
       void haptics.impact();
       setDraft("");
-      Promise.resolve(slashCommand.run({ target: { serverId: target.serverId, agentId: target.id } })).catch(
-        (error: unknown) => {
+      void Promise.resolve()
+        .then(() => slashCommand.run({ target: { serverId: target.serverId, agentId: target.id } }))
+        .catch((error: unknown) => {
           void haptics.notification("error");
           setSendError({
             cause: classifyFailure(error),
@@ -998,8 +1004,7 @@ export function ChatView({
             agentId: target.id,
             message: errorMessage(error, t("mobile.chat.composer.commandFailed")),
           });
-        },
-      );
+        });
       return;
     }
 
@@ -1144,7 +1149,7 @@ export function ChatView({
   }, []);
   const latestSend = useRef(sendMessage);
   latestSend.current = sendMessage;
-  const send = useCallback((value: string) => latestSend.current(value), []);
+  const send = useCallback((value: string, dictated?: boolean) => latestSend.current(value, dictated), []);
   const latestKeepWorking = useRef(() => {});
   latestKeepWorking.current = () => {
     if (writable) deliver(t("mobile.chat.keepWorkingMessage"), null, []);
