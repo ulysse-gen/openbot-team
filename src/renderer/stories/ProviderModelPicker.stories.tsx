@@ -157,7 +157,7 @@ export const OpenCodeCatalog: Story = {
       ["opencode/example-free", "OpenCode Zen/Example Free"],
       ["opencode/another-free", "OpenCode Zen/Another Free"],
       ["opencode/example", "OpenCode Zen/Example"],
-      ["zai/glm", "Z.AI/GLM"],
+      ["zcode/GLM-5.4", "ZCode/GLM-5.4"],
     ].flatMap(([id, name]) =>
       ["", "low", "medium", "high", "xhigh"].map((effort) => ({
         provider: "opencode" as const,
@@ -195,7 +195,7 @@ export const OpenCodeLocalModels: Story = {
       ["lmstudio/glm-5-air", "LM Studio/GLM-5 Air"],
       ["opencode/example-free", "OpenCode Zen/Example Free"],
       ["opencode/example", "OpenCode Zen/Example"],
-      ["zai/glm", "Z.AI/GLM"],
+      ["zcode/GLM-5.4", "ZCode/GLM-5.4"],
       ["openai/gpt", "OpenAI/GPT"],
     ]),
   },

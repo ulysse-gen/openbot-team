@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
@@ -67,6 +68,7 @@ import {
   resolveMuseCli,
   resolveOpencodeCli,
   resolvePiCli,
+  resolveZCodeCli,
 } from "./cli";
 import { clineFreeModels } from "./cline-free-models";
 import { checkCursorApiKey, readCursorUsage } from "./cursor-usage";
@@ -123,6 +125,7 @@ import {
   clineStatePaths,
   codexHomeDirectory,
   confineSpawnTarget,
+  confineZCodeProfile,
   copilotHomeDirectory,
   copilotStatePaths,
   cursorConfinedEnv,
@@ -145,10 +148,13 @@ import {
   piAgentDirectory,
   piStatePaths,
   type SpawnTarget,
+  zcodeStatePaths,
 } from "./process-confinement";
 import type { ProcessLaunch } from "./process-launch";
 import { type AccountReadResult, isCodexLoginType, type ModelListResponse } from "./protocol";
 import { type ProviderClientOperationError, providerCall, providerFailure } from "./provider-client-effects";
+import { ZCodeAgentClient } from "./zcode-client";
+import { zcodeCredentialsPath } from "./zcode-usage";
 
 interface ProviderCliCommand {
   readonly argv: readonly string[];
@@ -212,6 +218,16 @@ interface ProviderAccountKeys {
 const CLAUDE_COMMAND_ENV = (cli: AgentCliInfo): Record<string, string> =>
   cli.source === "managed" ? { DISABLE_AUTOUPDATER: "1" } : {};
 
+const ZCODE_BROWSER_SIGN_IN: ProviderCliCommand = {
+  argv: ["login", "zai"],
+  env: () => ({ ZCODE_DISABLE_UPDATE_CHECK: "1", NO_UPDATE_NOTIFIER: "1" }),
+  timeoutMs: CLI_LOGIN_TIMEOUT_MS,
+};
+const ZCODE_LINK_SIGN_IN: ProviderCliCommand = {
+  argv: ["login", "zai", "--no-browser"],
+  env: () => ({ ZCODE_DISABLE_UPDATE_CHECK: "1", NO_UPDATE_NOTIFIER: "1" }),
+  timeoutMs: CLI_LOGIN_TIMEOUT_MS,
+};
 const CLAUDE_CODE_SIGN_IN: ProviderCliCommand = {
   argv: ["auth", "login", "--claudeai"],
   env: CLAUDE_COMMAND_ENV,
@@ -484,6 +500,19 @@ export interface ProviderClientContext {
   readonly fitImage?: ImageFitter | null;
 }
 
+export function zcodeEnvironment(context: ProviderClientContext, cli?: AgentCliInfo): Readonly<Record<string, string>> {
+  const inherited = {
+    ...process.env,
+    ...(cli ? cliPathEnvironment(cli) : {}),
+    ...context.serverEnvironment,
+    ...context.accountEnvironment,
+  };
+  const merged = { ...inherited, ...context.agentEnvironment?.(inherited) };
+  return Object.fromEntries(
+    Object.entries(merged).filter((entry): entry is [string, string] => typeof entry[1] === "string"),
+  );
+}
+
 export type AgentGitConfigForm = "parameters" | "count";
 
 const CODEX_ADDRESS_VARIABLE = "OPENAI_BASE_URL";
@@ -563,7 +592,7 @@ function steeringFields(model: ModelListResponse["data"][number]): Pick<AgentMod
 export interface BuiltInProviderDriver {
   id: AgentProviderId;
   signIn: ProviderSignIn;
-  signInFiles?(): readonly string[];
+  signInFiles?(context: ProviderClientContext, cli?: AgentCliInfo): readonly string[];
   rechecksFirstSignInFailure?: boolean;
   codeSignIn?: ProviderCodeSignIn;
   accounts?: ProviderAccountSupport;
@@ -694,6 +723,67 @@ export const BUILT_IN_PROVIDER_DRIVERS: readonly BuiltInProviderDriver[] = [
     createProfileClient: (cli, timeout, context) => piProfileClient("openrouter", cli, timeout, context),
     authState: (account) => ({ kind: "openrouter", email: account?.email ?? null }),
     validateAccount: () => undefined,
+  },
+  {
+    id: "zcode",
+    signIn: { kind: "cli-command", command: ZCODE_BROWSER_SIGN_IN },
+    codeSignIn: { kind: "cli", flow: "link", command: ZCODE_LINK_SIGN_IN },
+    signOut: { argv: ["logout"], env: () => ({}), timeoutMs: 30_000 },
+    signInFiles: (context, cli) => {
+      const file = zcodeCredentialsPath(zcodeEnvironment(context, cli));
+      return file ? [file] : [];
+    },
+    resolveCli: resolveZCodeCli,
+    createClient: (cli, timeout, context, confinement) => {
+      const env = zcodeEnvironment(context, cli);
+      const stateDirectory = confinement?.agentId
+        ? join(
+            context.providerStateDirectory ?? join(tmpdir(), "openbot-provider-state"),
+            "zcode-workspace-only",
+            createHash("sha256").update(confinement.agentId).digest("hex"),
+          )
+        : context.providerStateDirectory;
+      if (confinement && stateDirectory) mkdirSync(stateDirectory, { recursive: true, mode: 0o700 });
+      return new ZCodeAgentClient(cli, {
+        requestTimeoutMs: timeout,
+        env,
+        ...(confinement
+          ? {
+              confine: (target) => {
+                const paths = zcodeStatePaths(env);
+                const writable = stateDirectory ? [stateDirectory] : [];
+                const credentials = zcodeCredentialsPath(env);
+                const protectedPaths = [...paths.protected, ...paths.writable, ...(credentials ? [credentials] : [])];
+                if (stateDirectory) mkdirSync(stateDirectory, { recursive: true, mode: 0o700 });
+                return confineSpawnTarget(target, confinement, { ...paths, writable, protected: protectedPaths });
+              },
+            }
+          : {}),
+        mcpServers: context.mcpServers,
+        ...(context.reportMcpDrops ? { reportMcpDrops: context.reportMcpDrops } : {}),
+        ...(context.mcpToolRuntimes ? { mcpToolRuntimes: context.mcpToolRuntimes } : {}),
+        ...(context.mcpEndpoint ? { mcpEndpoint: context.mcpEndpoint } : {}),
+        ...(stateDirectory ? { providerStateDirectory: stateDirectory } : {}),
+        ...(context.launchProcess ? { launchProcess: context.launchProcess } : {}),
+      });
+    },
+    createProfileClient: (cli, timeout, context) => {
+      const providerStateDirectory = mkdtempSync(join(tmpdir(), "openbot-zcode-profile-"));
+      return new ZCodeAgentClient(cli, {
+        requestTimeoutMs: timeout,
+        env: zcodeEnvironment(context, cli),
+        confine: (target) => confineZCodeProfile(target, providerStateDirectory),
+        providerStateDirectory,
+        profileGeneration: true,
+        removeProviderStateDirectoryOnStop: true,
+        mcpServers: () => [],
+      });
+    },
+    authState: (account) =>
+      account?.type === "zcode" ? { kind: "zcode", email: account.email ?? null } : { kind: "unknown" },
+    validateAccount: (account) => {
+      if (account.type !== "zcode") throw new Error(sourceText("error.provider.zcodeLoginRequired"));
+    },
   },
   {
     id: "muse",
