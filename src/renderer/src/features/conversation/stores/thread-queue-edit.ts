@@ -202,7 +202,7 @@ export function createThreadQueue(deps: ThreadQueueDeps) {
           deps.setEdit(reopened);
           actionToast.warning(t("composer.error.recoveryReady"));
         } else if (outcome === "applied") {
-          end(new Set(pendingSave.attachmentDraftIds), true);
+          end(new Set([...pendingSave.keepAttachmentIds, ...pendingSave.attachmentDraftIds]), true);
         } else {
           // Keep the stored edit and its attachment references when the outcome cannot be reopened.
           actionToast.error(t("composer.error.threadRecoveryUnavailable"));
