@@ -18,7 +18,7 @@ import { CustomAgentStore } from "../src/main/custom-agent-store";
 import { installFakeAgent, readJsonl, runTurn, startThread, stopClients, xorCipher } from "./provider-fakes/host";
 
 const OUT = resolve(import.meta.dirname, "../.openbot-build/provider-conformance-e2e");
-const NOT_COVERED = ["codex", "claude", "pi", "inception", "deepseek", "openrouter", "muse"] as const;
+const NOT_COVERED = ["codex", "claude", "pi", "inception", "deepseek", "openrouter", "muse", "zcode"] as const;
 
 interface DriverCase {
   provider: AgentProviderId;
@@ -210,6 +210,7 @@ async function conform(driver: DriverCase): Promise<DriverResult> {
 }
 
 try {
+  await import("./provider-streaming-e2e");
   const listed: readonly string[] = [...DRIVERS.map((driver) => driver.provider), ...NOT_COVERED];
   assert.deepEqual(
     [...listed].sort(),

@@ -8,7 +8,7 @@ export class StreamingCollector {
   readonly completedText: string[] = [];
   status: string | null = null;
   private readonly phases = new Map<string, string>();
-  private readonly waiters = new Set<() => void>();
+  private readonly waiters = new Map<() => void, () => void>();
   private readonly listener: (event: AppServerNotification) => void;
 
   constructor(
@@ -29,7 +29,7 @@ export class StreamingCollector {
         this.completedText.push(getString(item, "text") ?? "");
       }
       if (event.method === "turn/completed") this.status = getString(getRecord(event.params, "turn"), "status");
-      for (const wake of this.waiters) wake();
+      for (const wake of this.waiters.keys()) wake();
     };
     client.on("notification", this.listener);
   }
@@ -47,12 +47,17 @@ export class StreamingCollector {
         this.waiters.delete(wake);
         reject(new Error("Streaming notification deadline exceeded"));
       }, timeoutMs);
-      this.waiters.add(wake);
+      this.waiters.set(wake, () => {
+        clearTimeout(timer);
+        reject(new Error("Streaming collector closed"));
+      });
       wake();
     });
   }
 
   close(): void {
     this.client.off("notification", this.listener);
+    for (const cancel of this.waiters.values()) cancel();
+    this.waiters.clear();
   }
 }

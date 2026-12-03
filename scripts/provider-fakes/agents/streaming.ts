@@ -25,13 +25,14 @@ serveFakeAcpAgent({
         input = input.slice(index + 1);
         const command: { kind: "text" | "reasoning" | "complete"; text?: string } = JSON.parse(line);
         if (command.kind === "complete") {
-          peer.reply(request, { stopReason: "end_turn" });
           for (const chunk of delayed) emit(chunk);
+          peer.reply(request, { stopReason: "end_turn" });
           socket.end();
         } else {
           const chunk = { kind: command.kind, text: command.text ?? "" };
           if (process.env.FAKE_STREAM_DELAY === "1") delayed.push(chunk);
           else emit(chunk);
+          socket.write("accepted\n");
         }
       }
     });
