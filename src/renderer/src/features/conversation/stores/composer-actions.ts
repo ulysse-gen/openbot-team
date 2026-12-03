@@ -814,6 +814,7 @@ export function createComposerActions(deps: ComposerActionsDeps) {
     voice?: VoiceSend,
     steer = false,
     keyChoiceMade = false,
+    dictated = false,
   ): Promise<boolean> {
     if (deps.attachmentBusy(targetOverride)) return false;
     if (!draftOverride && deps.currentEditingDeliveryId()) {
@@ -837,8 +838,8 @@ export function createComposerActions(deps: ComposerActionsDeps) {
       deps.clearSubmittedDraft(target, submittedSnapshot ?? draft);
       return true;
     }
-    const slashCommand = composerSlashCommand(draft, target);
-    if (slashCommand && target && (await runComposerSlashCommand(slashCommand, target))) return true;
+    const slashCommand = voice || dictated ? null : composerSlashCommand(draft, target);
+    if (slashCommand && target) return runComposerSlashCommand(slashCommand, target);
     if (!agentId || !target || deps.submitting() || (!text.trim() && draft.attachments.length === 0)) return false;
     const provider =
       deps.props.agent?.id === agentId

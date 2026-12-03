@@ -1083,7 +1083,8 @@ export function createConversationViewScope(props: ConversationProps) {
     },
     hooks: {
       saveEdit: (...args) => actions.saveQueuedMessageEdit(...args),
-      submit: (...args) => actions.submitMessage(...args),
+      submit: (draft, targetOverride, submittedSnapshot, dictated) =>
+        actions.submitMessage(draft, targetOverride, submittedSnapshot, undefined, false, false, dictated),
       restoreTranscript: (...args) => composer.restoreVoiceTranscript(...args),
     },
     thread: {
