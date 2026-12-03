@@ -159,10 +159,12 @@ export interface VoiceDictation {
 function useSystemDictation({
   enabled,
   onDraft,
+  onRestoreBase,
   background,
 }: {
   enabled: boolean;
   onDraft: (text: string) => void;
+  onRestoreBase?: () => void;
   background: boolean;
 }): VoiceDictation {
   const [id] = useState(() => Symbol("dictation"));
@@ -183,9 +185,11 @@ function useSystemDictation({
     return () => cancelIdleCallback(idle);
   }, [available]);
   const onDraftRef = useRef(onDraft);
+  const onRestoreBaseRef = useRef(onRestoreBase);
   const backgroundRef = useRef(background);
   useEffect(() => {
     onDraftRef.current = onDraft;
+    onRestoreBaseRef.current = onRestoreBase;
     backgroundRef.current = background;
   });
 
@@ -369,6 +373,7 @@ function useSystemDictation({
     current.ending = "cancelled";
     speechRecognition?.abort();
     onDraftRef.current(current.base);
+    onRestoreBaseRef.current?.();
     void haptics.selection();
     settle();
   }, [id, settle]);
@@ -431,17 +436,24 @@ export function useVoiceDictationAvailable(): boolean {
 export function useVoiceDictation({
   enabled,
   onDraft,
+  onRestoreBase,
   endsOnPause = false,
   background = false,
 }: {
   enabled: boolean;
   onDraft: (text: string) => void;
+  onRestoreBase?: () => void;
   endsOnPause?: boolean;
   background?: boolean;
 }): VoiceDictation {
   const active = useActiveRecognition();
   const engine = active === "system" && background && isIOS && speechCaptureAvailable() ? "speech" : active;
-  const system = useSystemDictation({ enabled: enabled && engine === "system", onDraft, background });
+  const system = useSystemDictation({
+    enabled: enabled && engine === "system",
+    onDraft,
+    onRestoreBase,
+    background,
+  });
   const model = useModelDictation({
     engine: engine === "system" ? null : engine,
     enabled: enabled && engine !== "system",

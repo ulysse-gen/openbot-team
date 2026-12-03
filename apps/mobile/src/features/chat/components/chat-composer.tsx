@@ -653,7 +653,6 @@ export const ChatComposer = memo(function ChatComposer({
   hasFiles.current = files.length > 0;
 
   const editAfterDictation = useRef(false);
-  const dictatedDraft = useRef(false);
   useEffect(() => {
     if (dictationBusy) return;
     sendGate.edit();
@@ -664,7 +663,6 @@ export const ChatComposer = memo(function ChatComposer({
   const finishDictation = useCallback(() => {
     if (!dictation || sendingDictationRef.current) return;
     editAfterDictation.current = true;
-    dictatedDraft.current = true;
     dictation.finish();
   }, [dictation]);
   const toggleDictation = useCallback(() => {
@@ -681,7 +679,7 @@ export const ChatComposer = memo(function ChatComposer({
     const input = inputRef.current;
     const fieldFocused = input?.isFocused() ?? false;
     if (!sendGate.submit(fieldFocused)) return;
-    dictatedDraft.current = false;
+    dictation?.clearDictatedDraft();
     onSend(text, dictated);
     if (fieldFocused) input?.blur();
   }
@@ -695,7 +693,6 @@ export const ChatComposer = memo(function ChatComposer({
       const text = await current.finishDraft();
       if (text !== null) latestTextRef.current = text;
       if (text === null || sendBlocked.current || (!text.trim() && !hasFiles.current)) {
-        dictatedDraft.current = text !== null && text.trim().length > 0;
         inputRef.current?.focus();
         return;
       }
@@ -713,7 +710,7 @@ export const ChatComposer = memo(function ChatComposer({
       void sendAfterDictation(dictation);
       return;
     }
-    sendAndCloseField(latestTextRef.current, dictatedDraft.current);
+    sendAndCloseField(latestTextRef.current, dictation?.dictatedDraft() ?? false);
   }
 
   function submitKey(text: string): void {
@@ -722,7 +719,7 @@ export const ChatComposer = memo(function ChatComposer({
       requestSend();
       return;
     }
-    sendAndCloseField(editMentionDraft(latestTextRef.current, text), dictatedDraft.current);
+    sendAndCloseField(editMentionDraft(latestTextRef.current, text), dictation?.dictatedDraft() ?? false);
   }
 
   function pressControl(): void {
@@ -1042,7 +1039,7 @@ export const ChatComposer = memo(function ChatComposer({
                           return;
                         }
                         sendGate.edit();
-                        dictatedDraft.current = false;
+                        dictation?.clearDictatedDraft();
                         const pasted = attachments ? largePastedText(latestTextRef.current, text) : null;
                         if (pasted && attachments) {
                           latestTextRef.current = text;

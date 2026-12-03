@@ -97,6 +97,11 @@ const reportSchema = z.object({
     releasedOnFailure: z.boolean(),
     passed: z.boolean(),
   }),
+  lifecycle: z.object({
+    originSentOrdinary: z.boolean(),
+    typedAgainDispatches: z.boolean(),
+    passed: z.boolean(),
+  }),
   cases: z.array(caseSchema),
   passed: z.boolean(),
 });

@@ -17,6 +17,8 @@ export interface ComposerDictation {
   start: () => boolean;
   finish: () => void;
   finishDraft: () => Promise<string | null>;
+  dictatedDraft: () => boolean;
+  clearDictatedDraft: () => void;
 }
 
 const EASE_OUT = Easing.bezier(0.23, 1, 0.32, 1);
@@ -40,13 +42,25 @@ export function useComposerDictation({
     draftRef.current = draft;
   });
   const dictatedRef = useRef(draft);
+  const dictatedOrigin = useRef(false);
   const presence = useSharedValue(0);
-  const dictation = useVoiceDictation({
-    enabled,
-    onDraft: (text) => {
+  const handleDictationDraft = useCallback(
+    (text: string) => {
+      const changed = text !== dictatedRef.current;
       dictatedRef.current = text;
       onDraft(text);
+      if (changed) dictatedOrigin.current = text.trim().length > 0;
     },
+    [onDraft],
+  );
+  const handleRestoreBase = useCallback(() => {
+    dictatedRef.current = draftRef.current;
+    dictatedOrigin.current = false;
+  }, []);
+  const dictation = useVoiceDictation({
+    enabled,
+    onDraft: handleDictationDraft,
+    onRestoreBase: handleRestoreBase,
   });
   const { start: listen, finish: stop, phase } = dictation;
 
@@ -117,6 +131,10 @@ export function useComposerDictation({
       start,
       finish,
       finishDraft,
+      dictatedDraft: () => dictatedOrigin.current,
+      clearDictatedDraft: () => {
+        dictatedOrigin.current = false;
+      },
     }),
     [available, active, phase, level, presence, start, finish, finishDraft],
   );

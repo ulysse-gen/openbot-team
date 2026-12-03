@@ -11,6 +11,8 @@ import type {
 } from "../src/renderer/src/features/conversation/conversation-types";
 import { createAgentChatSlashCommands } from "../src/renderer/src/features/conversation/slash-commands";
 import { createComposerActions } from "../src/renderer/src/features/conversation/stores/composer-actions";
+import { createComposerStore } from "../src/renderer/src/features/conversation/stores/composer-store";
+import { createDictatedDraftTracker } from "../src/renderer/src/features/conversation/stores/dictated-drafts";
 import type { PendingSendStore } from "../src/renderer/src/features/conversation/stores/pending-send-store";
 import {
   STORY_AGENT_STATUS,
@@ -482,6 +484,122 @@ const compactGuard = {
   passed: duplicateBlocked && releasedOnSuccess && releasedOnFailure,
 };
 
+const lifecycleDrafts: Record<string, ComposerDraft> = {};
+const lifecycleTracker = createDictatedDraftTracker((update) => {
+  const next = update({ ...lifecycleDrafts });
+  for (const key of Object.keys(lifecycleDrafts)) {
+    if (!(key in next)) delete lifecycleDrafts[key];
+  }
+  Object.assign(lifecycleDrafts, next);
+});
+const lifecycleComposer = createComposerStore({
+  props,
+  drafts: () => lifecycleDrafts,
+  setDrafts: lifecycleTracker.setDrafts,
+  conversationErrors: () => ({}),
+  setConversationErrors: () => {},
+  composerErrors: () => ({}),
+  setComposerErrors: () => {},
+  editingAgentId: () => null,
+  editingServerId: () => null,
+  editingDeliveryId: () => null,
+  editingPendingSave: () => null,
+  pastePreviews: () => [],
+  seenMessageIds: new Set<string>(),
+});
+const lifecycleDeliveries: Array<{ target: ConversationTarget; text: string }> = [];
+let lifecycleCommandRuns = 0;
+const lifecycleRegistry: SlashCommandRegistry<ConversationTarget> = [
+  {
+    name: "clear",
+    run: () => {
+      lifecycleCommandRuns += 1;
+    },
+  },
+];
+const lifecycleActions = createComposerActions({
+  props,
+  agentReady: () => true,
+  attachmentBusy: () => false,
+  uploadFailed: () => false,
+  syncAttachmentImports: () => {},
+  setPastePreviews: () => {},
+  attachmentImports: new Map(),
+  drafts: () => lifecycleDrafts,
+  setDrafts: lifecycleTracker.setDrafts,
+  dictatedDraftText: lifecycleTracker.textAt,
+  editingAgentId: () => null,
+  setEditingAgentId: () => {},
+  editingServerId: () => null,
+  setEditingServerId: () => {},
+  editingEditId: () => null,
+  setEditingEditId: () => {},
+  editingDeliveryId: () => null,
+  setEditingDeliveryId: () => {},
+  editingDraftBackup: () => null,
+  setEditingDraftBackup: () => {},
+  editingOriginalAttachmentIds: () => [],
+  setEditingOriginalAttachmentIds: () => {},
+  editingPendingSave: () => null,
+  setEditingPendingSave: () => {},
+  submitting: () => false,
+  setSubmitting: () => {},
+  voicePhase: () => "idle",
+  voiceThreadKey: () => undefined,
+  setComposerError: () => {},
+  setComposerFocusRequest: () => {},
+  setShowComposerActions: () => {},
+  orderedQueuedDeliveries: () => [],
+  presentedQueueDeliveries: () => [],
+  typing: { idleTimer: undefined, agentId: null },
+  voice: { agentId: undefined, serverId: undefined, submitRequest: undefined },
+  stopComposerTyping: () => {},
+  stopVoiceRecording: () => {},
+  currentTarget: () => target,
+  currentDraft: () => lifecycleDrafts[composerDraftKey(target)] ?? EMPTY_DRAFT,
+  currentEditingDeliveryId: () => null,
+  clearConversationError: () => {},
+  clearSubmittedDraft: lifecycleComposer.clearSubmittedDraft,
+  setConversationError: () => {},
+  followSentMessage: () => {},
+  pendingSends: {
+    list: () => [],
+    unsentTexts: () => ({}),
+    add: (deliverTarget, input) => {
+      lifecycleDeliveries.push({ target: deliverTarget, text: input.text });
+    },
+    retry: () => {},
+    remove: () => undefined,
+    settle: () => {},
+  },
+  attachmentPicker: () => undefined,
+  persistQueueEdit: false,
+  promptComposerAnswer: () => undefined,
+  holdForUnsavedKey: () => false,
+  slashCommands: () => lifecycleRegistry,
+});
+
+lifecycleTracker.setDrafts((current) => ({
+  ...current,
+  [composerDraftKey(target)]: { text: "/clear", attachments: [], replyToMessageId: null },
+}));
+lifecycleTracker.note(target, "/clear");
+await lifecycleActions.submitMessage(undefined, target);
+const originSentOrdinary =
+  lifecycleDeliveries.length === 1 &&
+  lifecycleDeliveries[0]?.text === "/clear" &&
+  lifecycleCommandRuns === 0 &&
+  lifecycleDrafts[composerDraftKey(target)]?.text === "";
+lifecycleComposer.updateCurrentDraft({ text: "/clear" });
+await lifecycleActions.submitMessage(undefined, target);
+const typedAgainDispatches =
+  lifecycleCommandRuns === 1 && lifecycleDeliveries.length === 1 && lifecycleDeliveries[0]?.text === "/clear";
+const lifecycle = {
+  originSentOrdinary,
+  typedAgainDispatches,
+  passed: originSentOrdinary && typedAgainDispatches,
+};
+
 const requestedDialogs: Array<string> = [];
 const unavailableFeedback: string[] = [];
 const allowedMobileDispatches: string[] = [];
@@ -564,8 +682,9 @@ const report = {
   fallbackMessage: t("composer.error.commandFailed"),
   production,
   compactGuard,
+  lifecycle,
   cases: results,
-  passed: compactGuard.passed && production.passed && results.every((result) => result.passed),
+  passed: lifecycle.passed && compactGuard.passed && production.passed && results.every((result) => result.passed),
 };
 
 Object.assign(globalThis, { __COMPOSER_SLASH_E2E__: JSON.stringify(report) });
