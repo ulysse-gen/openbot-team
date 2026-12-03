@@ -45,6 +45,7 @@ import { actionToast } from "../../action-toast";
 import { matchesShortcut } from "../../keyboard-shortcut-preference";
 import { holdNativeBrowserPage, reserveNativeBrowserPageInset } from "../../native-browser-page";
 import { createScopeGuard } from "../../scope-lifetime";
+import { useSlashCommandAutoConfirm } from "../../slash-command-confirmation-preference";
 import { serverSupportsCapability } from "../servers/server-capabilities";
 import { codexLiveAccess } from "../speech/codex-live-access";
 import { followDictatedChannelReply } from "../speech/speech-replies";
@@ -266,6 +267,7 @@ export function createConversationViewScope(props: ConversationProps) {
   const drafts = channel ? channelDrafts : agentDrafts;
   const setDrafts = channel ? setChannelDrafts : setAgentDrafts;
   const dictatedDrafts = createDictatedDraftTracker(setDrafts);
+  const slashCommandAutoConfirm = useSlashCommandAutoConfirm();
   const setScopedComposerError = (error: string | null, targetOverride?: ConversationTarget, cause?: unknown): void => {
     const target = targetOverride ?? currentConversationTarget(props);
     if (!target) return;
@@ -1358,6 +1360,7 @@ export function createConversationViewScope(props: ConversationProps) {
       const usage = contextUsageView(contextState());
       return usage !== undefined && (usage.sizeUnknown || usage.autoCompactAt !== null);
     },
+    autoConfirm: () => slashCommandAutoConfirm(),
     requestDialog: (kind, target) => setSlashDialogRequest({ kind, target }),
   });
   const slashDialog = () => {

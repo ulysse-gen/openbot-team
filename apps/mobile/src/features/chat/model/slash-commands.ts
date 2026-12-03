@@ -7,6 +7,9 @@ export interface ChatSlashCommandDeps {
   canDeleteHistory: () => boolean;
   canNewChat: () => boolean;
   canCompact: () => boolean;
+  autoConfirm: () => boolean;
+  deleteHistory: () => Promise<void>;
+  newChat: () => Promise<void>;
   confirmDeleteHistory: () => void;
   confirmNewChat: () => void;
   requestCompact: () => void;
@@ -24,6 +27,10 @@ export function createChatSlashCommands(deps: ChatSlashCommandDeps): SlashComman
           deps.unavailable();
           return;
         }
+        if (deps.autoConfirm()) {
+          void deps.deleteHistory();
+          return;
+        }
         deps.confirmDeleteHistory();
       },
     },
@@ -32,6 +39,10 @@ export function createChatSlashCommands(deps: ChatSlashCommandDeps): SlashComman
       run: ({ target }) => {
         if (!onTarget(target) || !deps.canNewChat()) {
           deps.unavailable();
+          return;
+        }
+        if (deps.autoConfirm()) {
+          void deps.newChat();
           return;
         }
         deps.confirmNewChat();

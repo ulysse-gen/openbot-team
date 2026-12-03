@@ -20,7 +20,13 @@ import { KeyboardGestureArea } from "react-native-keyboard-controller";
 import Animated, { useSharedValue } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { scheduleOnRN } from "react-native-worklets";
-import { confirmDeleteHistory, confirmNewChat, runCompact } from "@/features/agents/components/agent-chat-settings";
+import {
+  confirmDeleteHistory,
+  confirmNewChat,
+  runCompact,
+  runDeleteHistory,
+  runNewChat,
+} from "@/features/agents/components/agent-chat-settings";
 import { MobileConversationAnalytics } from "@/features/analytics/conversation";
 import { reportMobileNotification } from "@/features/analytics/failure-reports";
 import { mobileAnalytics } from "@/features/analytics/mobile-analytics";
@@ -81,6 +87,7 @@ import { queryKeys } from "@/features/workspace/model/query-keys";
 import { showsOnline } from "@/features/workspace/model/server-status";
 import { haptics } from "@/shared/lib/haptics";
 import { isAndroid, isIOS } from "@/shared/lib/platform";
+import { useSlashAutoConfirmPreference } from "@/shared/lib/slash-auto-confirm-preference";
 import { useText } from "@/shared/lib/text";
 import { END_X } from "@/shared/lib/text-direction";
 import { useAppActive } from "@/shared/lib/use-app-active";
@@ -375,6 +382,8 @@ export function ChatView({
       : { serverId: target.serverId, agentId: "" },
   );
   const compactRequestInFlight = useRef(false);
+  const slashAutoConfirm = useSlashAutoConfirmPreference((state) => state.enabled);
+  const slashAutoRunInFlight = useRef({ clear: false, newchat: false });
   const unavailableFeedback = () => {
     Alert.alert(t("mobile.chat.slash.unavailable"), undefined);
   };
@@ -396,6 +405,27 @@ export function ChatView({
       agentChatUsage !== undefined &&
       agentChatUsage.compacting !== true &&
       canCompact(agentChatUsage),
+    autoConfirm: () => slashAutoConfirm,
+    deleteHistory: () => {
+      if (target.kind !== "agent" || !chatAgent || slashAutoRunInFlight.current.clear) {
+        unavailableFeedback();
+        return Promise.resolve();
+      }
+      slashAutoRunInFlight.current.clear = true;
+      return runDeleteHistory(chatAgent, workspaceActions).finally(() => {
+        slashAutoRunInFlight.current.clear = false;
+      });
+    },
+    newChat: () => {
+      if (target.kind !== "agent" || !chatAgent || slashAutoRunInFlight.current.newchat) {
+        unavailableFeedback();
+        return Promise.resolve();
+      }
+      slashAutoRunInFlight.current.newchat = true;
+      return runNewChat(chatAgent, workspaceActions).finally(() => {
+        slashAutoRunInFlight.current.newchat = false;
+      });
+    },
     confirmDeleteHistory: () => {
       if (target.kind === "agent" && chatAgent) confirmDeleteHistory(chatAgent, workspaceActions);
     },
