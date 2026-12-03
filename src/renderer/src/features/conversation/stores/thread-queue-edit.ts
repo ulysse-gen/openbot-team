@@ -201,6 +201,8 @@ export function createThreadQueue(deps: ThreadQueueDeps) {
           store({ ...reopened, draft: current });
           deps.setEdit(reopened);
           actionToast.warning(t("composer.error.recoveryReady"));
+        } else if (outcome === "applied") {
+          end(new Set(pendingSave.attachmentDraftIds), true);
         } else {
           // Keep the stored edit and its attachment references when the outcome cannot be reopened.
           actionToast.error(t("composer.error.threadRecoveryUnavailable"));
@@ -287,16 +289,22 @@ export function createThreadQueue(deps: ThreadQueueDeps) {
     return true;
   }
 
-  function end(gone: ReadonlySet<string>): void {
+  function end(gone: ReadonlySet<string>, keepText = false): void {
     const edit = deps.edit();
     if (!edit) return;
     const current = draft(edit.draftKey);
     const changed = queueEditChanged(current, edit.originalText, edit.originalAttachmentIds);
+    const backupIds = new Set(edit.backup.attachments.map((attachment) => attachment.id));
     const { next, dropped } = draftAfterEndedEdit(
-      { ...current, attachments: current.attachments.filter((attachment) => !gone.has(attachment.id)) },
-      edit.backup,
+      {
+        ...current,
+        attachments: current.attachments.filter(
+          (attachment) => !gone.has(attachment.id) && (!keepText || !backupIds.has(attachment.id)),
+        ),
+      },
+      { ...edit.backup, attachments: edit.backup.attachments.filter((attachment) => !gone.has(attachment.id)) },
       edit.originalAttachmentIds,
-      changed,
+      changed || keepText,
     );
     discard(
       dropped.map((attachment) => attachment.id),
@@ -304,7 +312,7 @@ export function createThreadQueue(deps: ThreadQueueDeps) {
     );
     setDraft(edit.draftKey, next);
     finish();
-    if (changed) actionToast.warning(t("composer.queueEdit.endedKept"));
+    if (changed || keepText) actionToast.warning(t("composer.queueEdit.endedKept"));
   }
 
   createEffect(

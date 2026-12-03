@@ -9,7 +9,12 @@ import { ComposerEditor } from "@openbot/ui/features/conversation/ComposerEditor
 import { createComponent, render } from "@solidjs/web";
 import { createSignal, flush } from "solid-js";
 import { actionToast } from "../src/renderer/src/action-toast";
-import { EMPTY_DRAFT, type StoredThreadQueueEdit } from "../src/renderer/src/features/conversation/composer-draft";
+import {
+  EMPTY_DRAFT,
+  readStoredThreadQueueEdit,
+  type StoredThreadQueueEdit,
+  storeThreadQueueEdit,
+} from "../src/renderer/src/features/conversation/composer-draft";
 import { composerDraftKey } from "../src/renderer/src/features/conversation/conversation-keys";
 import type {
   ComposerDraft,
@@ -441,7 +446,12 @@ export async function runSubmitPathChecks(base: ConversationProps): Promise<Reco
     previewKind: "none" as const,
     previewUrl: null,
   };
-  const threadDraft: ComposerDraft = { text: " /ok", attachments: [attachment], replyToMessageId: null };
+  const keptAttachment = { ...attachment, id: "kept" };
+  const threadDraft: ComposerDraft = {
+    text: " /ok",
+    attachments: [attachment, keptAttachment],
+    replyToMessageId: null,
+  };
   const uncertain: Omit<StoredThreadQueueEdit, "draft"> = {
     ...target,
     taskId: "task",
@@ -450,7 +460,7 @@ export async function runSubmitPathChecks(base: ConversationProps): Promise<Reco
     editId: "thread-edit",
     originalAttachmentIds: [],
     originalText: "old",
-    backup: EMPTY_DRAFT,
+    backup: { text: "backup", attachments: [keptAttachment], replyToMessageId: null },
     pendingSave: {
       action: "save",
       deliveryId: "delivery",
@@ -468,6 +478,8 @@ export async function runSubmitPathChecks(base: ConversationProps): Promise<Reco
   if (!server) throw new Error("missing test server");
   let remoteOld = true;
   const mockApi = createMockOpenBot().api;
+  let unsafeRequests = 0;
+  const discarded: string[] = [];
   const threadProps: ConversationProps = {
     ...base,
     get server(): ConversationProps["server"] {
@@ -477,6 +489,13 @@ export async function runSubmitPathChecks(base: ConversationProps): Promise<Reco
       ...mockApi,
       agent: {
         ...mockApi.agent,
+        editQueuedMessage: async () => {
+          unsafeRequests += 1;
+          throw new Error("unexpected queue edit");
+        },
+        discardDraftAttachment: async (id) => {
+          discarded.push(id);
+        },
         reconcileQueuedSave: async (request) => {
           runtimeTouched = request.editId === "thread-edit" && request.replacementEditId === "thread-edit-recovery";
           return outcome;
@@ -520,17 +539,24 @@ export async function runSubmitPathChecks(base: ConversationProps): Promise<Reco
     !threadEdit.pendingSave &&
     threadDrafts.thread === threadDraft &&
     window.localStorage.getItem("openbot:thread-queue-edit")?.includes("thread-edit-recovery") === true;
-  for (const result of ["applied", "unavailable"] as const) {
-    outcome = result;
-    threadEdit = uncertain;
-    runtimeTouched = false;
-    await threadQueue.save("thread");
-    checks[`thread${result}KeepsDraftAndAttachment`] =
-      runtimeTouched &&
-      threadEdit === uncertain &&
-      threadDrafts.thread === threadDraft &&
-      threadDrafts.thread?.attachments[0]?.id === "added";
-  }
+  outcome = "unavailable";
+  threadEdit = uncertain;
+  runtimeTouched = false;
+  await threadQueue.save("thread");
+  checks.threadUnavailableKeepsDraftAndAttachment =
+    runtimeTouched && threadEdit === uncertain && threadDrafts.thread === threadDraft;
+  outcome = "applied";
+  threadEdit = uncertain;
+  storeThreadQueueEdit({ ...uncertain, draft: threadDraft });
+  await threadQueue.save("thread");
+  const appliedDraft = threadDrafts.thread;
+  checks.threadAppliedPreservesBackupAndText = threadEdit === null && appliedDraft?.text === "backup\n\n /ok";
+  checks.threadAppliedPreservesOwnedAttachments =
+    appliedDraft?.attachments.map((item) => item.id).join(",") === "kept" && !discarded.includes("added");
+  checks.threadAppliedClearsPendingAcrossReload = readStoredThreadQueueEdit() === null;
+  await threadQueue.save("thread");
+  await threadQueue.cancel();
+  checks.threadAppliedDoesNotRetryOrCancel = unsafeRequests === 0;
   actionToast.error = realError;
   actionToast.warning = realWarning;
   window.localStorage.removeItem("openbot:thread-queue-edit");
