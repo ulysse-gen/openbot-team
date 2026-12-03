@@ -14,11 +14,14 @@ import {
   EMPTY_DRAFT,
   readRecoveredThreadDraftsStrict,
   readStoredThreadQueueEdit,
+  readThreadEditRecoveries,
+  recoverAppliedThreadEdit,
   type StoredThreadQueueEdit,
   storeThreadQueueEdit,
   updateStoredThreadQueueDraft,
   writeRecoveredThreadDrafts,
 } from "../src/renderer/src/features/conversation/composer-draft";
+import { readStoredComposerDrafts } from "../src/renderer/src/features/conversation/composer-draft-storage";
 import { createStableConversationState } from "../src/renderer/src/features/conversation/conversation-controller";
 import { composerDraftKey } from "../src/renderer/src/features/conversation/conversation-keys";
 import type {
@@ -33,6 +36,7 @@ import {
 } from "../src/renderer/src/features/conversation/stores/composer-actions";
 import { createThreadComposerActions } from "../src/renderer/src/features/conversation/stores/thread-composer-actions";
 import { createThreadQueue } from "../src/renderer/src/features/conversation/stores/thread-queue-edit";
+import { ThreadEditRecovery } from "../src/renderer/src/features/conversation/ThreadEditRecovery";
 import { createMockOpenBot } from "../src/renderer/src/preview/mock-openbot";
 import {
   readSlashCommandRunOnClick,
@@ -558,34 +562,68 @@ export async function runSubmitPathChecks(base: ConversationProps): Promise<Reco
   window.localStorage.setItem("openbot:thread-queue-edit", JSON.stringify({ ...uncertain, draft: threadDraft }));
   await threadQueue.save("thread");
   const appliedDraft = threadDrafts.thread;
-  checks.threadAppliedPreservesBackupAndText = threadEdit === null && appliedDraft?.text === "backup\n\n /ok";
+  const recovery = readThreadEditRecoveries("thread")[0];
+  const recoveryHost = document.createElement("div");
+  document.body.append(recoveryHost);
+  let openedFile = "";
+  const disposeRecovery = render(
+    () =>
+      createComponent(ThreadEditRecovery, {
+        draftKey: "thread",
+        onOpen: (file) => {
+          openedFile = file.id;
+        },
+      }),
+    recoveryHost,
+  );
+  await settle();
+  const recoveryButton = [...recoveryHost.querySelectorAll("button")].find(
+    (button) => button.textContent === keptAttachment.name,
+  );
+  recoveryButton?.click();
+  checks.threadRecoveryIsReadableAndOpensAttachment =
+    recoveryHost.textContent?.includes(" /ok") === true && openedFile === "kept";
+  disposeRecovery();
+  recoveryHost.remove();
+  checks.threadAppliedPreservesBackupAndText =
+    threadEdit === null && appliedDraft?.text === "backup" && recovery?.edited.text === " /ok";
   checks.threadAppliedPreservesOwnedAttachments =
-    appliedDraft?.attachments.map((item) => item.id).join(",") === "kept" && !discarded.includes("added");
+    recovery?.backup.attachments.map((item) => item.id).join(",") === "kept" && !discarded.includes("added");
   checks.threadAppliedClearsPendingAcrossReload = readStoredThreadQueueEdit() === null;
-  window.localStorage.setItem("openbot:thread-queue-edit", JSON.stringify({ ...uncertain, draft: threadDraft }));
+  window.localStorage.setItem(
+    "openbot:composer-drafts",
+    JSON.stringify({ agents: {}, channels: {}, threads: { thread: "backup" } }),
+  );
   createRoot((dispose) => {
-    const restored = createStableConversationState({ onTypingChange: () => {} }, true);
-    const recovered = restored.threadDrafts().thread;
+    const restored = createStableConversationState({ onTypingChange: () => {} }, true, readStoredComposerDrafts());
     checks.threadImmediateReloadRestoresUnlockedDraft =
       restored.threadQueueEdit() === null &&
-      recovered?.text === "backup\n\n /ok" &&
-      recovered.attachments.map((file) => file.id).join(",") === "kept";
-    restored.setThreadDrafts((all) => ({ ...all, thread: { ...EMPTY_DRAFT, text: "changed", attachments: [] } }));
-    const again = createStableConversationState({ onTypingChange: () => {} }, true);
-    checks.threadLaterEditDoesNotResurrect =
-      again.threadDrafts().thread?.text === "changed" && again.threadDrafts().thread?.attachments.length === 0;
-    restored.setThreadDrafts((all) => ({ ...all, thread: EMPTY_DRAFT }));
-    const cleared = createStableConversationState({ onTypingChange: () => {} }, true);
-    checks.threadConsumedDoesNotResurrect = cleared.threadDrafts().thread?.text === "";
+      restored.threadDrafts().thread?.text === "backup" &&
+      readThreadEditRecoveries("thread")[0]?.edited.text === " /ok";
+    restored.setThreadDrafts((all) => ({ ...all, thread: { ...EMPTY_DRAFT, text: "new input" } }));
+    flush();
+    checks.threadRecoveryDoesNotChangeNewInput = restored.threadDrafts().thread?.text === "new input";
     dispose();
   });
+  const newer = {
+    ...uncertain,
+    editId: "newer",
+    deliveryId: "newer-delivery",
+    pendingSave: undefined,
+    draft: threadDraft,
+  };
+  await storeThreadQueueEdit(newer, null);
+  checks.staleThreadRecoveryDoesNotReplaceNewerEdit =
+    !(await recoverAppliedThreadEdit(uncertain.editId)) &&
+    readStoredThreadQueueEdit()?.editId === "newer" &&
+    readThreadEditRecoveries("thread")[0]?.edited.text === " /ok";
+  await clearStoredThreadQueueEdit("newer");
   await threadQueue.save("thread");
   await threadQueue.cancel();
   checks.threadAppliedDoesNotRetryOrCancel = unsafeRequests === 0;
-  window.localStorage.setItem("openbot:thread-queue-edit", JSON.stringify({ ...uncertain, draft: threadDraft }));
-  threadEdit = uncertain;
-  outcome = "applied";
-  await threadQueue.save("thread");
+  writeRecoveredThreadDrafts({
+    thread: { editId: "experimental", draft: { ...EMPTY_DRAFT, text: "backup", attachments: [keptAttachment] } },
+  });
   await createRoot(async (dispose) => {
     const state = createStableConversationState({ onTypingChange: () => {} }, true);
     const composer = createThreadComposerActions({
@@ -760,10 +798,14 @@ export async function runSubmitPathChecks(base: ConversationProps): Promise<Reco
   await inside;
   const staleWrite = updateStoredThreadQueueDraft(initial.editId, { ...threadDraft, text: "stale" });
   const staleFinish = clearStoredThreadQueueEdit(initial.editId);
+  const staleRecovery = recoverAppliedThreadEdit(initial.editId);
   releaseOther();
   await otherLock;
   checks.staleThreadWriterAndFinishCannotReplaceNewEdit =
-    !(await staleWrite) && !(await staleFinish) && readStoredThreadQueueEdit()?.editId === replacement.editId;
+    !(await staleWrite) &&
+    !(await staleFinish) &&
+    !(await staleRecovery) &&
+    readStoredThreadQueueEdit()?.editId === replacement.editId;
   checks.threadBeginCannotOverwriteOtherEdit = !(await storeThreadQueueEdit(initial, null));
   const originalStorageWrite = Storage.prototype.setItem;
   try {
@@ -786,6 +828,35 @@ export async function runSubmitPathChecks(base: ConversationProps): Promise<Reco
     (await storeThreadQueueEdit(reopened, replacement.editId)) &&
     !(await updateStoredThreadQueueDraft(replacement.editId, threadDraft)) &&
     (await clearStoredThreadQueueEdit(reopened.editId));
+  if (!uncertain.pendingSave) throw new Error("missing pending save");
+  const failingEdit = {
+    ...uncertain,
+    editId: "storage-failure",
+    pendingSave: { ...uncertain.pendingSave, editId: "storage-failure" },
+    draft: threadDraft,
+  };
+  await storeThreadQueueEdit(failingEdit, null);
+  try {
+    Storage.prototype.setItem = () => {
+      throw new Error("storage unavailable");
+    };
+    let failed = false;
+    try {
+      await recoverAppliedThreadEdit(failingEdit.editId);
+    } catch {
+      failed = true;
+    }
+    checks.failedRecoveryWriteKeepsEdit = failed && readStoredThreadQueueEdit()?.editId === failingEdit.editId;
+  } finally {
+    Storage.prototype.setItem = originalStorageWrite;
+  }
+  await clearStoredThreadQueueEdit(failingEdit.editId);
+  const initialRecovery = readThreadEditRecoveries("thread")[0];
+  await storeThreadQueueEdit({ ...uncertain, draft: { ...threadDraft, text: "stale payload" } }, null);
+  checks.repeatedRecoveryKeepsFirstCopy =
+    (await recoverAppliedThreadEdit(uncertain.editId)) &&
+    readThreadEditRecoveries("thread")[0]?.edited.text === initialRecovery?.edited.text;
+  window.localStorage.removeItem(`openbot:thread-edit-recovery:${encodeURIComponent(uncertain.editId)}`);
   frame.remove();
   actionToast.error = realError;
   actionToast.warning = realWarning;

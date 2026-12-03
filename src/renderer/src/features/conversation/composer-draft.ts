@@ -244,6 +244,68 @@ async function mutateThreadQueueEdit(
   });
 }
 
+const THREAD_EDIT_RECOVERY_PREFIX = "openbot:thread-edit-recovery:";
+
+export interface ThreadEditRecovery {
+  editId: string;
+  draftKey: string;
+  backup: ComposerDraft;
+  edited: ComposerDraft;
+}
+
+export function readThreadEditRecoveries(draftKey: string): ThreadEditRecovery[] {
+  const items: ThreadEditRecovery[] = [];
+  for (let i = 0; i < window.localStorage.length; i++) {
+    const key = window.localStorage.key(i);
+    if (!key?.startsWith(THREAD_EDIT_RECOVERY_PREFIX)) continue;
+    try {
+      const item = JSON.parse(window.localStorage.getItem(key) ?? "null");
+      if (
+        isDynamicRecord(item) &&
+        isString(item.editId) &&
+        item.draftKey === draftKey &&
+        isComposerDraft(item.backup) &&
+        isComposerDraft(item.edited)
+      ) {
+        items.push({ editId: item.editId, draftKey, backup: item.backup, edited: item.edited });
+      }
+    } catch {}
+  }
+  return items;
+}
+
+export async function recoverAppliedThreadEdit(editId: string): Promise<boolean> {
+  return mutateThreadQueueEdit((current) => {
+    if (current?.editId !== editId || !current.pendingSave) return undefined;
+    const gone = new Set([...current.pendingSave.keepAttachmentIds, ...current.pendingSave.attachmentDraftIds]);
+    const originals = new Set(current.originalAttachmentIds);
+    const backup = { ...current.backup, attachments: current.backup.attachments.filter((item) => !gone.has(item.id)) };
+    const backupIds = new Set(backup.attachments.map((item) => item.id));
+    const edited = {
+      ...current.draft,
+      attachments: current.draft.attachments.filter(
+        (item) => !gone.has(item.id) && !originals.has(item.id) && !backupIds.has(item.id),
+      ),
+    };
+    const key = THREAD_EDIT_RECOVERY_PREFIX + encodeURIComponent(editId);
+    const raw = window.localStorage.getItem(key);
+    if (raw === null)
+      window.localStorage.setItem(key, JSON.stringify({ editId, draftKey: current.draftKey, backup, edited }));
+    else {
+      const existing = JSON.parse(raw);
+      if (
+        !isDynamicRecord(existing) ||
+        existing.editId !== editId ||
+        existing.draftKey !== current.draftKey ||
+        !isComposerDraft(existing.backup) ||
+        !isComposerDraft(existing.edited)
+      )
+        throw new Error("Invalid saved thread recovery.");
+    }
+    return null;
+  });
+}
+
 export function storeThreadQueueEdit(edit: StoredThreadQueueEdit, expectedEditId: string | null): Promise<boolean> {
   return mutateThreadQueueEdit((current) => {
     if ((current?.editId ?? null) !== expectedEditId) return undefined;
@@ -269,7 +331,11 @@ export function clearStoredThreadQueueEdit(expectedEditId: string): Promise<bool
 
 // Sign-out clears the slot under the same lock as ordinary edit mutations.
 export function clearAllStoredThreadQueueEdits(): Promise<boolean> {
-  return mutateThreadQueueEdit(() => null);
+  return mutateThreadQueueEdit(() => {
+    const keys = Array.from({ length: window.localStorage.length }, (_, i) => window.localStorage.key(i));
+    for (const key of keys) if (key?.startsWith(THREAD_EDIT_RECOVERY_PREFIX)) window.localStorage.removeItem(key);
+    return null;
+  });
 }
 
 export function rowAttachments(text: string, attachments: readonly DraftAttachment[]): DraftAttachment[] {

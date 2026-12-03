@@ -18,10 +18,9 @@ import {
   draftAfterEndedEdit,
   EMPTY_DRAFT,
   queueEditChanged,
-  readRecoveredThreadDrafts,
+  recoverAppliedThreadEdit,
   type StoredThreadQueueEdit,
   storeThreadQueueEdit,
-  writeRecoveredThreadDrafts,
 } from "../composer-draft";
 import { conversationRuntime } from "../conversation-runtime";
 import type { ComposerDraft, ConversationProps } from "../conversation-types";
@@ -216,7 +215,17 @@ export function createThreadQueue(deps: ThreadQueueDeps) {
           deps.setEdit(reopened);
           actionToast.warning(t("composer.error.recoveryReady"));
         } else if (outcome === "applied") {
-          await end(new Set([...pendingSave.keepAttachmentIds, ...pendingSave.attachmentDraftIds]), true);
+          if (!deps.persist || !(await recoverAppliedThreadEdit(edit.editId)))
+            throw new Error(t("composer.error.saveEditLocally"));
+          if (deps.edit()?.editId === edit.editId) {
+            deps.setEdit(null);
+            const consumed = new Set([...pendingSave.keepAttachmentIds, ...pendingSave.attachmentDraftIds]);
+            setDraft(edit.draftKey, {
+              ...edit.backup,
+              attachments: edit.backup.attachments.filter((item) => !consumed.has(item.id)),
+            });
+            window.dispatchEvent(new Event("openbot:thread-edit-recovery"));
+          }
         } else {
           // Keep the stored edit and its attachment references when the outcome cannot be reopened.
           actionToast.error(t("composer.error.threadRecoveryUnavailable"));
@@ -330,11 +339,6 @@ export function createThreadQueue(deps: ThreadQueueDeps) {
       edit.originalAttachmentIds,
       changed || keepText,
     );
-    if (keepText && deps.persist) {
-      const recovered = readRecoveredThreadDrafts();
-      recovered[edit.draftKey] = { editId: edit.editId, draft: next };
-      writeRecoveredThreadDrafts(recovered);
-    }
     if (!(await finish(edit))) return;
     discard(
       dropped.map((attachment) => attachment.id),

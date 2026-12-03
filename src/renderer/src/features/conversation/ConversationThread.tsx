@@ -36,6 +36,7 @@ import { naturalThreadRows, questionContextRows } from "./narration-rows";
 import { nearWalletApi, useNearPaymentApproval } from "./near-payment-approval";
 import { useThreadSettingLinkCard } from "./SettingLinkChatCard";
 import { withQuestionContext } from "./stores/scroll-store";
+import { ThreadEditRecovery } from "./ThreadEditRecovery";
 import { ThreadSendRecovery } from "./ThreadSendRecovery";
 import { createTurnSteps } from "./turn-steps";
 import { createTurnStreamHold } from "./turn-stream-hold";
@@ -274,9 +275,15 @@ export function ConversationThread() {
             threads={taggableThreads()}
             onOpenTag={openTaggedReference}
             recoveryNotice={
-              threadComposer.pendingSend(threadComposer.openDraftKey()) ? (
+              <>
+                <ThreadEditRecovery
+                  draftKey={threadComposer.openDraftKey()}
+                  onOpen={(file) =>
+                    canPreviewAttachment(file) ? void previewAttachment(file) : attachmentAction(file, "open")
+                  }
+                />
                 <ThreadSendRecovery composer={threadComposer} draftKey={threadComposer.openDraftKey()} />
-              ) : undefined
+              </>
             }
             draft={draft()?.text ?? ""}
             draftAttachments={draft()?.attachments}
