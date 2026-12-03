@@ -374,6 +374,10 @@ export function ChatView({
       ? { serverId: target.serverId, agentId: target.id }
       : { serverId: target.serverId, agentId: "" },
   );
+  const compactRequestInFlight = useRef(false);
+  const unavailableFeedback = () => {
+    Alert.alert(t("mobile.chat.slash.unavailable"), undefined);
+  };
   const slashCommands = createChatSlashCommands({
     target: { serverId: target.serverId, agentId: target.kind === "agent" ? target.id : "" },
     canDeleteHistory: () =>
@@ -399,10 +403,18 @@ export function ChatView({
       if (target.kind === "agent" && chatAgent) confirmNewChat(chatAgent, workspaceActions);
     },
     requestCompact: () => {
-      if (target.kind === "agent" && chatAgent) void runCompact(chatAgent, workspaceActions);
+      if (target.kind !== "agent" || !chatAgent) return;
+      if (compactRequestInFlight.current) {
+        unavailableFeedback();
+        return;
+      }
+      compactRequestInFlight.current = true;
+      void runCompact(chatAgent, workspaceActions).finally(() => {
+        compactRequestInFlight.current = false;
+      });
     },
     unavailable: () => {
-      Alert.alert(t("mobile.chat.slash.unavailable"), undefined);
+      unavailableFeedback();
     },
   });
   const insets = useSafeAreaInsets();

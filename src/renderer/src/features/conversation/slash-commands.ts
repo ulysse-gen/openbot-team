@@ -31,6 +31,7 @@ export function createAgentChatSlashCommands(
   deps: AgentChatSlashCommandDeps,
 ): SlashCommandRegistry<ConversationTarget> {
   const { t, errorMessage } = currentText();
+  let compactInFlight = false;
   const unavailable = (): void => {
     toast.info(t("composer.slash.unavailable"));
   };
@@ -72,13 +73,18 @@ export function createAgentChatSlashCommands(
           return;
         }
         const action = deps.compact();
-        if (!action || deps.compacting() || !deps.compactEligible()) {
+        if (!action || deps.compacting() || !deps.compactEligible() || compactInFlight) {
           unavailable();
           return;
         }
-        void action().catch((error: unknown) => {
-          toast.error(errorMessage(error, t("composer.context.compactFailed")));
-        });
+        compactInFlight = true;
+        void action()
+          .catch((error: unknown) => {
+            toast.error(errorMessage(error, t("composer.context.compactFailed")));
+          })
+          .finally(() => {
+            compactInFlight = false;
+          });
       },
     },
   ];
