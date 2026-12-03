@@ -2,7 +2,11 @@ import { agentSteersTurns } from "@openbot/contracts/agent-providers";
 import { attachmentReferenceIds } from "@openbot/contracts/attachment-references";
 import type { AgentTask, QueueDelivery } from "@openbot/contracts/ipc";
 import { isSlashInput } from "@openbot/contracts/slash-commands";
-import { isQueueEditRejected } from "@openbot/contracts/team-protocol/queue-edit-v1";
+import {
+  isQueueEditRejected,
+  queueRecoveryEditId,
+  TEAM_QUEUE_RECONCILE_CAPABILITY,
+} from "@openbot/contracts/team-protocol/queue-edit-v1";
 import type { AgentThreadQueue } from "@openbot/ui/features/conversation/threads/AgentThreadView";
 import { currentText } from "@openbot/ui/text";
 import { createEffect, createSignal } from "solid-js";
@@ -176,7 +180,36 @@ export function createThreadQueue(deps: ThreadQueueDeps) {
     const current = draft(key);
     let pendingSave = edit.pendingSave;
     if (pendingSave && isSlashInput(pendingSave.text)) {
-      actionToast.error(t("composer.error.threadRecoveryUnavailable"));
+      const replacementEditId = queueRecoveryEditId(pendingSave.editId);
+      if (
+        !replacementEditId ||
+        (deps.props.server?.kind === "remote" &&
+          !deps.props.server.compatibility?.capabilities.includes(TEAM_QUEUE_RECONCILE_CAPABILITY))
+      ) {
+        actionToast.error(t("composer.error.recoveryUnavailable"));
+        return false;
+      }
+      setBusy(true);
+      try {
+        const outcome = await runtime().reconcileQueuedSave(
+          { agentId: edit.agentId, ...pendingSave, replacementEditId },
+          edit.serverId,
+        );
+        if (outcome === "reopened") {
+          const { pendingSave: _pending, ...rest } = edit;
+          const reopened = { ...rest, editId: replacementEditId };
+          store({ ...reopened, draft: current });
+          deps.setEdit(reopened);
+          actionToast.warning(t("composer.error.recoveryReady"));
+        } else {
+          // Keep the stored edit and its attachment references when the outcome cannot be reopened.
+          actionToast.error(t("composer.error.threadRecoveryUnavailable"));
+        }
+      } catch (error) {
+        actionToast.error(errorMessage(error, t("composer.error.threadRecoveryUnavailable")));
+      } finally {
+        setBusy(false);
+      }
       return false;
     }
     if (!pendingSave) {

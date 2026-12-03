@@ -22,6 +22,7 @@ import {
   createComposerActions,
 } from "../src/renderer/src/features/conversation/stores/composer-actions";
 import { createThreadQueue } from "../src/renderer/src/features/conversation/stores/thread-queue-edit";
+import { createMockOpenBot } from "../src/renderer/src/preview/mock-openbot";
 import {
   readSlashCommandRunOnClick,
   setSlashCommandRunOnClick,
@@ -462,19 +463,35 @@ export async function runSubmitPathChecks(base: ConversationProps): Promise<Reco
   let threadEdit: Omit<StoredThreadQueueEdit, "draft"> | null = uncertain;
   let threadDrafts: Record<string, ComposerDraft> = { thread: threadDraft };
   let runtimeTouched = false;
+  let outcome: "reopened" | "applied" | "unavailable" = "reopened";
+  const server = base.server;
+  if (!server) throw new Error("missing test server");
+  let remoteOld = true;
+  const mockApi = createMockOpenBot().api;
   const threadProps: ConversationProps = {
     ...base,
-    get runtime(): ConversationProps["runtime"] {
-      runtimeTouched = true;
-      throw new Error("unexpected queue request");
+    get server(): ConversationProps["server"] {
+      return { ...server, kind: remoteOld ? "remote" : "local", compatibility: null };
+    },
+    runtime: {
+      ...mockApi,
+      agent: {
+        ...mockApi.agent,
+        reconcileQueuedSave: async (request) => {
+          runtimeTouched = request.editId === "thread-edit" && request.replacementEditId === "thread-edit-recovery";
+          return outcome;
+        },
+      },
     },
   };
   const realError = actionToast.error;
+  const realWarning = actionToast.warning;
   const threadErrors: string[] = [];
   actionToast.error = (message) => {
     threadErrors.push(String(message));
     return 0;
   };
+  actionToast.warning = () => 0;
   const threadQueue = createThreadQueue({
     props: threadProps,
     threadDrafts: () => threadDrafts,
@@ -485,17 +502,38 @@ export async function runSubmitPathChecks(base: ConversationProps): Promise<Reco
     setEdit: (value) => {
       threadEdit = value;
     },
-    persist: false,
+    persist: true,
   });
   const threadSaved = await threadQueue.save("thread");
   const threadCancelled = await threadQueue.cancel();
-  checks.restoredThreadSlashNeverReplaysOrReleases = !threadSaved && !threadCancelled && !runtimeTouched;
-  checks.restoredThreadSlashKeepsDraftAndAttachment =
+  checks.oldHostThreadNeverReplaysOrReleases = !threadSaved && !threadCancelled && !runtimeTouched;
+  checks.oldHostThreadKeepsDraftAndAttachment =
     threadDrafts.thread === threadDraft &&
     threadEdit === uncertain &&
     threadDrafts.thread?.attachments[0]?.id === "added" &&
     threadErrors.length === 2;
+  remoteOld = false;
+  await threadQueue.save("thread");
+  checks.currentHostThreadReopensWithoutReplay =
+    runtimeTouched &&
+    threadEdit?.editId === "thread-edit-recovery" &&
+    !threadEdit.pendingSave &&
+    threadDrafts.thread === threadDraft &&
+    window.localStorage.getItem("openbot:thread-queue-edit")?.includes("thread-edit-recovery") === true;
+  for (const result of ["applied", "unavailable"] as const) {
+    outcome = result;
+    threadEdit = uncertain;
+    runtimeTouched = false;
+    await threadQueue.save("thread");
+    checks[`thread${result}KeepsDraftAndAttachment`] =
+      runtimeTouched &&
+      threadEdit === uncertain &&
+      threadDrafts.thread === threadDraft &&
+      threadDrafts.thread?.attachments[0]?.id === "added";
+  }
   actionToast.error = realError;
+  actionToast.warning = realWarning;
+  window.localStorage.removeItem("openbot:thread-queue-edit");
 
   checks.clickSettingDefaultsToFill = !readSlashCommandRunOnClick();
   setSlashCommandRunOnClick(true);
