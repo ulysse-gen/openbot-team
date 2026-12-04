@@ -138,6 +138,8 @@ export const messages = {
   "composer.error.holdQueued": "לא ניתן להשהות את ההודעה בתור לעריכה.",
   "composer.error.cancelEdit": "לא ניתן לבטל את עריכת התור. יש לנסות שוב.",
   "composer.error.updateQueued": "לא ניתן לעדכן את ההודעה בתור. יש לנסות שוב.",
+  "composer.error.commandFailed": "לא ניתן להריץ את הפקודה. נסה שוב.",
+  "composer.slash.unavailable": "הפקודה הזו אינה זמינה כרגע.",
   "composer.queueEdit.received": "הסוכן כבר קיבל את ההודעה הזו, ולכן העריכה הסתיימה.",
   "composer.queueEdit.receivedKept":
     "הסוכן כבר קיבל את ההודעה הזו, ולכן העריכה הסתיימה. השינויים שלך עדיין בתיבת ההודעה.",
@@ -200,4 +202,14 @@ export const messages = {
   "composer.token.thread": "שרשור {name}",
   "composer.token.unavailableTab": "לשונית דפדפן סגורה {name}",
   "composer.token.unavailableThread": "שרשור לא זמין {name}",
+  "composer.slash.listLabel": "פקודות",
+  "composer.slash.noMatch": "אין פקודה תואמת",
+  "composer.slash.command.clear": "מחיקת היסטוריית הצ'אט",
+  "composer.slash.command.newchat": "התחלת צ'אט חדש",
+  "composer.slash.command.compact": "דחיסת ההקשר",
+  "composer.slash.choose": "יש לבחור פקודה. הטיוטה לא נשלחה.",
+  "composer.slash.unknown": "זו אינה פקודה. הטיוטה לא נשלחה.",
+  "composer.slash.unsupported": "פקודות לא פועלות כאן. הטיוטה לא נשלחה.",
+  "composer.slash.blockedContent": "יש להסיר את הקבצים המצורפים והתגובה לפני הפעלת פקודה.",
+  "composer.slash.spoken": "טקסט מוכתב לא יכול להפעיל פקודה. יש להקליד אותה.",
 } as const satisfies PartialTranslation<typeof source>;

@@ -15,5 +15,6 @@
     "src/preload/**/*.ts",
     "packages/contracts/src/**/*.ts",
     "packages/logging/src/**/*.ts"
-  ]
+  ],
+  "exclude": ["scripts/composer-slash-commands-e2e-renderer.ts", "scripts/composer-slash-commands-e2e-picker.ts"]
 }

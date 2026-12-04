@@ -130,6 +130,10 @@ export const messages = {
   "settings.compactMessageActions.title": "การดำเนินการข้อความแบบกะทัดรัด",
   "settings.compactMessageActions.description":
     "แสดง “แสดงความรู้สึก” “ตอบกลับ” และ “เพิ่มเติม” ข้างข้อความ และแสดงเวลาระหว่างข้อความ เมื่อปิดไว้ การดำเนินการทั้งหมดและเวลาจะแสดงใต้แต่ละข้อความ",
+  "settings.slashCommandAutoConfirm.title": "ข้ามการยืนยันคำสั่งสแลช",
+  "settings.slashCommandAutoConfirm.description":
+    "เรียกใช้ /clear และ /newchat โดยไม่ถาม /clear ลบแชทและ /newchat เริ่มแชทใหม่",
+  "settings.slashCommandAutoConfirm.disableFailed": "คำสั่งอัตโนมัติปิดอยู่ในขณะนี้ แต่ตัวเลือกที่บันทึกไว้อาจกลับมาหลังเริ่มแอปใหม่",
   "settings.busyMessage.title": "ปรับทิศทางเอเจนต์ขณะทำงาน",
   "settings.busyMessage.description":
     "ข้อความใหม่จะเข้าร่วมงานปัจจุบันของเอเจนต์ ไม่ใช่เข้าคิว เอเจนต์ที่ทำแบบนี้ไม่ได้จะเก็บข้อความใหม่ไว้ในคิว",
@@ -940,4 +944,6 @@ export const messages = {
   "settings.profile.extensionSignIn.snoozedOff": "ซ่อนจนกว่าคุณจะเปิดอีกครั้ง",
   "settings.profile.extensionSignIn.turnOn": "เปิดอีกครั้ง",
   "settings.profile.extensionSignIn.failed": "ไม่สามารถเปิดคำขอลงชื่อเข้าใช้อีกครั้ง",
+  "settings.slashCommandRunOnClick.title": "เรียกใช้คำสั่งเมื่อคลิก",
+  "settings.slashCommandRunOnClick.description": "การคลิกคำสั่งจะเรียกใช้ทันที หากปิดไว้ การคลิกจะใส่คำสั่งในช่องข้อความเท่านั้น",
 } as const satisfies PartialTranslation<typeof source>;

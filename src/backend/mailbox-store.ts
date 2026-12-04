@@ -3162,6 +3162,61 @@ export class MailboxStore {
     }
   }
 
+  reconcileQueueSave(
+    agentId: string,
+    input: {
+      deliveryId: string;
+      editId: string;
+      replacementEditId: string;
+      text: string;
+      keepAttachmentIds: string[];
+      attachmentDraftIds: string[];
+    },
+  ): "applied" | "reopened" | "unavailable" {
+    this.#assertQueueNotUpdating(input.deliveryId);
+    const delivery = this.#agentDelivery(agentId, input.deliveryId);
+    if (!delivery || input.editId === input.replacementEditId) return "unavailable";
+    const hash = queueSaveHash(input.text, input.keepAttachmentIds, input.attachmentDraftIds);
+    const finished = delivery.finishedEditOutcomes?.[input.editId];
+    if (finished?.action === "save") return finished.saveHash === hash ? "applied" : "unavailable";
+    if (finished?.action === "cancel")
+      return finished.saveHash === hash &&
+        delivery.status === "queued" &&
+        delivery.editId === input.replacementEditId &&
+        this.#isHeldByEdit(delivery)
+        ? "reopened"
+        : "unavailable";
+    if (
+      delivery.status !== "queued" ||
+      delivery.editId !== input.editId ||
+      !this.#isHeldByEdit(delivery) ||
+      delivery.finishedEditOutcomes?.[input.replacementEditId] ||
+      this.#state.deliveries.some((other) => other.id !== delivery.id && other.editId === input.replacementEditId) ||
+      this.#state.drafts.some((draft) => draft.ownerEditId === input.replacementEditId)
+    )
+      return "unavailable";
+    const drafts = this.#state.drafts.filter((draft) => draft.ownerEditId === input.editId);
+    const previousOutcomes = delivery.finishedEditOutcomes;
+    delivery.editId = input.replacementEditId;
+    recordFinishedQueueEdit(delivery, input.editId, { action: "cancel", saveHash: hash });
+    for (const draft of drafts) {
+      draft.ownerEditId = input.replacementEditId;
+      this.#changes.draftIds.add(draft.id);
+    }
+    this.#changes.deliveryIds.add(delivery.id);
+    try {
+      this.#persist("delivery.edit-reconciled");
+    } catch (error) {
+      delivery.editId = input.editId;
+      if (previousOutcomes === undefined) delete delivery.finishedEditOutcomes;
+      else delivery.finishedEditOutcomes = previousOutcomes;
+      for (const draft of drafts) draft.ownerEditId = input.editId;
+      throw error;
+    }
+    this.#editHolds.set(delivery.id, { editId: input.replacementEditId, startedAt: Date.now() });
+    return "reopened";
+  }
+
   finishedQueueEditAction(agentId: string, deliveryId: string, editId: string): QueueEditOutcome | undefined {
     const delivery = this.#agentDelivery(agentId, deliveryId);
     return delivery?.finishedEditOutcomes?.[editId]?.action;
@@ -3309,6 +3364,7 @@ export class MailboxStore {
       const draftAttachmentPaths = drafts.map((draft) => draft.path);
       let newAttachmentPaths: string[] = [];
       let releasedOwned: StoredDraft[] = [];
+      let previousRetention: (boolean | undefined)[] = [];
       {
         const updated = yield* Effect.result(
           Effect.gen({ self: this }, function* () {
@@ -3352,7 +3408,11 @@ export class MailboxStore {
               this.#state.drafts = this.#state.drafts.filter((draft) => !draftIds.has(draft.id));
               if (editId) {
                 releasedOwned = this.#state.drafts.filter((draft) => draft.ownerEditId === editId);
-                for (const draft of releasedOwned) delete draft.ownerEditId;
+                previousRetention = releasedOwned.map((draft) => draft.preserveOnRestart);
+                for (const draft of releasedOwned) {
+                  delete draft.ownerEditId;
+                  draft.preserveOnRestart = true;
+                }
               }
               this.#changes.messageIds.add(message.id);
               this.#changes.deliveryIds.add(delivery.id);
@@ -3376,7 +3436,12 @@ export class MailboxStore {
             delivery.editId = editId;
             if (previousOutcomes) delivery.finishedEditOutcomes = previousOutcomes;
             else delete delivery.finishedEditOutcomes;
-            for (const draft of releasedOwned) draft.ownerEditId = editId;
+            releasedOwned.forEach((draft, index) => {
+              draft.ownerEditId = editId;
+              const retained = previousRetention[index];
+              if (retained === undefined) delete draft.preserveOnRestart;
+              else draft.preserveOnRestart = retained;
+            });
           }
           for (const draft of drafts) {
             if (!this.#state.drafts.some((candidate) => candidate.id === draft.id)) {

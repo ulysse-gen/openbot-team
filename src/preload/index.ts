@@ -127,6 +127,7 @@ import {
 } from "@openbot/contracts/ipc-events";
 import { decodeAcceptedOwnerTransfer, decodeOwnerTransfer } from "@openbot/contracts/owner-transfer";
 import { decodeChannelCompactAvailability } from "@openbot/contracts/team-protocol/channel-compact-availability-v1";
+import { decodeQueueSaveReconcileOutcome } from "@openbot/contracts/team-protocol/queue-edit-v1";
 import { contextBridge, ipcRenderer, webUtils } from "electron";
 import {
   decodeAccountUsageFromMain,
@@ -741,6 +742,7 @@ const agentGroup = bridgeGroup(IPC_ENDPOINTS.agent, {
   cancelQueuedMessage: decodeVoid,
   steerQueuedMessage: decodeVoid,
   editQueuedMessage: decodeQueue,
+  reconcileQueuedSave: (value) => decodeQueueSaveReconcileOutcome({ outcome: value }),
   updateQueuedMessage: decodeVoid,
   reorderQueue: decodeVoid,
   interrupt: decodeVoid,

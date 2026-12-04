@@ -134,6 +134,8 @@ export const messages = {
   "composer.error.holdQueued": "수정을 위해 대기열 메시지를 보류할 수 없었어요.",
   "composer.error.cancelEdit": "대기열 수정을 취소할 수 없었어요. 다시 시도해 주세요.",
   "composer.error.updateQueued": "대기열 메시지를 업데이트할 수 없었어요. 다시 시도해 주세요.",
+  "composer.error.commandFailed": "명령을 실행하지 못했습니다. 다시 시도해 주세요.",
+  "composer.slash.unavailable": "이 명령은 지금 사용할 수 없습니다.",
   "composer.queueEdit.received": "에이전트가 이미 이 메시지를 받아서 편집이 끝났습니다.",
   "composer.queueEdit.receivedKept":
     "에이전트가 이미 이 메시지를 받아서 편집이 끝났습니다. 변경한 내용은 메시지 입력란에 남아 있습니다.",
@@ -197,4 +199,14 @@ export const messages = {
   "composer.token.thread": "스레드 {name}",
   "composer.token.unavailableTab": "닫힌 브라우저 탭 {name}",
   "composer.token.unavailableThread": "사용할 수 없는 스레드 {name}",
+  "composer.slash.listLabel": "명령어",
+  "composer.slash.noMatch": "일치하는 명령어 없음",
+  "composer.slash.command.clear": "채팅 기록 삭제",
+  "composer.slash.command.newchat": "새 채팅 시작",
+  "composer.slash.command.compact": "컨텍스트 압축",
+  "composer.slash.choose": "명령어를 선택하세요. 초안은 전송되지 않았습니다.",
+  "composer.slash.unknown": "명령어가 아닙니다. 초안은 전송되지 않았습니다.",
+  "composer.slash.unsupported": "여기에서는 명령어를 사용할 수 없습니다. 초안은 전송되지 않았습니다.",
+  "composer.slash.blockedContent": "명령어를 실행하기 전에 첨부 파일과 답장을 제거하세요.",
+  "composer.slash.spoken": "받아쓴 텍스트로는 명령어를 실행할 수 없습니다. 명령어를 입력하세요.",
 } as const satisfies PartialTranslation<typeof source>;

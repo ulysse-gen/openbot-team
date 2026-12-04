@@ -206,6 +206,8 @@ export const messages = {
   "mobile.chat.composer.cancelReply": "Annuleer antwoord",
   "mobile.chat.composer.messageAgent": "Bericht aan {name}",
   "mobile.chat.composer.pasteFailed": "Kan geplakte tekst niet bijvoegen",
+  "mobile.chat.composer.commandFailed": "De opdracht kon niet worden uitgevoerd. Probeer het opnieuw.",
+  "mobile.chat.slash.unavailable": "Deze opdracht is nu niet beschikbaar.",
   "mobile.chat.voice.listening": "Luisteren…",
   "mobile.chat.liveVoice.gptFailedTitle": "GPT Live Voice kon niet starten",
   "mobile.chat.liveVoice.gptEndedTitle": "GPT Live Voice is gestopt",

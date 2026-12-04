@@ -135,7 +135,7 @@ interface ChatComposerProps {
   muted: ViewStyle["backgroundColor"];
   raised: ViewStyle["backgroundColor"];
   onChangeDraft: (value: string) => void;
-  onSend: (text: string) => void;
+  onSend: (text: string, dictated?: boolean) => void;
   onStop?: () => void;
   keyboardProgress: SharedValue<number>;
   menuOpen?: boolean;
@@ -675,11 +675,12 @@ export const ChatComposer = memo(function ChatComposer({
   const accentGlyph =
     dark && (voiceAccent?.lightGlyph ?? true) ? String(foreground) : (voiceAccent?.glyph ?? String(actionForeground));
 
-  function sendAndCloseField(text: string): void {
+  function sendAndCloseField(text: string, dictated?: boolean): void {
     const input = inputRef.current;
     const fieldFocused = input?.isFocused() ?? false;
     if (!sendGate.submit(fieldFocused)) return;
-    onSend(text);
+    dictation?.clearDictatedDraft();
+    onSend(text, dictated);
     if (fieldFocused) input?.blur();
   }
 
@@ -696,7 +697,7 @@ export const ChatComposer = memo(function ChatComposer({
         return;
       }
       sendGate.edit();
-      sendAndCloseField(text);
+      sendAndCloseField(text, current.dictatedDraft());
     } finally {
       sendingDictationRef.current = false;
       setSendingDictation(false);
@@ -709,7 +710,7 @@ export const ChatComposer = memo(function ChatComposer({
       void sendAfterDictation(dictation);
       return;
     }
-    sendAndCloseField(latestTextRef.current);
+    sendAndCloseField(latestTextRef.current, dictation?.dictatedDraft() ?? false);
   }
 
   function submitKey(text: string): void {
@@ -718,7 +719,7 @@ export const ChatComposer = memo(function ChatComposer({
       requestSend();
       return;
     }
-    sendAndCloseField(editMentionDraft(latestTextRef.current, text));
+    sendAndCloseField(editMentionDraft(latestTextRef.current, text), dictation?.dictatedDraft() ?? false);
   }
 
   function pressControl(): void {
@@ -1038,6 +1039,7 @@ export const ChatComposer = memo(function ChatComposer({
                           return;
                         }
                         sendGate.edit();
+                        dictation?.clearDictatedDraft();
                         const pasted = attachments ? largePastedText(latestTextRef.current, text) : null;
                         if (pasted && attachments) {
                           latestTextRef.current = text;

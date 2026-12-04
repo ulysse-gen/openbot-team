@@ -8,8 +8,19 @@ import type { DraftAttachment } from "@openbot/contracts/ipc";
 import type { ComposerPasteResult, ComposerSelection } from "@openbot/ui/features/conversation/ComposerEditor";
 import { DRAFT_THREAD_ID } from "@openbot/ui/features/conversation/threads/thread-types";
 import { currentText } from "@openbot/ui/text";
+import { createSignal, onCleanup } from "solid-js";
 import { actionToast } from "../../../action-toast";
-import { EMPTY_DRAFT, insertAtSelection, insertPastedText } from "../composer-draft";
+import { refuseUnsupportedSlash } from "../../../slash-input";
+import {
+  EMPTY_DRAFT,
+  insertAtSelection,
+  insertPastedText,
+  type RecoveredThreadDraft,
+  readLegacySendResolutions,
+  readRecoveredThreadDraftsStrict,
+  storeLegacySendResolution,
+  writeRecoveredThreadDrafts,
+} from "../composer-draft";
 import { threadDraftKey } from "../conversation-keys";
 import { conversationRuntime } from "../conversation-runtime";
 import type { ComposerDraft, ConversationProps, ConversationThreads } from "../conversation-types";
@@ -19,6 +30,17 @@ import { currentConversationTarget } from "./composer-store";
 const { t, errorMessage } = currentText();
 
 type Drafts = Record<string, ComposerDraft>;
+
+function recoveryIdentity(entry: RecoveredThreadDraft | undefined): string | undefined {
+  return entry?.pending ? (entry.pendingId ?? `legacy:${entry.editId}:${JSON.stringify(entry.pending)}`) : undefined;
+}
+
+const activeRecoveredSends = new Map<string, string>();
+const [activeSendRevision, setActiveSendRevision] = createSignal(0);
+function activeSend(key: string | undefined): boolean {
+  activeSendRevision();
+  return key !== undefined && activeRecoveredSends.has(key);
+}
 
 export interface ThreadComposerActionsDeps {
   props: ConversationProps;
@@ -31,6 +53,14 @@ export interface ThreadComposerActionsDeps {
 }
 
 export function createThreadComposerActions(deps: ThreadComposerActionsDeps) {
+  const [recoveryRevision, setRecoveryRevision] = createSignal(0);
+  const refreshRecovery = () => setRecoveryRevision((current) => current + 1);
+  window.addEventListener("storage", refreshRecovery);
+  window.addEventListener("openbot:thread-send-change", refreshRecovery);
+  onCleanup(() => {
+    window.removeEventListener("storage", refreshRecovery);
+    window.removeEventListener("openbot:thread-send-change", refreshRecovery);
+  });
   const imports = new Map<string, { key: string; ended: Promise<void>; end: () => void }>();
 
   function trackImport(requestId: string, key: string): void {
@@ -230,15 +260,17 @@ export function createThreadComposerActions(deps: ThreadComposerActionsDeps) {
     if (key) updateDraft(key, (current) => ({ ...current, replyToMessageId }));
   }
 
-  async function send(
+  async function sendUnlocked(
     threads: Pick<ConversationThreads, "onSend">,
     typed: string,
     key = openDraftKey(),
   ): Promise<boolean> {
     const target = currentConversationTarget(deps.props);
     await importsEnded(key);
+    if (key && deps.draftLocked?.(key)) return false;
     const images = key ? rowImages(key) : [];
     const typedText = key ? draft(key).text.trim() : typed;
+    if (refuseUnsupportedSlash(typedText)) return false;
     const text = typedText || images.map((image) => serializeAttachmentReference(image.name, image.id)).join(" ");
     if (!text) return false;
     const before = key ? draft(key).text : "";
@@ -246,28 +278,184 @@ export function createThreadComposerActions(deps: ThreadComposerActionsDeps) {
     const replyToMessageId = key && deps.props.threads?.acceptsReplies ? draft(key).replyToMessageId : null;
     const referenced = attachmentReferenceIds(text);
     for (const image of images) referenced.add(image.id);
-    const sent = await threads.onSend(
-      text,
-      attachments.filter((attachment) => referenced.has(attachment.id)).map((attachment) => attachment.id),
-      replyToMessageId,
-    );
-    if (!sent || !key) return sent;
-    const known = new Set(attachments.map((attachment) => attachment.id));
-    updateDraft(key, (current) => ({
-      ...current,
-      text: current.text.startsWith(before) ? current.text.slice(before.length).trimStart() : "",
-      attachments: current.attachments.filter((attachment) => !known.has(attachment.id)),
-      replyToMessageId: current.replyToMessageId === replyToMessageId ? null : current.replyToMessageId,
-    }));
-    if (target)
-      discard(
-        attachments.filter((attachment) => !referenced.has(attachment.id)),
-        target.serverId,
-      );
-    return sent;
+    let guarded = false;
+    let sendId: string | undefined;
+    if (key) {
+      try {
+        const recovered = readRecoveredThreadDraftsStrict();
+        const entry = recovered[key];
+        const identity = recoveryIdentity(entry);
+        const resolved = identity && readLegacySendResolutions(key).some((item) => item.identity === identity);
+        if (entry?.pending && !resolved) {
+          actionToast.error(t("composer.error.threadSendUnknown"));
+          return false;
+        }
+        if (entry) {
+          sendId = crypto.randomUUID();
+          recovered[key] = { ...entry, draft: EMPTY_DRAFT, pending: draft(key), pendingId: sendId };
+          writeRecoveredThreadDrafts(recovered);
+          guarded = true;
+          activeRecoveredSends.set(key, sendId);
+          setActiveSendRevision((value) => value + 1);
+          refreshRecovery();
+          updateDraft(key, () => EMPTY_DRAFT);
+        }
+      } catch {
+        if (sendId && activeRecoveredSends.get(key) === sendId) {
+          activeRecoveredSends.delete(key);
+          setActiveSendRevision((value) => value + 1);
+          refreshRecovery();
+        }
+        actionToast.error(t("composer.error.saveEditLocally"));
+        return false;
+      }
+    }
+    try {
+      let sent: boolean;
+      try {
+        sent = await threads.onSend(
+          text,
+          attachments.filter((attachment) => referenced.has(attachment.id)).map((attachment) => attachment.id),
+          replyToMessageId,
+        );
+      } catch (error) {
+        if (!guarded) throw error;
+        actionToast.error(t("composer.error.threadSendUnknown"));
+        return false;
+      }
+      if (guarded && key) {
+        if (!sent) {
+          actionToast.error(t("composer.error.threadSendUnknown"));
+          return false;
+        }
+        let completed = false;
+        try {
+          const recovered = readRecoveredThreadDraftsStrict();
+          const entry = recovered[key];
+          if (!entry?.pending || entry.pendingId !== sendId) return true;
+          const { pending: _pending, pendingId: _pendingId, ...resolved } = entry;
+          recovered[key] = resolved;
+          writeRecoveredThreadDrafts(recovered);
+          completed = true;
+          refreshRecovery();
+        } catch {
+          actionToast.error(t("composer.error.threadSendUnknown"));
+        }
+        if (completed && target)
+          discard(
+            attachments.filter((attachment) => !referenced.has(attachment.id)),
+            target.serverId,
+          );
+        return true;
+      }
+      if (!sent || !key) return sent;
+      const known = new Set(attachments.map((attachment) => attachment.id));
+      updateDraft(key, (current) => ({
+        ...current,
+        text: current.text.startsWith(before) ? current.text.slice(before.length).trimStart() : "",
+        attachments: current.attachments.filter((attachment) => !known.has(attachment.id)),
+        replyToMessageId: current.replyToMessageId === replyToMessageId ? null : current.replyToMessageId,
+      }));
+      if (target)
+        discard(
+          attachments.filter((attachment) => !referenced.has(attachment.id)),
+          target.serverId,
+        );
+      return sent;
+    } finally {
+      if (key && sendId && activeRecoveredSends.get(key) === sendId) {
+        activeRecoveredSends.delete(key);
+        setActiveSendRevision((value) => value + 1);
+        refreshRecovery();
+      }
+    }
+  }
+
+  async function send(
+    threads: Pick<ConversationThreads, "onSend">,
+    typed: string,
+    key = openDraftKey(),
+  ): Promise<boolean> {
+    if (!key) return sendUnlocked(threads, typed, key);
+    try {
+      if (!readRecoveredThreadDraftsStrict()[key]) return sendUnlocked(threads, typed, key);
+    } catch {
+      actionToast.error(t("composer.error.saveEditLocally"));
+      return false;
+    }
+    if (!navigator.locks) {
+      actionToast.error(t("composer.error.saveEditLocally"));
+      return false;
+    }
+    return navigator.locks.request(`openbot:thread-send:${key}`, { ifAvailable: true }, async (lock) => {
+      if (!lock) return false;
+      return sendUnlocked(threads, typed, key);
+    });
+  }
+
+  function sendResolved(key: string, identity: string): boolean {
+    return readLegacySendResolutions(key).some((item) => item.identity === identity);
+  }
+
+  async function resolvePendingSend(key: string, identity: string): Promise<boolean> {
+    if (!navigator.locks || activeSend(key)) return false;
+    try {
+      return await navigator.locks.request(`openbot:thread-send:${key}`, { ifAvailable: true }, (lock) => {
+        if (!lock || pendingIdentity(key) !== identity) return false;
+        const entry = readRecoveredThreadDraftsStrict()[key];
+        if (!entry?.pending || sendResolved(key, identity)) return false;
+        storeLegacySendResolution(key, identity, entry.pending);
+        refreshRecovery();
+        window.dispatchEvent(new Event("openbot:thread-send-change"));
+        return true;
+      });
+    } catch {
+      actionToast.error(t("composer.error.saveEditLocally"));
+      return false;
+    }
+  }
+
+  function archivedPendingSends(key: string | undefined): ComposerDraft[] {
+    recoveryRevision();
+    if (!key) return [];
+    try {
+      return readLegacySendResolutions(key).map((item) => item.pending);
+    } catch {
+      return [];
+    }
+  }
+
+  function pendingSend(key: string | undefined): ComposerDraft | undefined {
+    recoveryRevision();
+    deps.threadDrafts();
+    if (!key) return undefined;
+    try {
+      const entry = readRecoveredThreadDraftsStrict()[key];
+      const identity = recoveryIdentity(entry);
+      return identity && sendResolved(key, identity) ? undefined : entry?.pending;
+    } catch {
+      return undefined;
+    }
+  }
+
+  function pendingIdentity(key: string | undefined): string | undefined {
+    recoveryRevision();
+    deps.threadDrafts();
+    if (!key) return undefined;
+    try {
+      const entry = readRecoveredThreadDraftsStrict()[key];
+      return recoveryIdentity(entry);
+    } catch {
+      return undefined;
+    }
   }
 
   return {
+    pendingSend,
+    pendingIdentity,
+    activeSend,
+    resolvePendingSend,
+    archivedPendingSends,
     openDraftKey,
     sideDraftKey,
     draft,

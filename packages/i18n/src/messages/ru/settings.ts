@@ -137,6 +137,11 @@ export const messages = {
   "settings.compactMessageActions.title": "Компактные действия с сообщениями",
   "settings.compactMessageActions.description":
     "Показывает «Реакция», «Ответить» и «Ещё» рядом с сообщением, а время — между сообщениями. Если выключено, все действия и время показываются под каждым сообщением.",
+  "settings.slashCommandAutoConfirm.title": "Пропускать подтверждения команд с косой чертой",
+  "settings.slashCommandAutoConfirm.description":
+    "Выполнять /clear и /newchat без вопроса. /clear удаляет чат, /newchat начинает новый.",
+  "settings.slashCommandAutoConfirm.disableFailed":
+    "Автоматические команды пока выключены, но сохранённый выбор может вернуться после перезапуска.",
   "settings.busyMessage.title": "Направлять агентов, пока они работают",
   "settings.busyMessage.description":
     "Новые сообщения присоединяются к текущей работе агента, а не встают в очередь. У агентов, которые этого не поддерживают, они ждут в очереди.",
@@ -992,4 +997,7 @@ export const messages = {
   "settings.profile.extensionSignIn.snoozedOff": "Скрыты, пока вы не включите их снова.",
   "settings.profile.extensionSignIn.turnOn": "Включить снова",
   "settings.profile.extensionSignIn.failed": "Не удалось снова включить запросы на вход.",
+  "settings.slashCommandRunOnClick.title": "Выполнять команды по щелчку",
+  "settings.slashCommandRunOnClick.description":
+    "Щелчок по команде выполняет её. Если выключено, щелчок только вставляет её в поле сообщения.",
 } as const satisfies PartialTranslation<typeof source>;

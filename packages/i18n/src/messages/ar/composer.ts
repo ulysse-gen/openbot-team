@@ -141,6 +141,8 @@ export const messages = {
   "composer.error.holdQueued": "تعذّر تعليق الرسالة في قائمة الانتظار لتعديلها.",
   "composer.error.cancelEdit": "تعذّر إلغاء تعديل قائمة الانتظار. حاول مرة أخرى.",
   "composer.error.updateQueued": "تعذّر تحديث الرسالة في قائمة الانتظار. حاول مرة أخرى.",
+  "composer.error.commandFailed": "تعذّر تنفيذ الأمر. حاول مرة أخرى.",
+  "composer.slash.unavailable": "هذا الأمر غير متوفر حاليًا.",
   "composer.queueEdit.received": "تلقى الوكيل هذه الرسالة بالفعل، لذا انتهى تعديلك.",
   "composer.queueEdit.receivedKept":
     "تلقى الوكيل هذه الرسالة بالفعل، لذا انتهى تعديلك. لا تزال تغييراتك في مربع الرسالة.",
@@ -203,4 +205,14 @@ export const messages = {
   "composer.token.thread": "السلسلة {name}",
   "composer.token.unavailableTab": "علامة تبويب المتصفح المغلقة {name}",
   "composer.token.unavailableThread": "السلسلة غير المتاحة {name}",
+  "composer.slash.listLabel": "الأوامر",
+  "composer.slash.noMatch": "لا يوجد أمر مطابق",
+  "composer.slash.command.clear": "حذف سجل المحادثة",
+  "composer.slash.command.newchat": "بدء محادثة جديدة",
+  "composer.slash.command.compact": "ضغط السياق",
+  "composer.slash.choose": "اختر أمرًا. لم تُرسل مسودتك.",
+  "composer.slash.unknown": "هذا ليس أمرًا. لم تُرسل مسودتك.",
+  "composer.slash.unsupported": "الأوامر لا تعمل هنا. لم تُرسل مسودتك.",
+  "composer.slash.blockedContent": "أزل المرفقات والرد قبل تشغيل أمر.",
+  "composer.slash.spoken": "لا يمكن للنص المُملى تشغيل أمر. اكتب الأمر.",
 } as const satisfies PartialTranslation<typeof source>;

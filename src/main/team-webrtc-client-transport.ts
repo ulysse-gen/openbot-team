@@ -34,9 +34,11 @@ import {
 } from "@openbot/contracts/team-protocol/v2";
 import { decodeTeamProtocolV8CurrentEvent } from "@openbot/contracts/team-protocol/v8-webrtc-adapter";
 import { TEAM_PROTOCOL_V9 } from "@openbot/contracts/team-protocol/v9";
-import { encodeTeamProtocolV9WebRtcHttpRequest } from "@openbot/contracts/team-protocol/v9-webrtc-adapter";
 import { TEAM_PROTOCOL_V10 } from "@openbot/contracts/team-protocol/v10";
-import { decodeTeamProtocolV10WebRtcHttpResponse } from "@openbot/contracts/team-protocol/v10-webrtc-adapter";
+import {
+  decodeTeamProtocolV10WebRtcHttpResponse,
+  encodeTeamProtocolV10WebRtcHttpRequest,
+} from "@openbot/contracts/team-protocol/v10-webrtc-adapter";
 import { WORKFLOW_SPOT_CONTROL, type WorkflowSpotControl } from "@openbot/contracts/team-protocol/workflow-presence-v1";
 import { sourceText } from "@openbot/i18n/source";
 import { remoteWorkspaceReadTimeout, startRemoteRequestDeadline } from "@openbot/team-client/remote-recovery";
@@ -616,7 +618,7 @@ export class TeamWebRtcClientTransport extends EventEmitter<TeamWebRtcClientTran
                       providerManyAccounts: true,
                       providerManyAccountsV2: true,
                     })
-                  : encodeTeamProtocolV9WebRtcHttpRequest(method, path, init.body, {
+                  : encodeTeamProtocolV10WebRtcHttpRequest(method, path, init.body, {
                       ...(init.preserveSemanticTags === undefined
                         ? {}
                         : { preserveSemanticTags: init.preserveSemanticTags }),

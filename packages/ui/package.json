@@ -581,6 +581,8 @@
     "./features/import/agent-import.css": "./src/features/import/agent-import.css",
     "./features/transfer/instance-transfer.css": "./src/features/transfer/instance-transfer.css",
     "./features/conversation/AgentSessionSettings": "./src/features/conversation/AgentSessionSettings.tsx",
+    "./features/conversation/AgentDeleteHistoryDialog": "./src/features/conversation/AgentDeleteHistoryDialog.tsx",
+    "./features/conversation/AgentNewChatDialog": "./src/features/conversation/AgentNewChatDialog.tsx",
     "./features/conversation/AgentSettingsPanel": "./src/features/conversation/AgentSettingsPanel.tsx",
     "./features/conversation/AgentSettingsUnavailable": "./src/features/conversation/AgentSettingsUnavailable.tsx",
     "./features/crm/CrmView": "./src/features/crm/CrmView.tsx",

@@ -47,6 +47,7 @@ interface VoiceSubmitHooks {
     draftOverride?: ComposerDraft,
     targetOverride?: ConversationTarget,
     submittedSnapshot?: ComposerDraft,
+    dictated?: boolean,
   ) => Promise<boolean>;
   restoreTranscript: (target: ConversationTarget, transcript: string) => void;
 }
@@ -93,6 +94,7 @@ export interface VoiceStoreDeps {
   setVoiceLevels: (levels: number[]) => void;
   drafts: () => Record<string, ComposerDraft>;
   setDrafts: (update: (current: Record<string, ComposerDraft>) => Record<string, ComposerDraft>) => void;
+  onDictatedDraft?: (target: ConversationTarget, text: string) => void;
   setConversationErrors: (update: (current: Record<string, string>) => Record<string, string>) => void;
   setComposerError: (error: string | null, targetOverride?: ConversationTarget) => void;
   setComposerFocusRequest: (update: (current: number) => number) => void;
@@ -452,7 +454,7 @@ export function createVoiceStore(deps: VoiceStoreDeps) {
             submitRequest.draft,
           );
         } else {
-          delivered = await deps.hooks.submit(transcribedDraft, target, submitRequest.draft);
+          delivered = await deps.hooks.submit(transcribedDraft, target, submitRequest.draft, true);
         }
         if (!delivered) {
           if (spokenReply) forgetDictatedMessage(target);
@@ -462,6 +464,7 @@ export function createVoiceStore(deps: VoiceStoreDeps) {
         if (spokenReply) noteDictatedMessage(recordingTarget, result.text, inChannel(targetAgentId));
         const key = composerDraftKey(recordingTarget);
         deps.setDrafts((current) => ({ ...current, [key]: transcribedDraft }));
+        deps.onDictatedDraft?.(recordingTarget, transcribedDraft.text);
         if (notice) deps.setVoiceStopNotice?.(recordingTarget, notice);
         if (
           conversationOwnerId(deps.props) === targetAgentId &&

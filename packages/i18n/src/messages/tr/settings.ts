@@ -138,6 +138,11 @@ export const messages = {
   "settings.compactMessageActions.title": "Kompakt mesaj işlemleri",
   "settings.compactMessageActions.description":
     "Bir mesajın yanında Tepki ver, Yanıtla ve Daha fazla seçeneklerini, mesajların arasında da saati gösterir. Kapalıyken tüm işlemler ve saat her mesajın altında görünür.",
+  "settings.slashCommandAutoConfirm.title": "Eğik çizgi komut onaylarını atla",
+  "settings.slashCommandAutoConfirm.description":
+    "/clear ve /newchat komutlarını sormadan çalıştırır. /clear sohbeti siler, /newchat yeni bir sohbet başlatır.",
+  "settings.slashCommandAutoConfirm.disableFailed":
+    "Otomatik komutlar şimdilik kapalı, ancak kaydedilen seçim yeniden başlatmadan sonra geri gelebilir.",
   "settings.busyMessage.title": "Ajanları çalışırken yönlendir",
   "settings.busyMessage.description":
     "Yeni mesajlar kuyruğa değil, ajanın mevcut işine eklenir. Bunu desteklemeyen ajanlarda kuyrukta bekler.",
@@ -948,4 +953,7 @@ export const messages = {
   "settings.profile.extensionSignIn.snoozedOff": "Siz tekrar açana kadar gizli.",
   "settings.profile.extensionSignIn.turnOn": "Tekrar aç",
   "settings.profile.extensionSignIn.failed": "Oturum açma istekleri tekrar açılamadı.",
+  "settings.slashCommandRunOnClick.title": "Komutları tıklayınca çalıştır",
+  "settings.slashCommandRunOnClick.description":
+    "Bir komuta tıklamak onu çalıştırır. Kapalıyken yalnızca mesaj kutusuna koyar.",
 } as const satisfies PartialTranslation<typeof source>;

@@ -69,6 +69,14 @@ export const navItems: ReadonlyArray<SettingsNavItem> = [
         titleKey: "settings.compactMessageActions.title",
         descriptionKey: "settings.compactMessageActions.description",
       },
+      {
+        titleKey: "settings.slashCommandAutoConfirm.title",
+        descriptionKey: "settings.slashCommandAutoConfirm.description",
+      },
+      {
+        titleKey: "settings.slashCommandRunOnClick.title",
+        descriptionKey: "settings.slashCommandRunOnClick.description",
+      },
       { titleKey: "settings.externalLinks.title", descriptionKey: "settings.externalLinks.description" },
       { titleKey: "settings.analytics.title", descriptionKey: "settings.analytics.description" },
     ],

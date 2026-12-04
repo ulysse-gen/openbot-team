@@ -143,6 +143,8 @@ export const messages = {
   "composer.error.holdQueued": "Kuyruktaki mesaj düzenleme için bekletilemedi.",
   "composer.error.cancelEdit": "Kuyruk düzenlemesi iptal edilemedi. Tekrar deneyin.",
   "composer.error.updateQueued": "Kuyruktaki mesaj güncellenemedi. Tekrar deneyin.",
+  "composer.error.commandFailed": "Komut çalıştırılamadı. Lütfen yeniden deneyin.",
+  "composer.slash.unavailable": "Bu komut şu anda kullanılamıyor.",
   "composer.queueEdit.received": "Ajan bu mesajı zaten aldı, bu yüzden düzenlemeniz sona erdi.",
   "composer.queueEdit.receivedKept":
     "Ajan bu mesajı zaten aldı, bu yüzden düzenlemeniz sona erdi. Değişiklikleriniz hâlâ mesaj kutusunda.",
@@ -206,4 +208,14 @@ export const messages = {
   "composer.token.thread": "Mesaj dizisi {name}",
   "composer.token.unavailableTab": "Kapalı tarayıcı sekmesi {name}",
   "composer.token.unavailableThread": "Kullanılamayan mesaj dizisi {name}",
+  "composer.slash.listLabel": "Komutlar",
+  "composer.slash.noMatch": "Eşleşen komut yok",
+  "composer.slash.command.clear": "Sohbet geçmişini sil",
+  "composer.slash.command.newchat": "Yeni sohbet başlat",
+  "composer.slash.command.compact": "Bağlamı sıkıştır",
+  "composer.slash.choose": "Bir komut seçin. Taslağınız gönderilmedi.",
+  "composer.slash.unknown": "Bu bir komut değil. Taslağınız gönderilmedi.",
+  "composer.slash.unsupported": "Komutlar burada çalışmaz. Taslağınız gönderilmedi.",
+  "composer.slash.blockedContent": "Komut çalıştırmadan önce ekleri ve yanıtı kaldırın.",
+  "composer.slash.spoken": "Yazdırılan konuşma komut çalıştıramaz. Komutu yazın.",
 } as const satisfies PartialTranslation<typeof source>;

@@ -129,6 +129,9 @@ export const messages = {
   "settings.compactMessageActions.title": "紧凑的消息操作",
   "settings.compactMessageActions.description":
     "在消息旁显示“回应”“回复”和“更多”，并在消息之间显示时间。关闭后，所有操作和时间都显示在每条消息下方。",
+  "settings.slashCommandAutoConfirm.title": "跳过斜杠命令确认",
+  "settings.slashCommandAutoConfirm.description": "直接运行 /clear 和 /newchat。/clear 删除聊天，/newchat 开始新聊天。",
+  "settings.slashCommandAutoConfirm.disableFailed": "自动命令目前已关闭，但重启后可能会恢复已保存的选择。",
   "settings.busyMessage.title": "助手工作时的消息处理方式",
   "settings.busyMessage.description":
     "新消息会并入助手当前的工作，而不是进入队列。不支持此功能的助手会让消息在队列中等待。",
@@ -888,4 +891,6 @@ export const messages = {
   "settings.profile.extensionSignIn.snoozedOff": "隐藏，直到你重新开启。",
   "settings.profile.extensionSignIn.turnOn": "重新开启",
   "settings.profile.extensionSignIn.failed": "无法重新开启登录请求。",
+  "settings.slashCommandRunOnClick.title": "点击即运行斜杠命令",
+  "settings.slashCommandRunOnClick.description": "点击命令即运行。关闭时，点击只会将其放入消息框。",
 } as const satisfies PartialTranslation<typeof source>;

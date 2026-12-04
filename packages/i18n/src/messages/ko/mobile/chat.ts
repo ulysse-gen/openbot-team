@@ -211,6 +211,8 @@ export const messages = {
   "mobile.chat.composer.cancelReply": "답장 취소",
   "mobile.chat.composer.messageAgent": "{name}에게 메시지 보내기",
   "mobile.chat.composer.pasteFailed": "붙여넣은 텍스트를 첨부할 수 없어요",
+  "mobile.chat.composer.commandFailed": "명령을 실행하지 못했습니다. 다시 시도해 주세요.",
+  "mobile.chat.slash.unavailable": "이 명령은 지금 사용할 수 없습니다.",
   "mobile.chat.voice.listening": "듣는 중…",
   "mobile.chat.liveVoice.start": "음성 대화 시작",
   "mobile.chat.liveVoice.status": "{name} · {phase}",

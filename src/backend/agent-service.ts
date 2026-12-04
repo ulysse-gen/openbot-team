@@ -7321,6 +7321,19 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     }
   });
 
+  reconcileQueuedSave(
+    agentId: string,
+    input: import("@openbot/contracts/team-protocol/queue-edit-v1").QueueSaveReconcileInput,
+  ) {
+    return this.#queue
+      .reconcile(agentId, input)
+      .pipe(
+        Effect.mapError(
+          (failure) => new AgentLifecycleFailed({ operation: "reconcileQueuedSave", cause: failure.cause }),
+        ),
+      );
+  }
+
   editQueuedMessage(
     agentId: string,
     input: QueueEditRequest,

@@ -139,6 +139,11 @@ export const messages = {
   "settings.compactMessageActions.title": "Compacte berichtacties",
   "settings.compactMessageActions.description":
     "Toont Reageren, Beantwoorden en Meer naast een bericht, en de tijd tussen berichten. Als dit uit staat, staan alle acties en de tijd onder elk bericht.",
+  "settings.slashCommandAutoConfirm.title": "Bevestiging van slash-opdrachten overslaan",
+  "settings.slashCommandAutoConfirm.description":
+    "Voert /clear en /newchat uit zonder te vragen. /clear verwijdert de chat en /newchat start een nieuwe.",
+  "settings.slashCommandAutoConfirm.disableFailed":
+    "Automatische opdrachten staan nu uit, maar de opgeslagen keuze kan na opnieuw opstarten terugkomen.",
   "settings.busyMessage.title": "Stuur agents bij terwijl ze werken",
   "settings.busyMessage.description":
     "Nieuwe berichten gaan naar het huidige werk van de agent, niet naar de wachtrij. Bij agents die dit niet kunnen, wachten ze in de wachtrij.",
@@ -942,4 +947,7 @@ export const messages = {
   "settings.profile.extensionSignIn.snoozedOff": "Verborgen tot je ze weer aanzet.",
   "settings.profile.extensionSignIn.turnOn": "Weer aanzetten",
   "settings.profile.extensionSignIn.failed": "Kan inlogverzoeken niet weer aanzetten.",
+  "settings.slashCommandRunOnClick.title": "Opdrachten uitvoeren bij klikken",
+  "settings.slashCommandRunOnClick.description":
+    "Klikken op een opdracht voert die uit. Staat dit uit, dan komt die alleen in het berichtveld.",
 } as const satisfies PartialTranslation<typeof source>;

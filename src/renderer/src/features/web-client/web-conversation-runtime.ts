@@ -383,6 +383,10 @@ export function createWebConversationRuntime(
       },
       discardDraftAttachment: (id) => remote.discard(id),
       downloadAttachments: unavailable,
+      reconcileQueuedSave: async (input, serverId) => {
+        if (serverId !== hostId()) throw new Error(currentText().t("webClient.error.hostChanged"));
+        return remote.reconcileQueuedSave(input);
+      },
       editQueuedMessage: async (input, serverId) => {
         if (serverId !== hostId()) throw new Error(currentText().t("webClient.error.hostChanged"));
         return remote.editQueue(input);

@@ -14,8 +14,21 @@ import {
   LOCAL_SERVER_ID,
   type QueueDelivery,
 } from "@openbot/contracts/ipc";
+import {
+  isSlashInput,
+  resolveSlashSubmission,
+  type SlashCommandRegistry,
+  type SlashRefusal,
+} from "@openbot/contracts/slash-commands";
 import { TEAM_MESSAGE_CLIENT_ID_CAPABILITY } from "@openbot/contracts/team-protocol/current";
-import { isQueueEditRejected, TEAM_QUEUE_EDIT_CAPABILITY } from "@openbot/contracts/team-protocol/queue-edit-v1";
+import {
+  isQueueEditRejected,
+  type QueueEditRequest,
+  queueRecoveryEditId,
+  TEAM_QUEUE_EDIT_CAPABILITY,
+  TEAM_QUEUE_RECONCILE_CAPABILITY,
+} from "@openbot/contracts/team-protocol/queue-edit-v1";
+import { toast } from "@openbot/ui";
 import type { QuestionPromptComposerAnswer } from "@openbot/ui/components/QuestionPromptBubble";
 import {
   type ComposerPasteResult,
@@ -40,6 +53,7 @@ import {
 import { composerDraftKey } from "../conversation-keys";
 import { conversationRuntime } from "../conversation-runtime";
 import type { ComposerDraft, ConversationProps, ConversationTarget } from "../conversation-types";
+import { SLASH_REFUSAL_TEXT } from "../slash-commands";
 import { conversationOwnerId } from "./composer-store";
 import type { PendingSend, PendingSendStore } from "./pending-send-store";
 
@@ -163,6 +177,8 @@ export interface ComposerActionsDeps {
   persistQueueEdit: boolean;
   promptComposerAnswer: () => QuestionPromptComposerAnswer | undefined;
   holdForUnsavedKey: (resend: () => void) => boolean;
+  slashCommands?: () => SlashCommandRegistry<ConversationTarget>;
+  dictatedDraftText?: (target: ConversationTarget) => string | undefined;
 }
 
 export async function importPastedFiles(
@@ -491,6 +507,13 @@ export function createComposerActions(deps: ComposerActionsDeps) {
 
   async function cancelQueuedMessageEdit() {
     if (deps.submitting()) return false;
+    const pending = deps.editingPendingSave();
+    if (pending?.action === "save" && isSlashInput(pending.text)) {
+      const agentId = deps.editingAgentId() ?? deps.props.agent?.id;
+      const serverId = deps.editingServerId() ?? deps.props.server?.id ?? "local";
+      if (agentId) deps.setComposerError(t("composer.error.recoveryUnavailable"), { agentId, serverId });
+      return refuseSlash("unsupported");
+    }
     const agentId = deps.editingAgentId() ?? deps.props.agent?.id;
     const serverId = deps.editingServerId() ?? deps.props.server?.id ?? "local";
     const target = agentId ? { agentId, serverId } : undefined;
@@ -589,6 +612,55 @@ export function createComposerActions(deps: ComposerActionsDeps) {
     deps.setEditingOriginalAttachmentIds([]);
   }
 
+  async function recoverSlashQueueSave(
+    agentId: string,
+    serverId: string,
+    draft: ComposerDraft,
+    pending: Extract<QueueEditRequest, { action: "save" }>,
+  ): Promise<false> {
+    const target = { agentId, serverId };
+    const replacementEditId = queueRecoveryEditId(pending.editId);
+    if (
+      !replacementEditId ||
+      (deps.props.server?.kind === "remote" &&
+        !deps.props.server.compatibility?.capabilities.includes(TEAM_QUEUE_RECONCILE_CAPABILITY))
+    ) {
+      deps.setComposerError(t("composer.error.recoveryUnavailable"), target);
+      return false;
+    }
+    deps.setSubmitting(true);
+    try {
+      const outcome = await conversationRuntime(deps.props).agent.reconcileQueuedSave(
+        { agentId, ...pending, replacementEditId },
+        serverId,
+      );
+      if (outcome === "applied") {
+        endQueuedMessageEdit(null);
+      } else if (outcome === "reopened") {
+        storeQueueEdit({
+          agentId,
+          serverId,
+          deliveryId: pending.deliveryId,
+          editId: replacementEditId,
+          originalAttachmentIds: deps.editingOriginalAttachmentIds(),
+          backup: deps.editingDraftBackup() ?? EMPTY_DRAFT,
+          draft,
+        });
+        deps.setEditingPendingSave(null);
+        deps.setEditingEditId(replacementEditId);
+        deps.setComposerError(t("composer.error.recoveryReady"), target);
+        deps.setComposerFocusRequest((current) => current + 1);
+      } else {
+        deps.setComposerError(t("composer.error.recoveryUnavailable"), target);
+      }
+    } catch (error) {
+      deps.setComposerError(errorMessage(error, t("composer.error.recoveryUnavailable")), target, error);
+    } finally {
+      deps.setSubmitting(false);
+    }
+    return false;
+  }
+
   async function saveQueuedMessageEdit(
     draftOverride?: ComposerDraft,
     target?: ConversationTarget & { deliveryId: string; originalAttachmentIds: string[] },
@@ -633,6 +705,11 @@ export function createComposerActions(deps: ComposerActionsDeps) {
         .filter((attachment) => !originalAttachmentIds.has(attachment.id))
         .map((attachment) => attachment.id);
       if (!text.trim() && keepAttachmentIds.length === 0 && attachmentDraftIds.length === 0) return false;
+    }
+    if (isSlashInput(text)) {
+      if (hasPending && storedPending?.action === "save")
+        return recoverSlashQueueSave(agentId, serverId, draft, storedPending);
+      return refuseSlash("unsupported");
     }
 
     stopTeamTyping();
@@ -779,6 +856,67 @@ export function createComposerActions(deps: ComposerActionsDeps) {
     return !deps.currentEditingDeliveryId() && Boolean(promptAnswerFor(deps.currentDraft(), deps.currentTarget()));
   }
 
+  const runningCommands = new Set<string>();
+
+  function refuseSlash(reason: SlashRefusal): false {
+    toast.info(t(SLASH_REFUSAL_TEXT[reason]), { id: "composer-slash-refused" });
+    return false;
+  }
+
+  function slashDraftDictated(draft: ComposerDraft, target: ConversationTarget): boolean {
+    return deps.dictatedDraftText?.(target) === draft.text;
+  }
+
+  function slashPickerAvailable(): boolean {
+    const target = deps.currentTarget();
+    if (!target || deps.props.channel || deps.currentEditingDeliveryId()) return false;
+    return !slashDraftDictated(deps.currentDraft(), target);
+  }
+
+  async function submitSlashDraft(
+    draft: ComposerDraft,
+    target: ConversationTarget | undefined,
+    spoken: boolean,
+    typed: string = draft.text,
+  ): Promise<boolean> {
+    const submission = resolveSlashSubmission(deps.slashCommands?.() ?? [], draft.text, {
+      supported: Boolean(target) && !deps.props.channel,
+      spoken,
+      hasContent: draft.attachments.length > 0 || Boolean(draft.replyToMessageId),
+    });
+    if (submission.kind === "refused") return refuseSlash(submission.reason);
+    if (!target || deps.submitting()) return false;
+    const key = composerDraftKey(target);
+    if (runningCommands.has(key)) return false;
+    runningCommands.add(key);
+    deps.setComposerError(null, target);
+    deps.clearConversationError(target);
+    try {
+      const accepted = submission.command.run({ target });
+      if (!(typeof accepted === "boolean" ? accepted : await accepted)) return false;
+    } catch (error) {
+      deps.setComposerError(errorMessage(error, t("composer.error.commandFailed")), target, error);
+      return false;
+    } finally {
+      runningCommands.delete(key);
+    }
+    stopTeamTyping();
+    deps.setDrafts((current) =>
+      current[key]?.text === typed ? { ...current, [key]: { ...current[key], text: "" } } : current,
+    );
+    return true;
+  }
+
+  function runPickedSlashCommand(name: string): void {
+    if (deps.attachmentBusy() || deps.uploadFailed() || deps.voicePhase() !== "idle" || !deps.agentReady()) return;
+    if (deps.currentEditingDeliveryId()) {
+      refuseSlash("unsupported");
+      return;
+    }
+    const draft = copyComposerDraft(deps.currentDraft());
+    void submitSlashDraft({ ...draft, text: `/${name}` }, deps.currentTarget(), false, draft.text);
+  }
+
   async function submitMessage(
     draftOverride?: ComposerDraft,
     targetOverride?: ConversationTarget,
@@ -786,6 +924,7 @@ export function createComposerActions(deps: ComposerActionsDeps) {
     voice?: VoiceSend,
     steer = false,
     keyChoiceMade = false,
+    dictated = false,
   ): Promise<boolean> {
     if (deps.attachmentBusy(targetOverride)) return false;
     if (!draftOverride && deps.currentEditingDeliveryId()) {
@@ -794,6 +933,10 @@ export function createComposerActions(deps: ComposerActionsDeps) {
     const agentId = targetOverride?.agentId ?? conversationOwnerId(deps.props);
     const target = targetOverride ?? (agentId ? { agentId, serverId: deps.props.server?.id ?? "local" } : undefined);
     const draft = copyComposerDraft(draftOverride ?? deps.currentDraft());
+    if (isSlashInput(draft.text)) {
+      const spoken = Boolean(voice) || dictated || (target !== undefined && slashDraftDictated(draft, target));
+      return submitSlashDraft(draft, target, spoken);
+    }
     const text = expandComposerMentions(draft.text);
     const promptAnswer = promptAnswerFor(draft, target);
     if (promptAnswer && target) {
@@ -823,7 +966,7 @@ export function createComposerActions(deps: ComposerActionsDeps) {
       !keyChoiceMade &&
       !voice &&
       targetShown(target) &&
-      deps.holdForUnsavedKey(() => void submitMessage(undefined, undefined, undefined, undefined, steer, true))
+      deps.holdForUnsavedKey(() => void submitMessage(undefined, undefined, undefined, voice, steer, true, dictated))
     )
       return false;
     stopTeamTyping();
@@ -1041,6 +1184,8 @@ export function createComposerActions(deps: ComposerActionsDeps) {
     reorderPresentedQueue,
     submitMessage,
     submitComposer,
+    runPickedSlashCommand,
+    slashPickerAvailable,
     submitComposerWithContext,
     steerComposer,
     composerAnswersPrompt,

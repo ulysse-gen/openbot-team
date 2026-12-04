@@ -212,6 +212,8 @@ export const messages = {
   "mobile.chat.composer.cancelReply": "Yanıtı iptal et",
   "mobile.chat.composer.messageAgent": "{name} ajanına mesaj gönder",
   "mobile.chat.composer.pasteFailed": "Yapıştırılan metin eklenemedi",
+  "mobile.chat.composer.commandFailed": "Komut çalıştırılamadı. Lütfen yeniden deneyin.",
+  "mobile.chat.slash.unavailable": "Bu komut şu anda kullanılamıyor.",
   "mobile.chat.voice.listening": "Dinleniyor…",
   "mobile.chat.liveVoice.start": "Sesli konuşma başlat",
   "mobile.chat.liveVoice.status": "{name} · {phase}",

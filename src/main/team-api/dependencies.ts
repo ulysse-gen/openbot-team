@@ -193,6 +193,7 @@ type TeamApiAgentMethods = Pick<
   | "steerQueuedMessage"
   | "updateQueuedMessage"
   | "editQueuedMessage"
+  | "reconcileQueuedSave"
   | "reorderQueue"
   | "interrupt"
   | "clearAgentContext"

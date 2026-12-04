@@ -247,6 +247,11 @@ import {
   PROVIDER_MODEL_SOURCE_CAPABILITY,
   PROVIDER_MODEL_SOURCE_ROUTES,
 } from "@openbot/contracts/team-protocol/provider-model-source-v1";
+import {
+  decodeQueueSaveReconcileOutcome,
+  type QueueSaveReconcileInput,
+  type QueueSaveReconcileOutcome,
+} from "@openbot/contracts/team-protocol/queue-edit-v1";
 import { ROUTINES_ONCE_CAPABILITY } from "@openbot/contracts/team-protocol/routines-once-v1";
 import {
   decodeServerSafeModeReason,
@@ -470,6 +475,7 @@ export interface WebWorkspaceRuntime {
   queue(agentId: string): Promise<QueueSnapshot>;
   activeQueues(agentIds: string[]): Promise<AgentActiveQueues>;
   editQueue(input: EditQueuedMessageInput): Promise<QueueSnapshot>;
+  reconcileQueuedSave(input: QueueSaveReconcileInput & { agentId: string }): Promise<QueueSaveReconcileOutcome>;
   cancelQueued(input: CancelQueuedMessageInput): Promise<void>;
   steerQueued(input: SteerQueuedMessageInput): Promise<void>;
   updateQueued(input: UpdateQueuedMessageInput): Promise<void>;
@@ -1785,6 +1791,8 @@ export function createWebWorkspaceRuntime(
       syncedRead((state) => state.queue(id)) ??
       teamApi("GET", TEAM_API_ROUTES.agent.queue(id), (value) => queueSnapshot(id, value)),
     activeQueues: (agentIds) => teamApi("POST", AGENT_ACTIVE_QUEUES_ROUTES.list, decodeAgentActiveQueues, { agentIds }),
+    reconcileQueuedSave: ({ agentId, ...input }) =>
+      teamApi("POST", TEAM_API_ROUTES.agent.queueReconcile(agentId), decodeQueueSaveReconcileOutcome, input),
     editQueue: ({ agentId, ...edit }) =>
       teamApi("POST", TEAM_API_ROUTES.agent.queueEdit(agentId), (value) => queueSnapshot(agentId, value), edit),
     cancelQueued: (input) =>

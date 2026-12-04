@@ -140,6 +140,11 @@ export const messages = {
   "settings.compactMessageActions.title": "Acciones de mensaje compactas",
   "settings.compactMessageActions.description":
     "Muestra Reaccionar, Responder y Más junto a un mensaje, y la hora entre los mensajes. Si está desactivado, todas las acciones y la hora se muestran debajo de cada mensaje.",
+  "settings.slashCommandAutoConfirm.title": "Omitir confirmaciones de comandos con barra",
+  "settings.slashCommandAutoConfirm.description":
+    "Ejecuta /clear y /newchat sin preguntar. /clear borra el chat y /newchat inicia uno nuevo.",
+  "settings.slashCommandAutoConfirm.disableFailed":
+    "Los comandos automáticos quedan desactivados por ahora, pero la opción guardada puede volver tras reiniciar.",
   "settings.busyMessage.title": "Orientar a los agentes mientras trabajan",
   "settings.busyMessage.description":
     "Los mensajes nuevos se incorporan al trabajo actual del agente, no a la cola. Con los agentes que no lo admiten, esperan en la cola.",
@@ -955,4 +960,7 @@ export const messages = {
   "settings.profile.extensionSignIn.snoozedOff": "Ocultas hasta que las vuelvas a activar.",
   "settings.profile.extensionSignIn.turnOn": "Volver a activar",
   "settings.profile.extensionSignIn.failed": "No se pudieron volver a activar las solicitudes de inicio de sesión.",
+  "settings.slashCommandRunOnClick.title": "Ejecutar comandos con un clic",
+  "settings.slashCommandRunOnClick.description":
+    "Un clic en un comando lo ejecuta. Si está desactivado, el clic solo lo pone en el cuadro de mensaje.",
 } as const satisfies PartialTranslation<typeof source>;

@@ -134,6 +134,11 @@ export const messages = defineMessages("settings", {
   "settings.compactMessageActions.title": "Compact message actions",
   "settings.compactMessageActions.description":
     "Show React, Reply and More beside a message, and the time between messages. When this is off, every action and the time show under each message.",
+  "settings.slashCommandAutoConfirm.title": "Skip slash command confirmations",
+  "settings.slashCommandAutoConfirm.description":
+    "Run /clear and /newchat without asking. /clear deletes the chat and /newchat starts a new chat.",
+  "settings.slashCommandAutoConfirm.disableFailed":
+    "Automatic commands are off for now, but the saved choice may return after restart.",
   "settings.busyMessage.title": "Steer agents while they work",
   "settings.busyMessage.description":
     "New messages join the agent’s current work, not the queue. Agents that cannot do this keep new messages in the queue.",
@@ -980,4 +985,7 @@ export const messages = defineMessages("settings", {
   "settings.profile.extensionSignIn.snoozedOff": "Hidden until you turn them back on.",
   "settings.profile.extensionSignIn.turnOn": "Turn back on",
   "settings.profile.extensionSignIn.failed": "Could not turn sign-in requests back on.",
+  "settings.slashCommandRunOnClick.title": "Run slash commands on click",
+  "settings.slashCommandRunOnClick.description":
+    "A click on a command runs it. When this is off, a click only puts it in the message box.",
 });

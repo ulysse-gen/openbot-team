@@ -192,6 +192,7 @@ export interface AgentThreadViewProps {
   browserTabs?: ComposerBrowserTab[] | undefined;
   threads?: ComposerThread[] | undefined;
   onOpenTag?: ((kind: "tab" | "thread", id: string) => void) | undefined;
+  recoveryNotice?: JSX.Element | undefined;
   draft: string;
   draftAttachments?: DraftAttachment[] | undefined;
   rowAttachments?: readonly DraftAttachment[] | undefined;
@@ -1046,6 +1047,7 @@ export function AgentThreadView(props: AgentThreadViewProps) {
       </section>
       <div class="composer-wrap">
         <div class="composer-stack">
+          <ComposerStackCard when={props.recoveryNotice}>{(notice) => notice()}</ComposerStackCard>
           <ComposerStackCard when={failed()}>
             {(task) => {
               const shown = () => failure(task().error);

@@ -20,6 +20,11 @@ export function applyDictationResult(
   return { committed: text ? [...transcript.committed, text] : transcript.committed, interim: "" };
 }
 
+export function dictatedOriginAfterWrite(base: string | null, prior: boolean, text: string): boolean {
+  if (base === null) return prior;
+  return text !== base ? text.trim().length > 0 : prior;
+}
+
 export function isRepeatedFinal(transcript: DictationTranscript, result: { isFinal: boolean; text: string }): boolean {
   const text = result.text.trim();
   if (!result.isFinal || !text || transcript.interim || transcript.committed.length === 0) return false;

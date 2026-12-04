@@ -210,6 +210,8 @@ export const messages = defineMessages("mobile.chat", {
   "mobile.chat.composer.cancelReply": "Cancel reply",
   "mobile.chat.composer.messageAgent": "Message {name}",
   "mobile.chat.composer.pasteFailed": "Could not attach pasted text",
+  "mobile.chat.composer.commandFailed": "The command could not run. Try again.",
+  "mobile.chat.slash.unavailable": "This command is not available right now.",
   "mobile.chat.voice.listening": "Listening…",
   "mobile.chat.liveVoice.start": "Start a voice conversation",
   "mobile.chat.liveVoice.status": "{name} · {phase}",

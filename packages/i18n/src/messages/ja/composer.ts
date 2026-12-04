@@ -139,6 +139,8 @@ export const messages = {
   "composer.error.holdQueued": "編集のためにキューのメッセージを保留できませんでした。",
   "composer.error.cancelEdit": "キューの編集をキャンセルできませんでした。もう一度お試しください。",
   "composer.error.updateQueued": "キューのメッセージを更新できませんでした。もう一度お試しください。",
+  "composer.error.commandFailed": "コマンドを実行できませんでした。もう一度お試しください。",
+  "composer.slash.unavailable": "このコマンドは現在利用できません。",
   "composer.queueEdit.received": "エージェントはこのメッセージをすでに受け取ったため、編集は終了しました。",
   "composer.queueEdit.receivedKept":
     "エージェントはこのメッセージをすでに受け取ったため、編集は終了しました。変更内容はメッセージ欄に残っています。",
@@ -202,4 +204,14 @@ export const messages = {
   "composer.token.thread": "スレッド {name}",
   "composer.token.unavailableTab": "閉じたブラウザーのタブ {name}",
   "composer.token.unavailableThread": "利用できないスレッド {name}",
+  "composer.slash.listLabel": "コマンド",
+  "composer.slash.noMatch": "一致するコマンドはありません",
+  "composer.slash.command.clear": "チャット履歴を削除",
+  "composer.slash.command.newchat": "新しいチャットを開始",
+  "composer.slash.command.compact": "コンテキストを圧縮",
+  "composer.slash.choose": "コマンドを選んでください。下書きは送信されていません。",
+  "composer.slash.unknown": "これはコマンドではありません。下書きは送信されていません。",
+  "composer.slash.unsupported": "ここではコマンドを使えません。下書きは送信されていません。",
+  "composer.slash.blockedContent": "コマンドを実行する前に添付ファイルと返信を外してください。",
+  "composer.slash.spoken": "音声入力のテキストではコマンドを実行できません。コマンドを入力してください。",
 } as const satisfies PartialTranslation<typeof source>;

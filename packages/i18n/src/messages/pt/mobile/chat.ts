@@ -212,6 +212,8 @@ export const messages = {
   "mobile.chat.composer.cancelReply": "Cancelar resposta",
   "mobile.chat.composer.messageAgent": "Enviar mensagem a {name}",
   "mobile.chat.composer.pasteFailed": "Não foi possível anexar o texto colado",
+  "mobile.chat.composer.commandFailed": "Não foi possível executar o comando. Tente novamente.",
+  "mobile.chat.slash.unavailable": "Este comando não está disponível no momento.",
   "mobile.chat.voice.listening": "Ouvindo…",
   "mobile.chat.liveVoice.start": "Iniciar conversa por voz",
   "mobile.chat.liveVoice.status": "{name} · {phase}",

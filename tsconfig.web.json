@@ -10,6 +10,8 @@
   "include": [
     "src/renderer/**/*.ts",
     "src/renderer/**/*.tsx",
+    "scripts/composer-slash-commands-e2e-renderer.ts",
+    "scripts/composer-slash-commands-e2e-picker.ts",
     "packages/contracts/src/**/*.ts",
     "packages/ui/src/**/*.ts",
     "packages/ui/src/**/*.tsx"

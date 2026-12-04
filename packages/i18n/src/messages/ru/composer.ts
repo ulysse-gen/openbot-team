@@ -143,6 +143,8 @@ export const messages = {
   "composer.error.holdQueued": "Не удалось удержать сообщение в очереди для редактирования.",
   "composer.error.cancelEdit": "Не удалось отменить редактирование сообщения в очереди. Повторите попытку.",
   "composer.error.updateQueued": "Не удалось обновить сообщение в очереди. Повторите попытку.",
+  "composer.error.commandFailed": "Не удалось выполнить команду. Попробуйте снова.",
+  "composer.slash.unavailable": "Эта команда сейчас недоступна.",
   "composer.queueEdit.received": "Агент уже получил это сообщение, поэтому редактирование завершено.",
   "composer.queueEdit.receivedKept":
     "Агент уже получил это сообщение, поэтому редактирование завершено. Ваши изменения остались в поле сообщения.",
@@ -207,4 +209,14 @@ export const messages = {
   "composer.token.thread": "Ветка {name}",
   "composer.token.unavailableTab": "Закрытая вкладка браузера {name}",
   "composer.token.unavailableThread": "Недоступная ветка {name}",
+  "composer.slash.listLabel": "Команды",
+  "composer.slash.noMatch": "Нет подходящих команд",
+  "composer.slash.command.clear": "Удалить историю чата",
+  "composer.slash.command.newchat": "Начать новый чат",
+  "composer.slash.command.compact": "Сжать контекст",
+  "composer.slash.choose": "Выберите команду. Черновик не отправлен.",
+  "composer.slash.unknown": "Это не команда. Черновик не отправлен.",
+  "composer.slash.unsupported": "Здесь команды не работают. Черновик не отправлен.",
+  "composer.slash.blockedContent": "Уберите вложения и ответ, прежде чем выполнять команду.",
+  "composer.slash.spoken": "Надиктованный текст не может выполнить команду. Введите команду.",
 } as const satisfies PartialTranslation<typeof source>;

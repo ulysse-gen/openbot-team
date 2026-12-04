@@ -145,6 +145,8 @@ export const messages = {
   "composer.error.holdQueued": "Impossible de réserver le message en attente pour le modifier.",
   "composer.error.cancelEdit": "Impossible d’annuler la modification du message en attente. Réessayez.",
   "composer.error.updateQueued": "Impossible de mettre à jour le message en attente. Réessayez.",
+  "composer.error.commandFailed": "La commande n’a pas pu s’exécuter. Réessaie.",
+  "composer.slash.unavailable": "Cette commande n'est pas disponible pour le moment.",
   "composer.queueEdit.received": "L’agent a déjà reçu ce message, votre modification est donc terminée.",
   "composer.queueEdit.receivedKept":
     "L’agent a déjà reçu ce message, votre modification est donc terminée. Vos changements sont toujours dans la zone de message.",
@@ -211,4 +213,14 @@ export const messages = {
   "composer.token.thread": "Fil {name}",
   "composer.token.unavailableTab": "Onglet du navigateur fermé {name}",
   "composer.token.unavailableThread": "Fil indisponible {name}",
+  "composer.slash.listLabel": "Commandes",
+  "composer.slash.noMatch": "Aucune commande correspondante",
+  "composer.slash.command.clear": "Supprimer l'historique du chat",
+  "composer.slash.command.newchat": "Démarrer un nouveau chat",
+  "composer.slash.command.compact": "Compacter le contexte",
+  "composer.slash.choose": "Choisissez une commande. Votre brouillon n'a pas été envoyé.",
+  "composer.slash.unknown": "Ce n'est pas une commande. Votre brouillon n'a pas été envoyé.",
+  "composer.slash.unsupported": "Les commandes ne fonctionnent pas ici. Votre brouillon n'a pas été envoyé.",
+  "composer.slash.blockedContent": "Retirez les pièces jointes et la réponse avant d'exécuter une commande.",
+  "composer.slash.spoken": "Un texte dicté ne peut pas exécuter de commande. Saisissez la commande.",
 } as const satisfies PartialTranslation<typeof source>;

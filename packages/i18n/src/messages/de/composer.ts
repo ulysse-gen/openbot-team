@@ -145,6 +145,8 @@ export const messages = {
   "composer.error.cancelEdit": "Die Bearbeitung der Warteschlange konnte nicht abgebrochen werden. Versuche es erneut.",
   "composer.error.updateQueued":
     "Die Nachricht in der Warteschlange konnte nicht aktualisiert werden. Versuche es erneut.",
+  "composer.error.commandFailed": "Der Befehl konnte nicht ausgeführt werden. Versuche es erneut.",
+  "composer.slash.unavailable": "Dieser Befehl ist gerade nicht verfügbar.",
   "composer.queueEdit.received": "Der Agent hat diese Nachricht schon erhalten. Deine Bearbeitung ist beendet.",
   "composer.queueEdit.receivedKept":
     "Der Agent hat diese Nachricht schon erhalten. Deine Bearbeitung ist beendet. Deine Änderungen stehen noch im Nachrichtenfeld.",
@@ -212,4 +214,14 @@ export const messages = {
   "composer.token.thread": "Thread {name}",
   "composer.token.unavailableTab": "Geschlossener Browser-Tab {name}",
   "composer.token.unavailableThread": "Nicht verfügbarer Thread {name}",
+  "composer.slash.listLabel": "Befehle",
+  "composer.slash.noMatch": "Kein passender Befehl",
+  "composer.slash.command.clear": "Chatverlauf löschen",
+  "composer.slash.command.newchat": "Neuen Chat starten",
+  "composer.slash.command.compact": "Kontext komprimieren",
+  "composer.slash.choose": "Wähle einen Befehl. Dein Entwurf wurde nicht gesendet.",
+  "composer.slash.unknown": "Das ist kein Befehl. Dein Entwurf wurde nicht gesendet.",
+  "composer.slash.unsupported": "Befehle funktionieren hier nicht. Dein Entwurf wurde nicht gesendet.",
+  "composer.slash.blockedContent": "Entferne die Anhänge und die Antwort, bevor du einen Befehl ausführst.",
+  "composer.slash.spoken": "Diktierter Text kann keinen Befehl ausführen. Tippe den Befehl.",
 } as const satisfies PartialTranslation<typeof source>;

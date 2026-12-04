@@ -141,6 +141,8 @@ export const messages = {
   "composer.error.holdQueued": "No se pudo retener el mensaje en cola para editarlo.",
   "composer.error.cancelEdit": "No se pudo cancelar la edición de la cola. Vuelve a intentarlo.",
   "composer.error.updateQueued": "No se pudo actualizar el mensaje en cola. Vuelve a intentarlo.",
+  "composer.error.commandFailed": "No se pudo ejecutar el comando. Inténtalo de nuevo.",
+  "composer.slash.unavailable": "Este comando no está disponible en este momento.",
   "composer.queueEdit.received": "El agente ya recibió este mensaje, así que tu edición terminó.",
   "composer.queueEdit.receivedKept":
     "El agente ya recibió este mensaje, así que tu edición terminó. Tus cambios siguen en el cuadro de mensaje.",
@@ -206,4 +208,14 @@ export const messages = {
   "composer.token.thread": "Hilo {name}",
   "composer.token.unavailableTab": "Pestaña del navegador cerrada {name}",
   "composer.token.unavailableThread": "Hilo no disponible {name}",
+  "composer.slash.listLabel": "Comandos",
+  "composer.slash.noMatch": "Ningún comando coincide",
+  "composer.slash.command.clear": "Borrar el historial del chat",
+  "composer.slash.command.newchat": "Iniciar un chat nuevo",
+  "composer.slash.command.compact": "Compactar el contexto",
+  "composer.slash.choose": "Elige un comando. No se envió el borrador.",
+  "composer.slash.unknown": "Esto no es un comando. No se envió el borrador.",
+  "composer.slash.unsupported": "Los comandos no funcionan aquí. No se envió el borrador.",
+  "composer.slash.blockedContent": "Quita los adjuntos y la respuesta antes de ejecutar un comando.",
+  "composer.slash.spoken": "El texto dictado no puede ejecutar un comando. Escribe el comando.",
 } as const satisfies PartialTranslation<typeof source>;

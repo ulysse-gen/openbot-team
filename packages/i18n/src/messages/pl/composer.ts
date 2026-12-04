@@ -144,6 +144,8 @@ export const messages = {
   "composer.error.holdQueued": "Nie udało się wstrzymać wiadomości z kolejki do edycji.",
   "composer.error.cancelEdit": "Nie udało się anulować edycji w kolejce. Spróbuj ponownie.",
   "composer.error.updateQueued": "Nie udało się zaktualizować wiadomości z kolejki. Spróbuj ponownie.",
+  "composer.error.commandFailed": "Nie można było wykonać polecenia. Spróbuj ponownie.",
+  "composer.slash.unavailable": "To polecenie jest obecnie niedostępne.",
   "composer.queueEdit.received": "Agent już otrzymał tę wiadomość, więc edycja została zakończona.",
   "composer.queueEdit.receivedKept":
     "Agent już otrzymał tę wiadomość, więc edycja została zakończona. Twoje zmiany nadal są w polu wiadomości.",
@@ -208,4 +210,14 @@ export const messages = {
   "composer.token.thread": "Wątek {name}",
   "composer.token.unavailableTab": "Zamknięta karta przeglądarki {name}",
   "composer.token.unavailableThread": "Niedostępny wątek {name}",
+  "composer.slash.listLabel": "Polecenia",
+  "composer.slash.noMatch": "Brak pasującego polecenia",
+  "composer.slash.command.clear": "Usuń historię czatu",
+  "composer.slash.command.newchat": "Rozpocznij nowy czat",
+  "composer.slash.command.compact": "Skompaktuj kontekst",
+  "composer.slash.choose": "Wybierz polecenie. Szkic nie został wysłany.",
+  "composer.slash.unknown": "To nie jest polecenie. Szkic nie został wysłany.",
+  "composer.slash.unsupported": "Polecenia tu nie działają. Szkic nie został wysłany.",
+  "composer.slash.blockedContent": "Usuń załączniki i odpowiedź, zanim uruchomisz polecenie.",
+  "composer.slash.spoken": "Podyktowany tekst nie może uruchomić polecenia. Wpisz polecenie.",
 } as const satisfies PartialTranslation<typeof source>;

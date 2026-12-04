@@ -34,6 +34,7 @@ export interface ConversationRuntime {
     | "importAttachmentData"
     | "downloadAttachments"
     | "editQueuedMessage"
+    | "reconcileQueuedSave"
     | "listInstalledSkills"
     | "listMcpServers"
     | "listWorkspaceDirectory"

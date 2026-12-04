@@ -28,6 +28,7 @@ import {
   sameAgentModelChoice,
   withOpenBotSource,
 } from "@openbot/contracts/ipc";
+import { isSlashInput } from "@openbot/contracts/slash-commands";
 import { isAgentTaskActive } from "@openbot/team-client/agent-tasks";
 import { retryOperationIds } from "@openbot/team-client/retry-operation-id";
 import { approvalIsCut } from "@openbot/team-client/runtime-attention";
@@ -737,6 +738,7 @@ function createServerDock(serverId: string, options: { readWhenHidden: boolean }
       agentThreads.startNew(agentId);
     },
     async sendToAgent(agentId: string, text: string): Promise<AgentDockSendResult> {
+      if (isSlashInput(text)) return { error: t("composer.slash.unsupported") };
       if (draftShown(agentId)) {
         const started = await agentThreads.sendDraft(agentId, text, []);
         return started ? { messageId: crypto.randomUUID() } : { error: t("conversation.threads.error.start") };
@@ -822,6 +824,7 @@ function createServerDock(serverId: string, options: { readWhenHidden: boolean }
       failed(answerKey("usage-limit", agentId, usageLimitAsk(agentId)?.resetsAt ?? ""));
     },
     async sendToChannel(channelId: string, text: string): Promise<AgentDockSendResult> {
+      if (isSlashInput(text)) return { error: t("composer.slash.unsupported") };
       const sequenceBefore = channelPage(channelId)?.throughSequence ?? 0;
       const operationId =
         failedSend && failedSend.channelId === channelId && failedSend.text === text

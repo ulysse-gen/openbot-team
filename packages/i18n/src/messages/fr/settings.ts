@@ -142,6 +142,11 @@ export const messages = {
   "settings.compactMessageActions.title": "Actions de message compactes",
   "settings.compactMessageActions.description":
     "Affiche Réagir, Répondre et Plus à côté d’un message, et l’heure entre les messages. Désactivé, toutes les actions et l’heure s’affichent sous chaque message.",
+  "settings.slashCommandAutoConfirm.title": "Ignorer les confirmations des commandes slash",
+  "settings.slashCommandAutoConfirm.description":
+    "Exécute /clear et /newchat sans demander. /clear supprime la conversation et /newchat en démarre une nouvelle.",
+  "settings.slashCommandAutoConfirm.disableFailed":
+    "Les commandes automatiques restent désactivées pour l’instant, mais le choix enregistré peut revenir après redémarrage.",
   "settings.busyMessage.title": "Orienter les agents pendant leur travail",
   "settings.busyMessage.description":
     "Les nouveaux messages rejoignent le travail en cours de l’agent, pas la file. Avec les agents qui ne le permettent pas, ils attendent dans la file.",
@@ -960,4 +965,7 @@ export const messages = {
   "settings.profile.extensionSignIn.snoozedOff": "Masquées jusqu’à ce que vous les réactiviez.",
   "settings.profile.extensionSignIn.turnOn": "Réactiver",
   "settings.profile.extensionSignIn.failed": "Impossible de réactiver les demandes de connexion.",
+  "settings.slashCommandRunOnClick.title": "Exécuter les commandes au clic",
+  "settings.slashCommandRunOnClick.description":
+    "Un clic sur une commande l'exécute. Sinon, le clic la place seulement dans le champ de message.",
 } as const satisfies PartialTranslation<typeof source>;

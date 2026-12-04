@@ -142,6 +142,8 @@ export const messages = {
   "composer.error.holdQueued": "Kan het bericht in de wachtrij niet vasthouden om te bewerken.",
   "composer.error.cancelEdit": "Kan de bewerking in de wachtrij niet annuleren. Probeer het opnieuw.",
   "composer.error.updateQueued": "Kan het bericht in de wachtrij niet bijwerken. Probeer het opnieuw.",
+  "composer.error.commandFailed": "De opdracht kon niet worden uitgevoerd. Probeer het opnieuw.",
+  "composer.slash.unavailable": "Deze opdracht is nu niet beschikbaar.",
   "composer.queueEdit.received": "De agent heeft dit bericht al ontvangen, dus je bewerking is beëindigd.",
   "composer.queueEdit.receivedKept":
     "De agent heeft dit bericht al ontvangen, dus je bewerking is beëindigd. Je wijzigingen staan nog in het berichtvak.",
@@ -206,4 +208,14 @@ export const messages = {
   "composer.token.thread": "Thread {name}",
   "composer.token.unavailableTab": "Gesloten browsertabblad {name}",
   "composer.token.unavailableThread": "Niet-beschikbare thread {name}",
+  "composer.slash.listLabel": "Opdrachten",
+  "composer.slash.noMatch": "Geen passende opdracht",
+  "composer.slash.command.clear": "De chatgeschiedenis verwijderen",
+  "composer.slash.command.newchat": "Een nieuwe chat starten",
+  "composer.slash.command.compact": "De context comprimeren",
+  "composer.slash.choose": "Kies een opdracht. Je concept is niet verzonden.",
+  "composer.slash.unknown": "Dit is geen opdracht. Je concept is niet verzonden.",
+  "composer.slash.unsupported": "Opdrachten werken hier niet. Je concept is niet verzonden.",
+  "composer.slash.blockedContent": "Verwijder de bijlagen en het antwoord voordat je een opdracht uitvoert.",
+  "composer.slash.spoken": "Gedicteerde tekst kan geen opdracht uitvoeren. Typ de opdracht.",
 } as const satisfies PartialTranslation<typeof source>;

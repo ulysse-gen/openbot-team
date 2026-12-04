@@ -22,6 +22,7 @@ import type { QuestionPromptComposerAnswer } from "@openbot/ui/components/Questi
 import type { AgentMessage } from "@openbot/ui/data";
 import { awaitingReplyEnded } from "@openbot/ui/features/conversation/AwaitingReplies";
 import type { QuoteRequest } from "@openbot/ui/features/conversation/ComposerEditor";
+import { contextUsageView } from "@openbot/ui/features/conversation/ContextUsage";
 import type { AgentThreadVoice } from "@openbot/ui/features/conversation/threads/AgentThreadView";
 import { MAIN_THREAD_ID } from "@openbot/ui/features/conversation/threads/thread-types";
 import { currentText } from "@openbot/ui/text";
@@ -44,6 +45,7 @@ import { actionToast } from "../../action-toast";
 import { matchesShortcut } from "../../keyboard-shortcut-preference";
 import { holdNativeBrowserPage, reserveNativeBrowserPageInset } from "../../native-browser-page";
 import { createScopeGuard } from "../../scope-lifetime";
+import { useSlashCommandAutoConfirm, useSlashCommandRunOnClick } from "../../slash-command-confirmation-preference";
 import { serverSupportsCapability } from "../servers/server-capabilities";
 import { codexLiveAccess } from "../speech/codex-live-access";
 import { followDictatedChannelReply } from "../speech/speech-replies";
@@ -73,10 +75,12 @@ import {
   workspaceAgentOfPath,
 } from "./quoted-text";
 import type { SkillSuggestionSaveResult } from "./SkillSuggestionChatCard";
+import { createAgentChatSlashCommands, type SlashDialogRequest, slashCommandDescription } from "./slash-commands";
 import { createActivityStore } from "./stores/activity-store";
 import { createBrowserStore } from "./stores/browser-store";
 import { createComposerActions } from "./stores/composer-actions";
 import { conversationOwnerId, createComposerStore, currentConversationTarget } from "./stores/composer-store";
+import { createDictatedDraftTracker } from "./stores/dictated-drafts";
 import { createMcpServersStore } from "./stores/mcp-servers-store";
 import { createMessageActions, draftWithPageContext, draftWithPageText } from "./stores/message-actions";
 import { createMessagePinsStore } from "./stores/message-pins-store";
@@ -267,6 +271,9 @@ export function createConversationViewScope(props: ConversationProps) {
   } = controller;
   const drafts = channel ? channelDrafts : agentDrafts;
   const setDrafts = channel ? setChannelDrafts : setAgentDrafts;
+  const dictatedDrafts = createDictatedDraftTracker(setDrafts);
+  const slashCommandAutoConfirm = useSlashCommandAutoConfirm();
+  const slashCommandRunOnClick = useSlashCommandRunOnClick();
   const setScopedComposerError = (error: string | null, targetOverride?: ConversationTarget, cause?: unknown): void => {
     const target = targetOverride ?? currentConversationTarget(props);
     if (!target) return;
@@ -413,7 +420,7 @@ export function createConversationViewScope(props: ConversationProps) {
   const composer = createComposerStore({
     props,
     drafts,
-    setDrafts,
+    setDrafts: dictatedDrafts.setDrafts,
     conversationErrors,
     setConversationErrors,
     composerErrors,
@@ -1064,7 +1071,8 @@ export function createConversationViewScope(props: ConversationProps) {
     setVoiceThreadKey,
     setVoiceLevels,
     drafts,
-    setDrafts,
+    setDrafts: dictatedDrafts.setDrafts,
+    onDictatedDraft: dictatedDrafts.note,
     setConversationErrors,
     setComposerError: setScopedComposerError,
     setComposerFocusRequest,
@@ -1084,7 +1092,8 @@ export function createConversationViewScope(props: ConversationProps) {
     },
     hooks: {
       saveEdit: (...args) => actions.saveQueuedMessageEdit(...args),
-      submit: (...args) => actions.submitMessage(...args),
+      submit: (draft, targetOverride, submittedSnapshot, dictated) =>
+        actions.submitMessage(draft, targetOverride, submittedSnapshot, undefined, false, false, dictated),
       restoreTranscript: (...args) => composer.restoreVoiceTranscript(...args),
     },
     thread: {
@@ -1339,6 +1348,36 @@ export function createConversationViewScope(props: ConversationProps) {
     const key = draftHeldPromptKey();
     return key !== null && key === openPromptKey() ? undefined : promptComposerAnswer();
   };
+  const contextState = () =>
+    props.contextState?.agentId === props.agent?.id && props.contextState?.threadId === props.agent?.threadId
+      ? props.contextState
+      : undefined;
+  const [slashDialogRequest, setSlashDialogRequest] = createSignal<SlashDialogRequest>();
+  const chatSlashCommands = createAgentChatSlashCommands({
+    activeTarget: () => currentConversationTarget(props),
+    deleteHistory: () => props.onDeleteAgentHistory,
+    startNewChat: () => props.onClearAgentContext,
+    compact: () => props.onCompactAgentContext,
+    working: () => agentActivity() === "Working",
+    compacting: () => contextState()?.compaction?.status === "running",
+    compactEligible: () => {
+      const usage = contextUsageView(contextState());
+      return usage !== undefined && (usage.sizeUnknown || usage.autoCompactAt !== null);
+    },
+    autoConfirm: () => slashCommandAutoConfirm(),
+    requestDialog: (kind, target) => setSlashDialogRequest({ kind, target }),
+  });
+  const slashDialog = () => {
+    const request = slashDialogRequest();
+    if (!request) return undefined;
+    const active = currentConversationTarget(props);
+    return active !== undefined &&
+      active.agentId === request.target.agentId &&
+      active.serverId === request.target.serverId
+      ? request
+      : undefined;
+  };
+  const dismissSlashDialog = () => setSlashDialogRequest(undefined);
   const actions = createComposerActions({
     props,
     attachmentBusy,
@@ -1348,7 +1387,8 @@ export function createConversationViewScope(props: ConversationProps) {
     attachmentImports: resources.importTargetAgents,
     agentReady: () => agentReady() && !providerUpdateRequired(),
     drafts,
-    setDrafts,
+    setDrafts: dictatedDrafts.setDrafts,
+    dictatedDraftText: dictatedDrafts.textAt,
     editingAgentId,
     setEditingAgentId,
     editingServerId,
@@ -1421,6 +1461,7 @@ export function createConversationViewScope(props: ConversationProps) {
     attachmentPicker: () => attachmentPicker,
     promptComposerAnswer: composerPromptAnswer,
     holdForUnsavedKey,
+    slashCommands: () => chatSlashCommands,
   });
   const {
     updateTeamTyping,
@@ -1433,6 +1474,8 @@ export function createConversationViewScope(props: ConversationProps) {
     endQueuedMessageEdit,
     reorderPresentedQueue,
     submitComposer,
+    runPickedSlashCommand,
+    slashPickerAvailable,
     submitComposerWithContext,
     steerComposer,
     composerAnswersPrompt,
@@ -1444,6 +1487,18 @@ export function createConversationViewScope(props: ConversationProps) {
     editPendingSend,
     dismissPendingSend,
   } = actions;
+  const slashPicker = () => {
+    if (!slashPickerAvailable()) return undefined;
+    const { t } = currentText();
+    return {
+      commands: chatSlashCommands.map((command) => {
+        const description = slashCommandDescription(command.name);
+        return { name: command.name, description: description ? t(description) : "" };
+      }),
+      runOnClick: slashCommandRunOnClick(),
+      onRun: runPickedSlashCommand,
+    };
+  };
   createEffect(
     () => {
       const deliveryId = currentEditingDeliveryId();
@@ -3044,6 +3099,9 @@ export function createConversationViewScope(props: ConversationProps) {
     openFileFromThread,
     previewAttachment,
     props,
+    slashDialog,
+    dismissSlashDialog,
+    slashPicker,
     queuePanelVisible,
     queueOpen,
     renderedQueueDeliveries,

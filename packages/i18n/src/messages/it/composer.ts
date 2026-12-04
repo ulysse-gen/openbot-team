@@ -143,6 +143,8 @@ export const messages = {
   "composer.error.holdQueued": "Impossibile bloccare il messaggio in coda per modificarlo.",
   "composer.error.cancelEdit": "Impossibile annullare la modifica della coda. Riprova.",
   "composer.error.updateQueued": "Impossibile aggiornare il messaggio in coda. Riprova.",
+  "composer.error.commandFailed": "Impossibile eseguire il comando. Riprova.",
+  "composer.slash.unavailable": "Questo comando non è disponibile al momento.",
   "composer.queueEdit.received": "L’agente ha già ricevuto questo messaggio, quindi la modifica è terminata.",
   "composer.queueEdit.receivedKept":
     "L’agente ha già ricevuto questo messaggio, quindi la modifica è terminata. Le tue modifiche sono ancora nella casella del messaggio.",
@@ -208,4 +210,14 @@ export const messages = {
   "composer.token.thread": "Thread {name}",
   "composer.token.unavailableTab": "Scheda del browser {name} chiusa",
   "composer.token.unavailableThread": "Thread {name} non disponibile",
+  "composer.slash.listLabel": "Comandi",
+  "composer.slash.noMatch": "Nessun comando corrispondente",
+  "composer.slash.command.clear": "Elimina la cronologia della chat",
+  "composer.slash.command.newchat": "Avvia una nuova chat",
+  "composer.slash.command.compact": "Compatta il contesto",
+  "composer.slash.choose": "Scegli un comando. La bozza non è stata inviata.",
+  "composer.slash.unknown": "Questo non è un comando. La bozza non è stata inviata.",
+  "composer.slash.unsupported": "I comandi non funzionano qui. La bozza non è stata inviata.",
+  "composer.slash.blockedContent": "Rimuovi gli allegati e la risposta prima di eseguire un comando.",
+  "composer.slash.spoken": "Il testo dettato non può eseguire un comando. Digita il comando.",
 } as const satisfies PartialTranslation<typeof source>;
