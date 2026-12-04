@@ -2436,6 +2436,18 @@ with the key, for the models that the key can use. Pi keeps its session files in
 files. OpenRouter's terms apply: <https://openrouter.ai/terms>. OpenRouter agents stay on this
 computer: OpenBot does not show them to team members.
 
+### ZCode
+
+ZCode agents run in the ZCode CLI installed on this computer, as `zcode app-server`. Sign-in is the
+CLI's Z.ai login; OpenBot starts the CLI in its standalone auth mode, so the CLI keeps the
+credentials in `~/.zcode/v2/credentials.json`. To show the plan usage, OpenBot reads the saved Z.ai
+business token through the same OS keyring entry that ZCode uses, and calls
+`api.z.ai/api/monitor/usage/quota/limit` (or the BigModel endpoint) with it. OpenBot does not send
+the token anywhere else and redacts it from logs. Prompts, attachments, and tool results go to the
+local ZCode process, which sends them to Z.ai. OpenBot does not copy or upload the CLI's session
+files. Z.ai's terms apply: <https://z.ai>. ZCode agents stay on this computer: OpenBot does not show
+them to team members.
+
 ### Local model servers
 
 When Server settings shows the Providers section of this computer, and once on the onboarding

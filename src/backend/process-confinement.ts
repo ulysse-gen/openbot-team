@@ -9,6 +9,7 @@ import { isPathInside } from "./path-containment";
 export interface ProcessConfinement {
   readonly writableRoots: readonly string[];
   readonly excludedFolders?: readonly string[];
+  readonly agentId?: string;
 }
 
 export interface ProviderStatePaths {
@@ -341,6 +342,29 @@ export function customAgentStatePaths(): ProviderStatePaths {
   return { writable: [], protected: [] };
 }
 
+export function zcodeDataDirectory(env: NodeJS.ProcessEnv = process.env, home = homedir()): string {
+  const configured = env.ZCODE_DATA_BASE_DIR?.trim();
+  if (configured) {
+    const base = configured === "~" || configured.startsWith("~/") ? join(home, configured.slice(1)) : configured;
+    return join(base, ".zcode");
+  }
+  return join(home, ".zcode");
+}
+
+export function zcodeStatePaths(env: NodeJS.ProcessEnv = process.env, home = homedir()): ProviderStatePaths {
+  const root = zcodeDataDirectory(env, home);
+  return {
+    writable: [join(root, "cli"), join(root, "v2")],
+    protected: [
+      join(root, "setting.json"),
+      join(root, "v2", "credentials.json"),
+      join(root, "v2", "credential-secret"),
+      join(root, "v2", "provider_config.json"),
+      join(root, "v2", "settings.json"),
+    ],
+  };
+}
+
 export function piAgentDirectory(env: NodeJS.ProcessEnv = process.env, home = homedir()): string {
   return env.PI_CODING_AGENT_DIR?.trim() || join(home, ".pi", "agent");
 }
@@ -501,6 +525,43 @@ export function confineSpawnTarget(
     };
   }
   throw new ProcessConfinementUnavailableError(sourceText("error.agent.workspaceOnlyMacOnly"));
+}
+
+export function confineZCodeProfile(target: SpawnTarget, stateDirectory: string): SpawnTarget {
+  const state = realpathSync(stateDirectory);
+  if (process.platform === "darwin") {
+    if (!existsSync(SANDBOX_EXEC)) throw new ProcessConfinementUnavailableError(unavailable("macOS sandbox-exec"));
+    return {
+      command: SANDBOX_EXEC,
+      args: ["-p", seatbeltProfile([state], [], undefined, [], [], [], []), target.command, ...target.args],
+      windowsVerbatimArguments: false,
+    };
+  }
+  if (process.platform === "linux") {
+    return {
+      command: "bwrap",
+      args: [
+        "--unshare-user",
+        "--disable-userns",
+        "--unshare-pid",
+        "--ro-bind",
+        "/",
+        "/",
+        "--bind",
+        state,
+        state,
+        "--dev",
+        "/dev",
+        "--proc",
+        "/proc",
+        "--",
+        target.command,
+        ...target.args,
+      ],
+      windowsVerbatimArguments: false,
+    };
+  }
+  throw new ProcessConfinementUnavailableError(unavailable("ZCode profile sandbox"));
 }
 
 export function canConfineProcesses(platform: NodeJS.Platform = process.platform): boolean {

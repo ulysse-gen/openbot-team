@@ -2078,6 +2078,45 @@ models, with bare ids such as `deepseek-v4-pro`. The Pi client loads no key exte
 the user's own `deepseek` models, for example from `DEEPSEEK_API_KEY` in Pi's environment.
 Peers see DeepSeek from v8, as Inception.
 
+## ZCode
+
+ZCode is a local-only provider for Z.ai's ZCode CLI, the `zcode` command. OpenBot does not bundle
+it: the CLI must be installed and signed in. `resolveZCodeCli` accepts ZCode runtime 0.18.0 or later.
+Connect runs `zcode login zai`, which opens the Z.ai page in the browser and writes
+`~/.zcode/v2/credentials.json`; a joined server uses the CLI's `--no-browser` link flow. OpenBot
+watches that file for the sign-in and starts `zcode app-server` in the CLI's standalone auth mode, so
+the CLI keeps and refreshes its own credentials. The app-server speaks ZCode Protocol over NDJSON
+(`src/backend/zcode-client.ts`): `session/create`, `session/resume`, `session/send`,
+`session/subscribe`, `session/stop`, `session/compact` and `session/close` map to OpenBot's
+`thread/*` and `turn/*` requests. ZCode events map to Codex-style `turn/started`, `item/*`,
+`openbot/usage` and `turn/completed` notifications, and the app-server's permission and user-input
+requests map to OpenBot's approval cards.
+
+The client starts a private settings file in the provider state directory with plugins off, the
+session database in that directory, and MCP on. It gives ZCode OpenBot's local MCP bridge, so the
+agent gets the OpenBot tools, and the workspace MCP servers. Background profile generation uses a
+separate process with a temporary home and database, an empty tool allowlist, and planning enabled
+on the prompt. It requires read-only filesystem confinement outside that temporary directory.
+OpenBot uses Seatbelt on macOS and Bubblewrap on Linux. If confinement is unavailable, the profile
+request fails before it sends its prompt.
+
+The client opens a deferred session, reads the native registry's available models, and closes the
+session. The registry decides model eligibility for the account. OpenBot maps each model's context
+window, output limit, input modalities, reasoning levels and default effort. The client sends the
+selected model and reasoning level
+together in `session/send`'s `modelSelection`, so a level is always present, and sends images as
+local attachments only for models whose registry entry supports them. `session/compact` waits for
+the successful completion of the native compaction turn, including a completion that arrives before
+the request reply. OpenBot hides this turn from the thread. The usage report records token totals
+per turn. The context meter reads the native session's context occupancy.
+
+Usage comes from the same login: `zcode-usage.ts` reads `oauth:zai:access_token` (or the BigModel
+token) from `~/.zcode/v2/credentials.json`, decrypts it with the OS keyring entry that ZCode uses
+(`ZCode Credential Encryption`, or `ZCODE_CREDENTIAL_SECRET`/`credential-secret` on a headless
+host), and calls `api.z.ai/api/monitor/usage/quota/limit` (or the BigModel endpoint). The two
+`CREDIT_LIMIT` windows become the 5-hour and weekly bars in the sidebar, like ChatGPT and Claude.
+Peers do not see ZCode (`LOCAL_ONLY_PROVIDERS`).
+
 ## OpenRouter
 
 OpenRouter works as DeepSeek does: a key-only provider on Pi's managed CLI. The key is stored as the

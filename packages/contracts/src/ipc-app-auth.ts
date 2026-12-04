@@ -405,6 +405,7 @@ export type ExternalDestination =
   | "opencode-auth"
   | "agent-setup"
   | "claude-install"
+  | "zcode-install"
   | "hermes-install"
   | "feedback"
   | "report-problem"

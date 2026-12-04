@@ -543,6 +543,8 @@ export const messages = {
     "OpenBot 找到了你安裝的 {provider}，但它沒有啟動。請更新或重新安裝 {provider}，然後重試。",
   "error.provider.nativeManagedNotStarted":
     "{provider} 未能在執行該伺服器的那台電腦上啟動。請在那台電腦上重新啟動 OpenBot。如果仍然無法啟動，請選擇 幫助 > 回饋問題。",
+  "error.provider.zcodeOutdated": "ZCode {version} is too old. Install ZCode 0.18.0 or later.",
+  "error.provider.zcodeLoginRequired": "Sign in with Z.ai to use ZCode.",
   "error.provider.nativeVersionUnreadable": "無法讀取 {provider} CLI 版本。",
   "error.provider.piSessionBusy": "請等待目前 Pi 對話結束。",
   "error.provider.acpSessionBusy": "{provider} 仍在結束已停止的對話。請稍後再試。",

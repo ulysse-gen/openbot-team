@@ -72,6 +72,10 @@ export interface HermesCliInfo extends ResolvedCli {
   source?: "system" | "managed";
 }
 
+export interface ZCodeCliInfo extends ResolvedCli {
+  source?: "system" | "managed";
+}
+
 export type AgentCliInfo =
   | CodexCliInfo
   | ClaudeCliInfo
@@ -81,7 +85,8 @@ export type AgentCliInfo =
   | CursorCliInfo
   | ClineCliInfo
   | KimiCliInfo
-  | HermesCliInfo;
+  | HermesCliInfo
+  | ZCodeCliInfo;
 
 export class CodexCliError extends Error {
   constructor(
@@ -733,6 +738,8 @@ const resolveNativeCli = Effect.fn("Cli.resolveNativeCli")(function* (
         const version = NATIVE_VERSION_PARSERS[provider](stdout);
         if (provider === "pi" && !isMinimumVersion(version, [1, 1, 0]))
           throw new CodexCliError(sourceText("error.provider.piOutdated", { version }), "outdated");
+        if (provider === "zcode" && !isMinimumVersion(version, [0, 18, 0]))
+          throw new CodexCliError(sourceText("error.provider.zcodeOutdated", { version }), "outdated");
         return { executable: candidate.executable, version, source: candidate.source, ...launch };
       }).pipe(Effect.catchDefect((cause) => Effect.fail(providerFailure(cause)))),
     );
@@ -784,10 +791,19 @@ function startFailure(cause: unknown): { code: string | number | null; signal?: 
 }
 
 export const resolvePiCli = (input?: CliResolveInput) => resolveNativeCli("pi", input);
+export const resolveZCodeCli = (input?: CliResolveInput) => resolveNativeCli("zcode", input);
 export const resolveMuseCli = (input?: CliResolveInput) => resolveNativeCli("muse", input);
 export const resolveDevinCli = (input?: CliResolveInput) => resolveNativeCli("devin", input);
 export const resolveCopilotCli = (input?: CliResolveInput) => resolveNativeCli("copilot", input);
 export const resolveMistralCli = (input?: CliResolveInput) => resolveNativeCli("mistral", input);
+
+function parseZCodeVersion(output: string): string {
+  const runtime = output.match(/\bzcode-runtime[ \t]+v?(\d+\.\d+\.\d+)/iu)?.[1];
+  const match = runtime ?? output.match(/\b\d+\.\d+\.\d+\b/u)?.[0];
+  if (!match)
+    throw new CodexCliError(sourceText("error.provider.nativeVersionUnreadable", { provider: "ZCode" }), "invalid");
+  return match;
+}
 
 function parsePiVersion(output: string): string {
   const match = output.trim().match(/(?:^|\s)v?(\d+\.\d+\.\d+)(?:[-+][\w.-]+)?(?:\s|$)/u);
@@ -838,7 +854,7 @@ const VERSION_READ_ENV: Partial<Record<AgentProviderId, Readonly<Record<string, 
   antigravity: ANTIGRAVITY_UPDATE_ENV,
 };
 
-type NativeCliProvider = "pi" | "muse" | "devin" | "copilot" | "mistral" | "antigravity";
+type NativeCliProvider = "pi" | "muse" | "devin" | "copilot" | "mistral" | "antigravity" | "zcode";
 
 export const NATIVE_VERSION_PARSERS: Readonly<Record<NativeCliProvider, (output: string) => string>> = {
   pi: parsePiVersion,
@@ -847,6 +863,7 @@ export const NATIVE_VERSION_PARSERS: Readonly<Record<NativeCliProvider, (output:
   copilot: parseCopilotVersion,
   mistral: parseMistralVersion,
   antigravity: parseAntigravityVersion,
+  zcode: parseZCodeVersion,
 };
 
 export function resolveInstalledFirst<Cli extends AgentCliInfo, E>(
