@@ -10,6 +10,7 @@ import type {
   AgentEvent,
   AgentImportPreview,
   AgentRuntimeSnapshot,
+  AgentVoiceChanges,
   AttachmentDownloadProgress,
   AttachmentImportProgress,
   AvatarImageInput,
@@ -30,6 +31,7 @@ import type {
   DirectTypingRealtimeEvent,
   DraftAttachment,
   DuplicateAgentResult,
+  EmailAttachmentInput,
   ExportInstanceInput,
   HostedServerIssue,
   HostedServerStartStep,
@@ -57,12 +59,14 @@ import type {
 } from "@openbot/contracts/ipc";
 import {
   type AgentNotificationLevelsSnapshot,
+  agentVoiceChangeBody,
   type BrowserComputerSharing,
   type Channel,
   decodeBrowserProxyComputer,
   decodeChannel,
   decodeRemoteAgentImportPreview,
   decodeRemoteInstanceTransferPreview,
+  EMAIL_LIMITS,
   EMPTY_AGENT_NOTIFICATION_LEVELS,
   LOCAL_SERVER_ID,
   REMOTE_DESKTOP_SETUP_CAPABILITY,
@@ -82,6 +86,11 @@ import {
   AGENT_NOTIFICATION_LEVELS_ROUTES,
 } from "@openbot/contracts/team-protocol/agent-notification-levels-v1";
 import { AGENT_USAGE_LIMIT_CAPABILITY } from "@openbot/contracts/team-protocol/agent-usage-limit-v1";
+import {
+  AGENT_VOICES_CAPABILITY,
+  AGENT_VOICES_ROUTES,
+  decodeAgentVoicesSnapshot,
+} from "@openbot/contracts/team-protocol/agent-voices-v1";
 import { AGENT_WAITS_CAPABILITY } from "@openbot/contracts/team-protocol/agent-waits-v1";
 import { ATTACHMENT_PREVIEW_CAPABILITY } from "@openbot/contracts/team-protocol/attachment-preview-v1";
 import { BROWSER_EGRESS_CAPABILITY } from "@openbot/contracts/team-protocol/browser-egress-v1";
@@ -97,6 +106,7 @@ import {
   COMPUTER_ACTIVITY_ROUTES,
 } from "@openbot/contracts/team-protocol/computer-activity-v1";
 import { TEAM_MEMBER_LEAVE_CAPABILITY, type TeamCurrentCapability } from "@openbot/contracts/team-protocol/current";
+import { EMAIL_ROUTES } from "@openbot/contracts/team-protocol/email-v1";
 import { FOCUS_USE_CAPABILITY, FOCUS_USE_ROUTES } from "@openbot/contracts/team-protocol/focus-use-v1";
 import type { HostAppearanceEvent, ServerAppearance } from "@openbot/contracts/team-protocol/host-appearance-v1";
 import type { HostRestartEvent } from "@openbot/contracts/team-protocol/host-update-v1";
@@ -862,6 +872,32 @@ export class RemoteServerManager extends EventEmitter<RemoteServerEvents> {
       body: { agentId: input.agentId, color: input.color },
     });
     this.#refresh.rememberAgentColors(serverId, colors);
+  }).bind(this);
+
+  readonly readAgentVoices = Effect.fn("RemoteManager.readAgentVoices")(function* (
+    this: RemoteServerManager,
+    serverId: string,
+  ) {
+    if (!this.supportsCapability(serverId, AGENT_VOICES_CAPABILITY)) return;
+    const voices = yield* this.request(serverId, AGENT_VOICES_ROUTES.read, decodeAgentVoicesSnapshot, {
+      method: "POST",
+      body: {},
+    });
+    this.#refresh.rememberAgentVoices(serverId, voices);
+  }).bind(this);
+
+  readonly setAgentVoices = Effect.fn("RemoteManager.setAgentVoices")(function* (
+    this: RemoteServerManager,
+    serverId: string,
+    input: AgentVoiceChanges,
+  ) {
+    if (!this.supportsCapability(serverId, AGENT_VOICES_CAPABILITY))
+      return yield* new RemoteWorkflowError({ cause: new Error(sourceText("error.team.agentVoicesUnsupported")) });
+    const voices = yield* this.request(serverId, AGENT_VOICES_ROUTES.set, decodeAgentVoicesSnapshot, {
+      method: "POST",
+      body: { agents: input.agents.map(agentVoiceChangeBody) },
+    });
+    this.#refresh.rememberAgentVoices(serverId, voices);
   }).bind(this);
 
   readonly readChatColors = Effect.fn("RemoteManager.readChatColors")(function* (
@@ -2727,6 +2763,28 @@ export class RemoteServerManager extends EventEmitter<RemoteServerEvents> {
       return {
         bytes: yield* remoteCall(() => fileResponseBytes(response, maxBytes)),
         name: contentDispositionFileName(response.headers.get("content-disposition"), basename(sharedPath)),
+      };
+    },
+    (operation) => this.#owned(operation),
+  ).bind(this);
+
+  readonly downloadEmailAttachment = Effect.fn("RemoteManager.downloadEmailAttachment")(
+    function* (
+      this: RemoteServerManager,
+      input: EmailAttachmentInput,
+      serverId: string,
+    ): Effect.fn.Return<{ bytes: Uint8Array; name: string }, RemoteWorkflowError, RemoteRequest> {
+      const server = yield* remoteDecode(() => this.#store.require(serverId));
+      const url = new URL(EMAIL_ROUTES.attachment, server.apiUrl);
+      const response = yield* this.#client.fetch(server, url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(input),
+      });
+      yield* this.#rejectHostError(response, url);
+      return {
+        bytes: yield* remoteCall(() => fileResponseBytes(response, EMAIL_LIMITS.fileBytes)),
+        name: contentDispositionFileName(response.headers.get("content-disposition"), input.part),
       };
     },
     (operation) => this.#owned(operation),

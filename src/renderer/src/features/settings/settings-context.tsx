@@ -257,7 +257,7 @@ const Settings = createSimpleContext({
             window.localStorage.setItem(ANALYTICS_APP_VERSION_STORAGE_KEY, info.version);
           } catch {}
         }
-        if (analyticsOpened || platform.chatWindow) return;
+        if (analyticsOpened || platform.secondaryWindow) return;
         analyticsOpened = true;
         desktopAnalytics.track("desktop_app_opened", {
           setup_completed: setup.completed,
@@ -718,7 +718,7 @@ const Settings = createSimpleContext({
               notificationPreview: preference.messagePreview,
             }));
           }),
-        platform.chatWindow
+        platform.secondaryWindow
           ? Promise.resolve()
           : settingsPort()
               .dynamicIsland.getPreference()
@@ -739,7 +739,7 @@ const Settings = createSimpleContext({
         .getApprovalAutomation()
         .then(setApprovalAutomation)
         .catch(() => undefined);
-      if (platform.chatWindow) return;
+      if (platform.secondaryWindow) return;
       void settingsPort()
         .dynamicIsland.getBuiltInDisplayGeometry()
         .then((geometry) => setBuiltInDisplayGeometry(geometry))

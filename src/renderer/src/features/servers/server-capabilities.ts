@@ -54,6 +54,9 @@ export function serverSupportsCapability(
       capability === "vault-v1" ||
       capability === "crm-v1" ||
       capability === "email-v1" ||
+      capability === "email-templates-v1" ||
+      capability === "email-suggest-v1" ||
+      capability === "email-files-v1" ||
       capability === "email-sync-v1" ||
       capability === "email-drafts-v1" ||
       capability === "mac-apps-limit-v1" ||
@@ -182,7 +185,8 @@ export function serverSupportsCapability(
       capability === "hermes-import-v1" ||
       capability === "owner-transfer-v1" ||
       capability === "provider-detection-v1" ||
-      capability === "workspace-directory-v1") &&
+      capability === "workspace-directory-v1" ||
+      capability === "agent-voices-v1") &&
     server?.kind === "remote"
   ) {
     return server.compatibility?.capabilities.includes(capability) === true;
