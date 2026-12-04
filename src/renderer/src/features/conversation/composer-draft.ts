@@ -158,6 +158,74 @@ export function queueEditChanged(
   );
 }
 
+const RECOVERED_THREAD_DRAFTS_KEY = "openbot:recovered-thread-drafts";
+export interface RecoveredThreadDraft {
+  editId: string;
+  draft: ComposerDraft;
+  pending?: ComposerDraft;
+  pendingId?: string;
+}
+
+export function readRecoveredThreadDrafts(): Record<string, RecoveredThreadDraft> {
+  try {
+    return readRecoveredThreadDraftsStrict();
+  } catch {
+    return {};
+  }
+}
+
+export function readRecoveredThreadDraftsStrict(): Record<string, RecoveredThreadDraft> {
+  const value = JSON.parse(window.localStorage.getItem(RECOVERED_THREAD_DRAFTS_KEY) ?? "{}");
+  if (!isDynamicRecord(value)) throw new Error("Invalid recovered thread drafts.");
+  return Object.fromEntries(
+    Object.entries(value).map(([key, item]) => {
+      if (
+        !isDynamicRecord(item) ||
+        !isString(item.editId) ||
+        !isComposerDraft(item.draft) ||
+        (item.pending !== undefined && !isComposerDraft(item.pending)) ||
+        (item.pendingId !== undefined && (!isString(item.pendingId) || !item.pending))
+      )
+        throw new Error("Invalid recovered thread draft.");
+      return [
+        key,
+        {
+          editId: item.editId,
+          draft: item.draft,
+          ...(item.pending ? { pending: item.pending } : {}),
+          ...(item.pendingId ? { pendingId: item.pendingId } : {}),
+        },
+      ];
+    }),
+  );
+}
+
+export function writeRecoveredThreadDrafts(drafts: Record<string, RecoveredThreadDraft>): void {
+  window.localStorage.setItem(RECOVERED_THREAD_DRAFTS_KEY, JSON.stringify(drafts));
+}
+
+const LEGACY_SEND_RESOLUTION_PREFIX = "openbot:legacy-thread-send-resolution:";
+
+export function readLegacySendResolutions(key: string): { identity: string; pending: ComposerDraft }[] {
+  const value = JSON.parse(
+    window.localStorage.getItem(LEGACY_SEND_RESOLUTION_PREFIX + encodeURIComponent(key)) ?? "[]",
+  );
+  if (
+    !Array.isArray(value) ||
+    !value.every((item) => isDynamicRecord(item) && isString(item.identity) && isComposerDraft(item.pending))
+  )
+    throw new Error("Invalid saved thread send recovery.");
+  return value;
+}
+
+export function storeLegacySendResolution(key: string, identity: string, pending: ComposerDraft): void {
+  const items = readLegacySendResolutions(key);
+  if (!items.some((item) => item.identity === identity)) {
+    items.push({ identity, pending });
+    window.localStorage.setItem(LEGACY_SEND_RESOLUTION_PREFIX + encodeURIComponent(key), JSON.stringify(items));
+  }
+}
+
 export const THREAD_QUEUE_EDIT_STORAGE_KEY = "openbot:thread-queue-edit";
 export interface StoredThreadQueueEdit extends StoredQueueEdit {
   taskId: string;
@@ -180,14 +248,118 @@ function decodeStoredThreadQueueEdit(value: unknown): StoredThreadQueueEdit | nu
   return { ...edit, taskId: value.taskId, draftKey: value.draftKey };
 }
 
-export function storeThreadQueueEdit(edit: StoredThreadQueueEdit): void {
-  window.localStorage.setItem(THREAD_QUEUE_EDIT_STORAGE_KEY, JSON.stringify(edit));
+// Every writer, including the debounced writer, must use this lock. The callback
+// does not await network work, so other windows are blocked only during storage I/O.
+async function mutateThreadQueueEdit(
+  change: (current: StoredThreadQueueEdit | null) => StoredThreadQueueEdit | null | undefined,
+): Promise<boolean> {
+  if (!navigator.locks) throw new Error("Thread edit storage locking is unavailable.");
+  return navigator.locks.request("openbot:thread-queue-edit", () => {
+    const raw = window.localStorage.getItem(THREAD_QUEUE_EDIT_STORAGE_KEY);
+    const current = raw === null ? null : decodeStoredThreadQueueEdit(JSON.parse(raw));
+    if (raw !== null && !current) throw new Error("Invalid saved thread edit.");
+    const next = change(current);
+    if (next === undefined) return false;
+    if (next === null) window.localStorage.removeItem(THREAD_QUEUE_EDIT_STORAGE_KEY);
+    else window.localStorage.setItem(THREAD_QUEUE_EDIT_STORAGE_KEY, JSON.stringify(next));
+    return true;
+  });
 }
 
-export function clearStoredThreadQueueEdit(): void {
-  try {
-    window.localStorage.removeItem(THREAD_QUEUE_EDIT_STORAGE_KEY);
-  } catch {}
+const THREAD_EDIT_RECOVERY_PREFIX = "openbot:thread-edit-recovery:";
+
+export interface ThreadEditRecovery {
+  editId: string;
+  draftKey: string;
+  backup: ComposerDraft;
+  edited: ComposerDraft;
+}
+
+export function readThreadEditRecoveries(draftKey: string): ThreadEditRecovery[] {
+  const items: ThreadEditRecovery[] = [];
+  for (let i = 0; i < window.localStorage.length; i++) {
+    const key = window.localStorage.key(i);
+    if (!key?.startsWith(THREAD_EDIT_RECOVERY_PREFIX)) continue;
+    try {
+      const item = JSON.parse(window.localStorage.getItem(key) ?? "null");
+      if (
+        isDynamicRecord(item) &&
+        isString(item.editId) &&
+        item.draftKey === draftKey &&
+        isComposerDraft(item.backup) &&
+        isComposerDraft(item.edited)
+      ) {
+        items.push({ editId: item.editId, draftKey, backup: item.backup, edited: item.edited });
+      }
+    } catch {}
+  }
+  return items;
+}
+
+export async function recoverAppliedThreadEdit(editId: string): Promise<boolean> {
+  return mutateThreadQueueEdit((current) => {
+    if (current?.editId !== editId || !current.pendingSave) return undefined;
+    const gone = new Set([...current.pendingSave.keepAttachmentIds, ...current.pendingSave.attachmentDraftIds]);
+    const originals = new Set(current.originalAttachmentIds);
+    const backup = { ...current.backup, attachments: current.backup.attachments.filter((item) => !gone.has(item.id)) };
+    const backupIds = new Set(backup.attachments.map((item) => item.id));
+    const edited = {
+      ...current.draft,
+      attachments: current.draft.attachments.filter(
+        (item) => !gone.has(item.id) && !originals.has(item.id) && !backupIds.has(item.id),
+      ),
+    };
+    const key = THREAD_EDIT_RECOVERY_PREFIX + encodeURIComponent(editId);
+    const raw = window.localStorage.getItem(key);
+    if (raw === null)
+      window.localStorage.setItem(key, JSON.stringify({ editId, draftKey: current.draftKey, backup, edited }));
+    else {
+      const existing = JSON.parse(raw);
+      if (
+        !isDynamicRecord(existing) ||
+        existing.editId !== editId ||
+        existing.draftKey !== current.draftKey ||
+        !isComposerDraft(existing.backup) ||
+        !isComposerDraft(existing.edited)
+      )
+        throw new Error("Invalid saved thread recovery.");
+    }
+    return null;
+  });
+}
+
+export function storeThreadQueueEdit(edit: StoredThreadQueueEdit, expectedEditId: string | null): Promise<boolean> {
+  return mutateThreadQueueEdit((current) => {
+    if ((current?.editId ?? null) !== expectedEditId) return undefined;
+    if (
+      current?.pendingSave &&
+      current.editId === edit.editId &&
+      JSON.stringify(current.pendingSave) !== JSON.stringify(edit.pendingSave)
+    )
+      return undefined;
+    return edit;
+  });
+}
+
+export function updateStoredThreadQueueDraft(editId: string, draft: ComposerDraft): Promise<boolean> {
+  return mutateThreadQueueEdit((current) =>
+    current?.editId === editId && !current.pendingSave ? { ...current, draft } : undefined,
+  );
+}
+
+export function clearStoredThreadQueueEdit(expectedEditId: string): Promise<boolean> {
+  return mutateThreadQueueEdit((current) => (current?.editId === expectedEditId ? null : undefined));
+}
+
+// Sign-out clears the slot under the same lock as ordinary edit mutations.
+export function clearAllStoredThreadQueueEdits(): Promise<boolean> {
+  return mutateThreadQueueEdit(() => {
+    const keys = Array.from({ length: window.localStorage.length }, (_, i) => window.localStorage.key(i));
+    for (const key of keys)
+      if (key?.startsWith(THREAD_EDIT_RECOVERY_PREFIX) || key?.startsWith(LEGACY_SEND_RESOLUTION_PREFIX))
+        window.localStorage.removeItem(key);
+    return null;
+  });
 }
 
 export function rowAttachments(text: string, attachments: readonly DraftAttachment[]): DraftAttachment[] {

@@ -905,4 +905,7 @@ export const messages = {
   "settings.profile.extensionSignIn.snoozedOff": "מוסתרות עד שיופעלו מחדש.",
   "settings.profile.extensionSignIn.turnOn": "הפעלה מחדש",
   "settings.profile.extensionSignIn.failed": "לא ניתן היה להפעיל מחדש את בקשות ההתחברות.",
+  "settings.slashCommandRunOnClick.title": "הפעלת פקודות בלחיצה",
+  "settings.slashCommandRunOnClick.description":
+    "לחיצה על פקודה מפעילה אותה. כשהאפשרות כבויה, לחיצה רק מכניסה אותה לתיבת ההודעה.",
 } as const satisfies PartialTranslation<typeof source>;

@@ -943,4 +943,7 @@ export const messages = {
   "settings.profile.extensionSignIn.snoozedOff": "Скрыты, пока вы не включите их снова.",
   "settings.profile.extensionSignIn.turnOn": "Включить снова",
   "settings.profile.extensionSignIn.failed": "Не удалось снова включить запросы на вход.",
+  "settings.slashCommandRunOnClick.title": "Выполнять команды по щелчку",
+  "settings.slashCommandRunOnClick.description":
+    "Щелчок по команде выполняет её. Если выключено, щелчок только вставляет её в поле сообщения.",
 } as const satisfies PartialTranslation<typeof source>;

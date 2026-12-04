@@ -59,6 +59,7 @@ import {
   type ReadAgentTaskPageInput,
   type ReadConversationPageInput,
   type ReadPendingApprovalInput,
+  type ReconcileQueuedSaveInput,
   type RenameAgentTaskInput,
   type ReorderQueueInput,
   type RespondToApprovalInput,
@@ -95,7 +96,7 @@ import {
 } from "@openbot/contracts/ipc";
 import { isBoolean, isNumber, isOneOf, isString } from "@openbot/contracts/runtime-values";
 import { AGENT_ACTIVE_QUEUES_LIMIT } from "@openbot/contracts/team-protocol/agent-active-queues-v1";
-import { decodeQueueEditRequest } from "@openbot/contracts/team-protocol/queue-edit-v1";
+import { decodeQueueEditRequest, decodeQueueSaveReconcileInput } from "@openbot/contracts/team-protocol/queue-edit-v1";
 import { sourceText } from "@openbot/i18n/source";
 import type { PayloadDecoder } from "../trusted-ipc";
 import { parseAvatarImage } from "./avatar-inputs";
@@ -1173,6 +1174,11 @@ export function parseBrowserTakeoverResponse(value: unknown): RespondToBrowserTa
     throw new Error("Invalid browser takeover response.");
   }
   return { requestId: value.requestId, decision: value.decision };
+}
+
+export function parseQueueReconcile(value: unknown): ReconcileQueuedSaveInput {
+  if (!isObject(value)) throw new Error("Invalid queue save reconciliation.");
+  return { agentId: parseAgentId(value.agentId), ...decodeQueueSaveReconcileInput(value) };
 }
 
 export function parseQueueEdit(value: unknown): EditQueuedMessageInput {

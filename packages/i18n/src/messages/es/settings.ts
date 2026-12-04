@@ -907,4 +907,7 @@ export const messages = {
   "settings.profile.extensionSignIn.snoozedOff": "Ocultas hasta que las vuelvas a activar.",
   "settings.profile.extensionSignIn.turnOn": "Volver a activar",
   "settings.profile.extensionSignIn.failed": "No se pudieron volver a activar las solicitudes de inicio de sesión.",
+  "settings.slashCommandRunOnClick.title": "Ejecutar comandos con un clic",
+  "settings.slashCommandRunOnClick.description":
+    "Un clic en un comando lo ejecuta. Si está desactivado, el clic solo lo pone en el cuadro de mensaje.",
 } as const satisfies PartialTranslation<typeof source>;

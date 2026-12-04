@@ -1,6 +1,7 @@
 import { createSignal } from "solid-js";
 
 const SLASH_COMMAND_AUTO_CONFIRM_STORAGE_KEY = "openbot:slash-command-auto-confirm";
+const SLASH_COMMAND_RUN_ON_CLICK_STORAGE_KEY = "openbot:slash-command-run-on-click";
 
 export interface SlashCommandAutoConfirmState {
   enabled: boolean;
@@ -23,6 +24,7 @@ export interface SlashCommandAutoConfirmWriteResult {
 export function createSlashCommandAutoConfirmPreference(
   storage: SlashCommandAutoConfirmStorage,
   publish: (state: SlashCommandAutoConfirmState) => void,
+  storageKey: string = SLASH_COMMAND_AUTO_CONFIRM_STORAGE_KEY,
 ): {
   read: () => boolean;
   getState: () => SlashCommandAutoConfirmState;
@@ -32,7 +34,7 @@ export function createSlashCommandAutoConfirmPreference(
 } {
   const read = (): boolean => {
     try {
-      return storage.getItem(SLASH_COMMAND_AUTO_CONFIRM_STORAGE_KEY) === "true";
+      return storage.getItem(storageKey) === "true";
     } catch {
       return false;
     }
@@ -55,14 +57,14 @@ export function createSlashCommandAutoConfirmPreference(
     const requestId = ++latestRequest;
     emit({ enabled: value ? state.enabled : false, unsavedDisable: false, failedChoice: null, requestId });
     try {
-      storage.setItem(SLASH_COMMAND_AUTO_CONFIRM_STORAGE_KEY, String(value));
+      storage.setItem(storageKey, String(value));
       durableEnabled = value;
       emit({ enabled: value, unsavedDisable: false, failedChoice: null, requestId });
       return { saved: true, requestId };
     } catch {
       if (!value) {
         try {
-          storage.removeItem(SLASH_COMMAND_AUTO_CONFIRM_STORAGE_KEY);
+          storage.removeItem(storageKey);
           durableEnabled = false;
           emit({ enabled: false, unsavedDisable: false, failedChoice: null, requestId });
           return { saved: true, requestId };
@@ -109,9 +111,17 @@ const [slashCommandAutoConfirmStatus, setSlashCommandAutoConfirmStatus] = create
 const preference = createSlashCommandAutoConfirmPreference(storage, (value) => setSlashCommandAutoConfirmStatus(value));
 setSlashCommandAutoConfirmStatus(preference.getState());
 
+const [slashCommandRunOnClick, setSlashCommandRunOnClickSignal] = createSignal(false);
+const runOnClickPreference = createSlashCommandAutoConfirmPreference(
+  storage,
+  (value) => setSlashCommandRunOnClickSignal(value.enabled),
+  SLASH_COMMAND_RUN_ON_CLICK_STORAGE_KEY,
+);
+setSlashCommandRunOnClickSignal(runOnClickPreference.getState().enabled);
+
 function readStorageIntoSignal(event: StorageEvent): void {
-  if (event.key !== null && event.key !== SLASH_COMMAND_AUTO_CONFIRM_STORAGE_KEY) return;
-  preference.acceptExternal();
+  if (event.key === null || event.key === SLASH_COMMAND_AUTO_CONFIRM_STORAGE_KEY) preference.acceptExternal();
+  if (event.key === null || event.key === SLASH_COMMAND_RUN_ON_CLICK_STORAGE_KEY) runOnClickPreference.acceptExternal();
 }
 
 if (typeof window !== "undefined") {
@@ -139,4 +149,16 @@ export function setSlashCommandAutoConfirm(value: boolean): SlashCommandAutoConf
 
 export function retrySlashCommandAutoConfirm(requestId: number): SlashCommandAutoConfirmWriteResult {
   return preference.retry(requestId);
+}
+
+export function useSlashCommandRunOnClick(): () => boolean {
+  return slashCommandRunOnClick;
+}
+
+export function readSlashCommandRunOnClick(): boolean {
+  return runOnClickPreference.getState().enabled;
+}
+
+export function setSlashCommandRunOnClick(value: boolean): SlashCommandAutoConfirmWriteResult {
+  return runOnClickPreference.set(value);
 }

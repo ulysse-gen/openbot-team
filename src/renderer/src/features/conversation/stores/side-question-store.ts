@@ -6,6 +6,7 @@ import {
 import type { SideQuestionExchange } from "@openbot/ui/features/conversation/SideQuestionPanel";
 import { currentText } from "@openbot/ui/text";
 import type { Store, StoreSetter } from "solid-js";
+import { refuseUnsupportedSlash } from "../../../slash-input";
 import { serverSupportsCapability } from "../../servers/server-capabilities";
 import { conversationPort } from "../conversation-port";
 import type { ConversationProps } from "../conversation-types";
@@ -80,7 +81,7 @@ export function createSideQuestionStore(deps: SideQuestionStoreDeps) {
 
   function askSideQuestion(question: string) {
     const agentId = deps.props.agent?.id;
-    if (!agentId) return;
+    if (!agentId || refuseUnsupportedSlash(question)) return;
     const taskId = openTaskId();
     const key = stateKey(agentId, taskId);
     const state = questions[key] ?? SIDE_QUESTION_EMPTY;

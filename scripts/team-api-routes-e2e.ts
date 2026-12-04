@@ -513,7 +513,11 @@ import {
 import { PROVIDERS_ADMIN_CAPABILITY, PROVIDERS_ADMIN_ROUTES } from "@openbot/contracts/team-protocol/providers-v1";
 import { PROVIDERS_V5_CAPABILITY, PROVIDERS_V5_ROUTES } from "@openbot/contracts/team-protocol/providers-v5";
 import { PROVIDERS_V8_CAPABILITY, PROVIDERS_V8_ROUTES } from "@openbot/contracts/team-protocol/providers-v8";
-import { QueueEditRejectedError, TEAM_QUEUE_EDIT_CAPABILITY } from "@openbot/contracts/team-protocol/queue-edit-v1";
+import {
+  QueueEditRejectedError,
+  TEAM_QUEUE_EDIT_CAPABILITY,
+  TEAM_QUEUE_RECONCILE_CAPABILITY,
+} from "@openbot/contracts/team-protocol/queue-edit-v1";
 import { QUEUE_HOLD_CAPABILITY, QUEUE_HOLD_SIGN_IN_CAPABILITY } from "@openbot/contracts/team-protocol/queue-hold-v1";
 import {
   REMOTE_CHAT_CONTENT_CAPABILITY,
@@ -1598,6 +1602,11 @@ const fakeAgents: TeamApiAgents = {
     return Effect.void;
   },
   updateQueuedMessage: (input, sender) => Effect.sync(() => record("updateQueuedMessage", input, sender)),
+  reconcileQueuedSave: (agentId, input) =>
+    Effect.sync(() => {
+      record("reconcileQueuedSave", agentId, input);
+      return "unavailable" as const;
+    }),
   editQueuedMessage: (agentId, input, sender) => {
     record("editQueuedMessage", agentId, input, sender);
     if (input.editId === "edit-rejected") {
@@ -15423,6 +15432,48 @@ try {
         errorIs(oldProtocol, 400, unsupported) &&
         callsOf("editQueuedMessage").length === 0,
       [summary(noCapability), summary(oldProtocol)],
+    );
+    const reconciliation = {
+      action: "save",
+      deliveryId: "delivery-1",
+      editId: "edit-1",
+      replacementEditId: "edit-2",
+      text: "/old",
+      keepAttachmentIds: [],
+      attachmentDraftIds: [],
+    };
+    const reconcilePath = TEAM_API_ROUTES.agent.queueReconcile("agent-ada");
+    const blockedReconcile = await call("POST", reconcilePath, {
+      token: bobToken,
+      protocol: TEAM_PROTOCOL_V10,
+      capabilities: [],
+      json: reconciliation,
+    });
+    const oldReconcile = await call("POST", reconcilePath, {
+      token: bobToken,
+      protocol: TEAM_PROTOCOL_V9,
+      capabilities: [TEAM_QUEUE_RECONCILE_CAPABILITY],
+      json: reconciliation,
+    });
+    check(
+      "queue reconciliation requires protocol 10 and its capability",
+      errorIs(blockedReconcile, 400, unsupported) &&
+        errorIs(oldReconcile, 400, unsupported) &&
+        callsOf("reconcileQueuedSave").length === 0,
+      [summary(blockedReconcile), summary(oldReconcile)],
+    );
+    const reconcile = await call("POST", reconcilePath, {
+      token: bobToken,
+      protocol: TEAM_PROTOCOL_V10,
+      capabilities: [TEAM_QUEUE_RECONCILE_CAPABILITY],
+      json: reconciliation,
+    });
+    check(
+      "queue reconciliation reaches the host and returns its outcome",
+      reconcile.status === 200 &&
+        field(reconcile.body, "outcome") === "unavailable" &&
+        isDeepStrictEqual(callsOf("reconcileQueuedSave").at(-1), ["agent-ada", reconciliation]),
+      summary(reconcile),
     );
     const edit = await call("POST", TEAM_API_ROUTES.agent.queueEdit("agent-ada"), { token: bobToken, json: begin });
     check(

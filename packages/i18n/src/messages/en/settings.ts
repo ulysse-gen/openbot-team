@@ -933,4 +933,7 @@ export const messages = defineMessages("settings", {
   "settings.profile.extensionSignIn.snoozedOff": "Hidden until you turn them back on.",
   "settings.profile.extensionSignIn.turnOn": "Turn back on",
   "settings.profile.extensionSignIn.failed": "Could not turn sign-in requests back on.",
+  "settings.slashCommandRunOnClick.title": "Run slash commands on click",
+  "settings.slashCommandRunOnClick.description":
+    "A click on a command runs it. When this is off, a click only puts it in the message box.",
 });

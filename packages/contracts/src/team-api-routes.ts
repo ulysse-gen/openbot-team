@@ -114,6 +114,7 @@ export const TEAM_API_ROUTES = {
     failuresAcknowledge: (agentId: string) => `/v1/agents/${segment(agentId)}/failures/acknowledge`,
     queue: (agentId: string) => `/v1/agents/${segment(agentId)}/queue`,
     queueEdit: (agentId: string) => `/v1/agents/${segment(agentId)}/queue/edit`,
+    queueReconcile: (agentId: string) => `/v1/agents/${segment(agentId)}/queue/reconcile`,
     queueCancel: (agentId: string) => `/v1/agents/${segment(agentId)}/queue/cancel`,
     queueSteer: (agentId: string) => `/v1/agents/${segment(agentId)}/queue/steer`,
     queueUpdate: (agentId: string) => `/v1/agents/${segment(agentId)}/queue/update`,

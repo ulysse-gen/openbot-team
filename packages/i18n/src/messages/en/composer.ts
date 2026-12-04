@@ -151,6 +151,25 @@ export const messages = defineMessages("composer", {
   "composer.voice.readFailed": "Could not read the reply aloud.",
   "composer.voice.languageUnsupported": "Could not read the reply aloud. This language is not available yet.",
   "composer.error.saveEditTryAgain": "Could not save this edit on this computer. Try again.",
+  "composer.error.recoveryReady": "The queued edit is ready. Remove the leading slash and save.",
+  "composer.error.threadSendUnknown":
+    "The previous thread message may have been sent. Its content is saved for recovery. Check the thread before sending again.",
+  "composer.threadRecovery.unsent": "Unsent draft from before the edit",
+  "composer.threadRecovery.saved": "Edit already saved to the queue",
+  "composer.threadSend.resolve": "Confirm delivery checked",
+  "composer.threadSend.confirmResolve":
+    "Close any windows running an older build and check the thread for this message. This only clears the uncertainty; it does not send anything. The saved content remains available.",
+  "composer.threadSend.archived": "Message kept after delivery check",
+  "composer.threadRecovery.title": "Recovered thread edit",
+  "composer.threadRecovery.body":
+    "This saved content is separate from your message. Open files or copy text to use it.",
+  "composer.threadRecovery.details": "View recovered content",
+  "composer.threadSend.title": "Delivery not confirmed",
+  "composer.threadSend.details": "View saved message",
+  "composer.error.threadRecoveryUnavailable":
+    "The thread edit cannot be recovered safely yet. Your draft is saved. The original queued message may be sent when its hold expires.",
+  "composer.error.recoveryUnavailable":
+    "The edit could not be recovered safely. Your draft is saved here. If the server is older, upgrade it to recover the edit. The original queued message may be sent when its hold expires.",
   "composer.error.saveUnconfirmed": "Save is not confirmed. Retry Save to check the result.",
   "composer.error.changeModel": "Could not change model. Try again.",
   "composer.error.changeEffort": "Could not change effort. Try again.",
@@ -202,4 +221,14 @@ export const messages = defineMessages("composer", {
   "composer.token.thread": "Thread {name}",
   "composer.token.unavailableTab": "Closed browser tab {name}",
   "composer.token.unavailableThread": "Unavailable thread {name}",
+  "composer.slash.listLabel": "Commands",
+  "composer.slash.noMatch": "No matching command",
+  "composer.slash.command.clear": "Delete the chat history",
+  "composer.slash.command.newchat": "Start a new chat",
+  "composer.slash.command.compact": "Compact the context",
+  "composer.slash.choose": "Choose a command. Your draft was not sent.",
+  "composer.slash.unknown": "This is not a command. Your draft was not sent.",
+  "composer.slash.unsupported": "Commands do not work here. Your draft was not sent.",
+  "composer.slash.blockedContent": "Remove the attachments and the reply before you run a command.",
+  "composer.slash.spoken": "Dictated text cannot run a command. Type the command.",
 });

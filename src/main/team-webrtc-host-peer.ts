@@ -142,6 +142,10 @@ import {
   TEAM_PROTOCOL_V10,
   TEAM_PROTOCOL_V10_ABSENT_LIMIT,
 } from "@openbot/contracts/team-protocol/v10";
+import {
+  decodeTeamProtocolV10WebRtcHttpRequest,
+  encodeTeamProtocolV10WebRtcHttpResponse,
+} from "@openbot/contracts/team-protocol/v10-webrtc-adapter";
 import { WORKFLOW_SPOT_CONTROL } from "@openbot/contracts/team-protocol/workflow-presence-v1";
 import { sourceText } from "@openbot/i18n/source";
 import { createOpenBotLogger } from "@openbot/logging";
@@ -778,17 +782,19 @@ export class TeamWebRtcHostPeer {
   ): Effect.fn.Return<TeamProtocolV2Json, RemoteWorkflowError, HostPeerTransport> {
     const sideRoute = teamSideRouteCodec(input.path);
     const decodeRequest =
-      protocol >= 9
-        ? decodeTeamProtocolV9WebRtcHttpRequest
-        : protocol === 8
-          ? decodeTeamProtocolV8WebRtcHttpRequest
-          : protocol === 7
-            ? decodeTeamProtocolV7WebRtcHttpRequest
-            : protocol === 6
-              ? decodeTeamProtocolV6WebRtcHttpRequest
-              : protocol === 5
-                ? decodeTeamProtocolV5WebRtcHttpRequest
-                : decodeTeamProtocolV4WebRtcHttpRequest;
+      protocol >= 10
+        ? decodeTeamProtocolV10WebRtcHttpRequest
+        : protocol >= 9
+          ? decodeTeamProtocolV9WebRtcHttpRequest
+          : protocol === 8
+            ? decodeTeamProtocolV8WebRtcHttpRequest
+            : protocol === 7
+              ? decodeTeamProtocolV7WebRtcHttpRequest
+              : protocol === 6
+                ? decodeTeamProtocolV6WebRtcHttpRequest
+                : protocol === 5
+                  ? decodeTeamProtocolV5WebRtcHttpRequest
+                  : decodeTeamProtocolV4WebRtcHttpRequest;
     const requestBody =
       input.method === "GET"
         ? undefined
@@ -1318,6 +1324,7 @@ function webRtcPeerProtocol(capabilities: ReadonlySet<string>): number | null {
 }
 
 function webRtcResponseEncoder(protocol: number) {
+  if (protocol >= 10) return encodeTeamProtocolV10WebRtcHttpResponse;
   if (protocol >= 8) return encodeTeamProtocolV8WebRtcHttpResponse;
   if (protocol === 7) return encodeTeamProtocolV7WebRtcHttpResponse;
   if (protocol === 6) return encodeTeamProtocolV6WebRtcHttpResponse;

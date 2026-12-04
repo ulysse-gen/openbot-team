@@ -197,6 +197,7 @@ import {
   PROVIDER_ACCOUNTS_CAPABILITY,
   PROVIDER_ACCOUNTS_ROUTES,
 } from "@openbot/contracts/team-protocol/provider-accounts-v1";
+import { decodeQueueSaveReconcileOutcome } from "@openbot/contracts/team-protocol/queue-edit-v1";
 import {
   decodeSideQuestionResponse,
   SIDE_QUESTION_CAPABILITY,
@@ -287,6 +288,7 @@ import {
   parsePasteMessageLink,
   parsePromptResponse,
   parseQueueEdit,
+  parseQueueReconcile,
   parseReadAgentTaskAround,
   parseReadAgentTaskPage,
   parseReadConversationPage,
@@ -1578,6 +1580,21 @@ export function agentIpcHandlers({
               method: "POST",
               body: { deliveryId: parsed.deliveryId, expectedTurnId: parsed.expectedTurnId },
             }),
+          ),
+      }),
+      reconcileQueuedSave: scopedHandler(parseQueueReconcile, {
+        local: ({ agentId, ...input }) => runCauseEffect(service.reconcileQueuedSave(agentId, input)),
+        remote: ({ agentId, ...input }, serverId) =>
+          runCauseEffect(
+            remoteServers.request(
+              serverId,
+              TEAM_API_ROUTES.agent.queueReconcile(agentId),
+              decodeQueueSaveReconcileOutcome,
+              {
+                method: "POST",
+                body: input,
+              },
+            ),
           ),
       }),
       editQueuedMessage: scopedHandler(parseQueueEdit, {

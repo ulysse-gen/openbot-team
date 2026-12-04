@@ -102,6 +102,7 @@ function unused(name: string): never {
 function queueAgents(mailbox: MailboxStore): AgentQueueRouteDependencies["agents"] {
   return {
     listQueue: (agentId) => mailbox.listQueue(agentId),
+    reconcileQueuedSave: () => Effect.succeed("unavailable" as const),
     editQueuedMessage: (agentId, input) =>
       Effect.sync(() => {
         assert.equal(input.action, "begin");

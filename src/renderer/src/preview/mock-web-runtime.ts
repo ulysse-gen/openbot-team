@@ -103,6 +103,7 @@ export function mockWebRuntimeFor(mock: MockOpenBotControls, events: WebRuntimeE
     queue: (agentId) => agent.listQueue(agentId),
     activeQueues: async (agentIds) => (await agent.listActiveQueues(agentIds)) ?? { queues: [], omitted: agentIds },
     editQueue: (input) => agent.editQueuedMessage(input),
+    reconcileQueuedSave: (input) => agent.reconcileQueuedSave(input),
     cancelQueued: (input) => agent.cancelQueuedMessage(input),
     steerQueued: (input) => agent.steerQueuedMessage(input),
     updateQueued: (input) => agent.updateQueuedMessage(input),

@@ -122,6 +122,7 @@ export function ConversationComposer() {
     props,
     slashDialog,
     dismissSlashDialog,
+    slashPicker,
     quoteRequest,
     openQuote,
     taggableBrowserTabs,
@@ -933,6 +934,7 @@ export function ConversationComposer() {
               onSubmit={submitComposer}
               onSteer={steerOnTab()}
               sendShortcut={deviceSendShortcut(props.platform)}
+              slashCommands={slashPicker()}
               dictation={{ text: voiceLiveText(), final: voicePhase() === "transcribing" }}
               onPasteFiles={(files, selection, text) => pasteFiles(files, selection, undefined, text)}
               onCopyAttachments={(clipboard, text, attachments, remaining) => {

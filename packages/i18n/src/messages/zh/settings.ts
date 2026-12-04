@@ -842,4 +842,6 @@ export const messages = {
   "settings.profile.extensionSignIn.snoozedOff": "隐藏，直到你重新开启。",
   "settings.profile.extensionSignIn.turnOn": "重新开启",
   "settings.profile.extensionSignIn.failed": "无法重新开启登录请求。",
+  "settings.slashCommandRunOnClick.title": "点击即运行斜杠命令",
+  "settings.slashCommandRunOnClick.description": "点击命令即运行。关闭时，点击只会将其放入消息框。",
 } as const satisfies PartialTranslation<typeof source>;

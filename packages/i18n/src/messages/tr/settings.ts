@@ -901,4 +901,7 @@ export const messages = {
   "settings.profile.extensionSignIn.snoozedOff": "Siz tekrar açana kadar gizli.",
   "settings.profile.extensionSignIn.turnOn": "Tekrar aç",
   "settings.profile.extensionSignIn.failed": "Oturum açma istekleri tekrar açılamadı.",
+  "settings.slashCommandRunOnClick.title": "Komutları tıklayınca çalıştır",
+  "settings.slashCommandRunOnClick.description":
+    "Bir komuta tıklamak onu çalıştırır. Kapalıyken yalnızca mesaj kutusuna koyar.",
 } as const satisfies PartialTranslation<typeof source>;

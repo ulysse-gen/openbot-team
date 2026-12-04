@@ -43,6 +43,7 @@ export interface GeneralSettingsValue {
   showAgentSteps: boolean;
   compactMessageActions: boolean;
   slashCommandAutoConfirm: boolean;
+  slashCommandRunOnClick: boolean;
   busyMessageMode: BusyMessageMode;
   agentDefaults: AgentDefaults;
   agentMemoryLimit: AgentMemoryLimit;
@@ -78,6 +79,7 @@ export const DEFAULT_GENERAL_SETTINGS: GeneralSettingsValue = {
   showAgentSteps: false,
   compactMessageActions: true,
   slashCommandAutoConfirm: false,
+  slashCommandRunOnClick: false,
   busyMessageMode: DEFAULT_BUSY_MESSAGE_MODE,
   agentDefaults: DEFAULT_AGENT_DEFAULTS,
   agentMemoryLimit: DEFAULT_AGENT_MEMORY_LIMIT,

@@ -50,7 +50,9 @@ import { currentDevicePlatform, setSendShortcutMode, useSendShortcutMode } from 
 import {
   retrySlashCommandAutoConfirm,
   setSlashCommandAutoConfirm,
+  setSlashCommandRunOnClick,
   useSlashCommandAutoConfirmStatus,
+  useSlashCommandRunOnClick,
 } from "../../slash-command-confirmation-preference";
 import { setVoiceTalkKey, useVoiceTalkKey } from "../conversation/voice-talk-key";
 import { ChatBackdropSetting } from "../settings/ChatBackdropSetting";
@@ -140,6 +142,13 @@ export default function WebAccountSettings(props: WebAccountSettingsProps) {
   const saveSlashCommandAutoConfirm = (enabled: boolean): void => {
     const result = setSlashCommandAutoConfirm(enabled);
     if (!result.saved) showSlashCommandAutoConfirmSaveFailure(enabled, result.requestId);
+  };
+  const slashCommandRunOnClick = useSlashCommandRunOnClick();
+  const saveSlashCommandRunOnClick = (enabled: boolean): void => {
+    if (setSlashCommandRunOnClick(enabled).saved) return;
+    toast.error(t("settings.preferences.saveFailed"), {
+      action: { label: t("common.retry"), onClick: () => saveSlashCommandRunOnClick(enabled) },
+    });
   };
   const bubbleStyle = useChatBubbleStyle();
   const chatBackground = useWebChatBackground();
@@ -312,6 +321,12 @@ export default function WebAccountSettings(props: WebAccountSettingsProps) {
                 onChange={saveSlashCommandAutoConfirm}
                 label={t("settings.slashCommandAutoConfirm.title")}
                 description={t("settings.slashCommandAutoConfirm.description")}
+              />
+              <SwitchField
+                checked={slashCommandRunOnClick()}
+                onChange={saveSlashCommandRunOnClick}
+                label={t("settings.slashCommandRunOnClick.title")}
+                description={t("settings.slashCommandRunOnClick.description")}
               />
               <Show when={slashCommandAutoConfirmStatus().unsavedDisable}>
                 <Item class="settings-modal-row" role="alert">

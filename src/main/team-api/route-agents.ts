@@ -414,6 +414,7 @@ const CHAT_ACTIONS = new Set([
   "interrupt",
   "failures/acknowledge",
   "queue/edit",
+  "queue/reconcile",
   "queue/cancel",
   "queue/steer",
   "queue/update",

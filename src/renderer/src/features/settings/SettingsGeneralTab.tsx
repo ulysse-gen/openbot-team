@@ -137,6 +137,13 @@ export function SettingsGeneralTab(props: SettingsGeneralTabProps) {
               label={i18n.t("settings.slashCommandAutoConfirm.title")}
               description={i18n.t("settings.slashCommandAutoConfirm.description")}
             />
+            <SwitchField
+              data-settings-row="settings.slashCommandRunOnClick.title"
+              checked={props.value.slashCommandRunOnClick}
+              onChange={(checked) => props.onUpdateSetting("slashCommandRunOnClick", checked)}
+              label={i18n.t("settings.slashCommandRunOnClick.title")}
+              description={i18n.t("settings.slashCommandRunOnClick.description")}
+            />
             <Show when={slashAutoConfirmStatus().unsavedDisable}>
               <Item class="settings-modal-row" role="alert">
                 <ItemContent>

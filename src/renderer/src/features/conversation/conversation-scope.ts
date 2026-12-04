@@ -45,7 +45,7 @@ import { actionToast } from "../../action-toast";
 import { matchesShortcut } from "../../keyboard-shortcut-preference";
 import { holdNativeBrowserPage, reserveNativeBrowserPageInset } from "../../native-browser-page";
 import { createScopeGuard } from "../../scope-lifetime";
-import { useSlashCommandAutoConfirm } from "../../slash-command-confirmation-preference";
+import { useSlashCommandAutoConfirm, useSlashCommandRunOnClick } from "../../slash-command-confirmation-preference";
 import { serverSupportsCapability } from "../servers/server-capabilities";
 import { codexLiveAccess } from "../speech/codex-live-access";
 import { followDictatedChannelReply } from "../speech/speech-replies";
@@ -75,7 +75,7 @@ import {
   workspaceAgentOfPath,
 } from "./quoted-text";
 import type { SkillSuggestionSaveResult } from "./SkillSuggestionChatCard";
-import { createAgentChatSlashCommands, type SlashDialogRequest } from "./slash-commands";
+import { createAgentChatSlashCommands, type SlashDialogRequest, slashCommandDescription } from "./slash-commands";
 import { createActivityStore } from "./stores/activity-store";
 import { createBrowserStore } from "./stores/browser-store";
 import { createComposerActions } from "./stores/composer-actions";
@@ -268,6 +268,7 @@ export function createConversationViewScope(props: ConversationProps) {
   const setDrafts = channel ? setChannelDrafts : setAgentDrafts;
   const dictatedDrafts = createDictatedDraftTracker(setDrafts);
   const slashCommandAutoConfirm = useSlashCommandAutoConfirm();
+  const slashCommandRunOnClick = useSlashCommandRunOnClick();
   const setScopedComposerError = (error: string | null, targetOverride?: ConversationTarget, cause?: unknown): void => {
     const target = targetOverride ?? currentConversationTarget(props);
     if (!target) return;
@@ -1470,6 +1471,8 @@ export function createConversationViewScope(props: ConversationProps) {
     endQueuedMessageEdit,
     reorderPresentedQueue,
     submitComposer,
+    runPickedSlashCommand,
+    slashPickerAvailable,
     submitComposerWithContext,
     steerComposer,
     composerAnswersPrompt,
@@ -1481,6 +1484,18 @@ export function createConversationViewScope(props: ConversationProps) {
     editPendingSend,
     dismissPendingSend,
   } = actions;
+  const slashPicker = () => {
+    if (!slashPickerAvailable()) return undefined;
+    const { t } = currentText();
+    return {
+      commands: chatSlashCommands.map((command) => {
+        const description = slashCommandDescription(command.name);
+        return { name: command.name, description: description ? t(description) : "" };
+      }),
+      runOnClick: slashCommandRunOnClick(),
+      onRun: runPickedSlashCommand,
+    };
+  };
   createEffect(
     () => {
       const deliveryId = currentEditingDeliveryId();
@@ -3084,6 +3099,7 @@ export function createConversationViewScope(props: ConversationProps) {
     props,
     slashDialog,
     dismissSlashDialog,
+    slashPicker,
     queuePanelVisible,
     queueOpen,
     renderedQueueDeliveries,

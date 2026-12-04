@@ -83,6 +83,8 @@ const caseSchema = z.object({
 });
 
 const reportSchema = z.object({
+  picker: z.record(z.string(), z.boolean()),
+  paths: z.record(z.string(), z.boolean()),
   fallbackMessage: z.string(),
   production: z.object({
     desktopCommands: z.string(),
@@ -98,7 +100,7 @@ const reportSchema = z.object({
     passed: z.boolean(),
   }),
   lifecycle: z.object({
-    originSentOrdinary: z.boolean(),
+    originBlocked: z.boolean(),
     typedAgainDispatches: z.boolean(),
     passed: z.boolean(),
   }),
