@@ -356,6 +356,10 @@ export const messages = {
   "server.settings.experimentalEmail": "メール",
   "server.settings.experimentalEmailDescription":
     "すべてのメンバーにメールページを表示し、メールボックスの新着メールを確認します。オフにしてもアカウントは残ります。",
+  "server.settings.experimentalEmailDefault": "既定のメールボックス",
+  "server.settings.experimentalEmailDefaultDescription":
+    "メールページはこのメールボックスで開きます。以前のリリースのアプリにはこのメールボックスだけが表示されます。",
+  "server.settings.experimentalMailboxEmpty": "先にメールボックスを接続してください。",
   "server.settings.agentDefaultsTitle": "エージェントのデフォルト",
   "server.settings.threadsCard": "スレッドとタイムゾーン",
   "server.settings.creditsCard": "クレジット",
@@ -413,9 +417,12 @@ export const messages = {
   "server.settings.signalHomeNoAnswer": "応答なし",
   "server.settings.signalHomePlaceHelsinki1": "ヘルシンキ 1",
   "server.settings.signalHomePlaceHelsinki2": "ヘルシンキ 2",
-  "server.settings.signalHomePlaceSanJose": "サンノゼ",
+  "server.settings.signalHomePlaceSanJose1": "サンノゼ 1",
+  "server.settings.signalHomePlaceSanJose2": "サンノゼ 2",
   "server.settings.signalHomePlaceSydney": "シドニー",
   "server.settings.signalHomePlaceSingapore": "シンガポール",
+  "server.settings.signalHomePlaceTokyo": "東京",
+  "server.settings.signalHomePlaceSaoPaulo": "サンパウロ",
   "server.settings.voiceModel.section": "音声認識",
   "server.settings.voiceModel.description":
     "このサーバーのエージェントは、字幕のない動画の音声をこのモデルで文字起こしします。",
@@ -665,6 +672,10 @@ export const messages = {
   "server.update.autoInstallTitle": "アップデートを自動的にインストールする",
   "server.update.autoInstallDescription":
     "{name} は、エージェントがアイドル状態になると、ダウンロードしたアップデートを適用して再起動します。メンバーの接続は短時間切れ、自動的に再接続されます。",
+  "server.update.earlyAccessTitle": "早期アクセス",
+  "server.update.earlyAccessDescription":
+    "{name} は各リリースを段階的な配信中に、ほとんどのサーバーより先に受け取ります。",
+  "server.update.earlyAccessUnstable": "不安定な場合があります",
   "server.update.waitingFor": "{reasons} を待っています。",
   "server.update.disabledTitle": "リモートアップデートはオフです",
   "server.update.disabledDescription":

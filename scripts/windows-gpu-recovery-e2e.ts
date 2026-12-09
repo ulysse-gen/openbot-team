@@ -11,6 +11,7 @@ const ROOT = resolve(import.meta.dirname, "..");
 const OUT = join(ROOT, ".openbot-build", "windows-gpu-recovery-e2e");
 const STATE_TIMEOUT_MS = 30_000;
 const SOFTWARE_SESSION_ARGUMENT = "--openbot-software-rendering-session";
+const GPU_PREFERENCE_FILE = "openbot-app-behavior-gpu-v1.json";
 const electronPath = join(
   ROOT,
   "node_modules",
@@ -29,6 +30,7 @@ interface ReadyLine {
   softwareSession: boolean;
   softwareMarkerLeft: boolean;
   hardwareAccelerationEnabled: boolean;
+  useGpuAtStart: boolean;
   crashLimitOff: boolean;
   webglRenderer: string | null;
 }
@@ -79,6 +81,7 @@ try {
   launch = await start();
   assert.equal(launch.ready.crashLimitOff, true);
   assert.equal(launch.ready.softwareSession, false);
+  assert.equal(launch.ready.useGpuAtStart, true);
   let gpuProcess = await until(() => descendantWithType(launch.ready.pid, "gpu-process"), "a GPU process");
   for (let exit = 0; exit < 5; exit += 1) gpuProcess = await stopGpuProcess(launch, gpuProcess);
   assert.equal(existsSync(launch.restartFile), false, "5 GPU process exits do not ask for a restart");
@@ -118,6 +121,7 @@ try {
 
   launch = await start([SOFTWARE_SESSION_ARGUMENT]);
   assert.equal(launch.ready.softwareSession, true);
+  assert.equal(launch.ready.useGpuAtStart, true, "a CPU run after GPU failures keeps the saved choice");
   assert.equal(launch.ready.softwareMarkerLeft, false, "the marker does not stay for a later relaunch");
   assert.equal(launch.ready.hardwareAccelerationEnabled, false);
   assert.notEqual(launch.ready.webglRenderer, null, "the agents' browser keeps WebGL on the CPU");
@@ -125,6 +129,33 @@ try {
   assert.equal(loop.exitCode, 0, "a GPU process restart loop on the CPU ends with a clean quit");
   assert.equal(existsSync(launch.restartFile), false, "a CPU session does not ask for another restart");
   steps.push({ step: "GPU process restart loop on the CPU", ready: launch.ready, ...loop });
+
+  launch = await start([], false);
+  assert.equal(launch.ready.softwareSession, false);
+  assert.equal(launch.ready.useGpuAtStart, false, "the switch in Settings turns the GPU off");
+  assert.equal(launch.ready.hardwareAccelerationEnabled, false);
+  assert.notEqual(launch.ready.webglRenderer, null, "the agents' browser keeps WebGL on the CPU");
+  const settingsLoop = await stopGpuUntilExit(launch, 40);
+  assert.equal(settingsLoop.exitCode, 0, "a GPU process restart loop with the GPU off ends with a clean quit");
+  assert.equal(existsSync(launch.restartFile), false, "a run with the GPU off does not ask for a restart");
+  steps.push({ step: "the GPU is turned off in Settings", ready: launch.ready, ...settingsLoop });
+
+  launch = await start([], true);
+  assert.equal(launch.ready.useGpuAtStart, true, "the switch on keeps the GPU");
+  steps.push({ step: "the GPU is on in Settings", ready: launch.ready, gpuProcessExits: 0 });
+  await quit(launch);
+
+  launch = await start([], undefined, false);
+  assert.equal(launch.ready.useGpuAtStart, false, "the early startup path reads the GPU-off sidecar");
+  assert.equal(launch.ready.hardwareAccelerationEnabled, false);
+  steps.push({ step: "the GPU-off sidecar controls early startup", ready: launch.ready, gpuProcessExits: 0 });
+  await quit(launch);
+
+  launch = await start([], undefined, true);
+  assert.equal(launch.ready.useGpuAtStart, true, "the early startup path reads the GPU-on sidecar");
+  assert.equal(launch.ready.hardwareAccelerationEnabled, true);
+  steps.push({ step: "the GPU-on sidecar controls early startup", ready: launch.ready, gpuProcessExits: 0 });
+  await quit(launch);
   passed = true;
 } catch (cause) {
   error = cause instanceof Error ? cause.message : String(cause);
@@ -143,8 +174,20 @@ try {
   if (!passed) process.exitCode = 1;
 }
 
-async function start(extraArguments: string[] = []): Promise<Launch> {
+async function start(extraArguments: string[] = [], savedUseGpu?: boolean, savedGpuSidecar?: boolean): Promise<Launch> {
   launchCount += 1;
+  const userData = join(root, `user-data-${launchCount}`);
+  if (savedUseGpu !== undefined) {
+    await mkdir(userData, { recursive: true });
+    await writeFile(
+      join(userData, "openbot-app-behavior-preference-v1.json"),
+      JSON.stringify({ version: 1, useGpu: savedUseGpu }),
+    );
+  }
+  if (savedGpuSidecar !== undefined) {
+    await mkdir(userData, { recursive: true });
+    await writeFile(join(userData, GPU_PREFERENCE_FILE), JSON.stringify({ version: 1, useGpu: savedGpuSidecar }));
+  }
   const readyFile = join(root, `ready-${launchCount}.json`);
   const restartFile = join(root, `restart-${launchCount}.json`);
   const restartNowFile = join(root, `restart-now-${launchCount}.json`);
@@ -153,8 +196,9 @@ async function start(extraArguments: string[] = []): Promise<Launch> {
   const child = spawn(
     electronPath,
     [
+      ...(process.platform === "linux" ? ["--no-sandbox"] : []),
       bundle,
-      `--user-data=${join(root, `user-data-${launchCount}`)}`,
+      `--user-data=${userData}`,
       `--ready-file=${readyFile}`,
       `--restart-file=${restartFile}`,
       `--restart-now-file=${restartNowFile}`,

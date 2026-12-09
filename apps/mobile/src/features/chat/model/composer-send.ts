@@ -12,6 +12,10 @@ export function createComposerSendGate() {
     allowRetry() {
       submitted = false;
     },
+    reject() {
+      submitted = false;
+      closing = false;
+    },
     submit(fieldFocused: boolean): boolean {
       if (submitted) return false;
       submitted = true;
@@ -27,4 +31,26 @@ export function createComposerSendGate() {
       return sentDraft;
     },
   };
+}
+
+export function submitComposerDraft(
+  gate: ReturnType<typeof createComposerSendGate>,
+  fieldFocused: boolean,
+  send: () => boolean,
+  afterAccepted: () => void,
+): boolean {
+  if (!gate.submit(fieldFocused)) return false;
+  let accepted: boolean;
+  try {
+    accepted = send() !== false;
+  } catch (error) {
+    gate.reject();
+    throw error;
+  }
+  if (!accepted) {
+    gate.reject();
+    return false;
+  }
+  afterAccepted();
+  return true;
 }

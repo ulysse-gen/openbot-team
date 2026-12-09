@@ -4,7 +4,13 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react"
 import { BackHandler, Keyboard } from "react-native";
 import { Easing, ReduceMotion, type SharedValue, useSharedValue, withTiming } from "react-native-reanimated";
 import { speechNative } from "@/features/voice/model/speech-native";
+import {
+  type ComposerDraftOrigin,
+  composerDraftNeedsConfirmation,
+  type WritableComposerDraftOrigin,
+} from "../model/composer-drafts";
 import { type DictationPhase, dictatedOriginAfterWrite } from "../model/voice-dictation";
+import { modelCaptureAvailable } from "./use-model-dictation";
 import { useVoiceDictation } from "./use-voice-dictation";
 
 export interface ComposerDictation {
@@ -27,21 +33,25 @@ const PRESENCE_MS = 220;
 export function useComposerDictation({
   enabled,
   focused,
-  draft,
+  readDraft,
+  readDraftOrigin,
   onDraft,
+  onDraftOriginChange,
 }: {
   enabled: boolean;
   focused: boolean;
-  draft: string;
-  onDraft: (text: string) => void;
+  readDraft: () => string;
+  readDraftOrigin?: () => ComposerDraftOrigin;
+  onDraft: (text: string, origin: WritableComposerDraftOrigin) => void;
+  onDraftOriginChange?: (origin: WritableComposerDraftOrigin) => void;
 }): ComposerDictation {
   const [active, setActive] = useState(false);
   const activeRef = useRef(false);
-  const draftRef = useRef(draft);
+  const readDraftRef = useRef(readDraft);
   useEffect(() => {
-    draftRef.current = draft;
+    readDraftRef.current = readDraft;
   });
-  const dictatedRef = useRef(draft);
+  const dictatedRef = useRef<string | null>(null);
   const dictatedOrigin = useRef(false);
   const sessionBase = useRef<string | null>(null);
   const sessionOrigin = useRef(false);
@@ -50,7 +60,7 @@ export function useComposerDictation({
     (text: string) => {
       dictatedOrigin.current = dictatedOriginAfterWrite(sessionBase.current, sessionOrigin.current, text);
       dictatedRef.current = text;
-      onDraft(text);
+      onDraft(text, dictatedOrigin.current ? "dictated" : "typed");
     },
     [onDraft],
   );
@@ -59,6 +69,10 @@ export function useComposerDictation({
     onDraft: handleDictationDraft,
   });
   const { start: listen, finish: stop, phase } = dictation;
+  const currentDraftIsDictated = useCallback(() => {
+    const origin = readDraftOrigin?.();
+    return origin === undefined ? dictatedOrigin.current : composerDraftNeedsConfirmation(origin);
+  }, [readDraftOrigin]);
 
   const moveTo = useCallback(
     (next: boolean) => {
@@ -72,13 +86,14 @@ export function useComposerDictation({
   );
 
   const start = useCallback(() => {
-    if (activeRef.current || !listen(draftRef.current)) return false;
-    dictatedRef.current = draftRef.current;
-    sessionBase.current = draftRef.current;
-    sessionOrigin.current = dictatedOrigin.current;
+    const draft = readDraftRef.current();
+    if (activeRef.current || !listen(draft)) return false;
+    dictatedRef.current = draft;
+    sessionBase.current = draft;
+    sessionOrigin.current = currentDraftIsDictated();
     moveTo(true);
     return true;
-  }, [listen, moveTo]);
+  }, [listen, moveTo, currentDraftIsDictated]);
 
   const finish = useCallback(() => {
     if (!activeRef.current) return;
@@ -89,7 +104,7 @@ export function useComposerDictation({
   const finishDraft = useCallback(async () => {
     if (activeRef.current) moveTo(false);
     const complete = await stop();
-    return complete ? dictatedRef.current : null;
+    return complete ? (dictatedRef.current ?? readDraftRef.current()) : null;
   }, [moveTo, stop]);
 
   const previousPhase = useRef(phase);
@@ -118,6 +133,11 @@ export function useComposerDictation({
   }, [active, focused, finish]);
 
   const { available, level } = dictation;
+  const dictatedDraft = useCallback(() => currentDraftIsDictated(), [currentDraftIsDictated]);
+  const clearDictatedDraft = useCallback(() => {
+    dictatedOrigin.current = false;
+    onDraftOriginChange?.("typed");
+  }, [onDraftOriginChange]);
   return useMemo(
     () => ({
       available,
@@ -129,25 +149,28 @@ export function useComposerDictation({
       start,
       finish,
       finishDraft,
-      dictatedDraft: () => dictatedOrigin.current,
-      clearDictatedDraft: () => {
-        dictatedOrigin.current = false;
-      },
+      dictatedDraft,
+      clearDictatedDraft,
     }),
-    [available, active, phase, level, presence, start, finish, finishDraft],
+    [available, active, phase, level, presence, start, finish, finishDraft, dictatedDraft, clearDictatedDraft],
   );
+}
+
+export function openDictationSettings(): void {
+  Keyboard.dismiss();
+  if (modelCaptureAvailable()) router.push({ pathname: "/settings/voice-models", params: { kind: "listen" } });
+  else router.push("/settings/voice");
 }
 
 export function useComposerDictationWithSettings(dictation: ComposerDictation): ComposerDictation {
   return useMemo(
     () =>
-      !speechNative && !dictation.available
+      !dictation.available && (!speechNative || modelCaptureAvailable())
         ? {
             ...dictation,
             available: true,
             start: () => {
-              Keyboard.dismiss();
-              router.push("/settings/voice");
+              openDictationSettings();
               return false;
             },
           }

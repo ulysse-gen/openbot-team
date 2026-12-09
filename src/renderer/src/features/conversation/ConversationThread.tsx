@@ -37,6 +37,7 @@ import { nearWalletApi, useNearPaymentApproval } from "./near-payment-approval";
 import { useThreadSettingLinkCard } from "./SettingLinkChatCard";
 import { withQuestionContext } from "./stores/scroll-store";
 import { ThreadEditRecovery } from "./ThreadEditRecovery";
+import { createThreadQuestionCard } from "./ThreadQuestionCard";
 import { ThreadSendRecovery } from "./ThreadSendRecovery";
 import { createTurnSteps } from "./turn-steps";
 import { createTurnStreamHold } from "./turn-stream-hold";
@@ -73,6 +74,7 @@ export function ConversationThread() {
     activeThreadSearchIndex,
     setThreadSearchQuery,
     setThreadScrollElement,
+    threadSearchReveal,
     copyMessage,
     copiedMessageId,
     branchThread,
@@ -160,6 +162,11 @@ export function ConversationThread() {
     input.value = "";
     input.click();
   };
+  const attachPickedFiles = (files: File[]) => {
+    if (!files.length) return;
+    const end = (draft()?.text ?? "").length;
+    void threadComposer.pasteFiles(files, { start: end, end });
+  };
   const askSideQuestion = () => {
     if (!sideQuestionAvailable()) return undefined;
     return () => {
@@ -224,6 +231,11 @@ export function ConversationThread() {
   const settingLinkCard = useThreadSettingLinkCard();
   const paymentRecordCard = useThreadNearPaymentCard();
   const visualReplyCard = useThreadVisualReplyCard(threadComposer.openDraftKey, requestThreadFocus);
+  const questionCard = createThreadQuestionCard({
+    agents: () => props.agents,
+    onSelectAgent: (agentId) => props.onSelectAgent(agentId),
+    onOpenLink: (url) => void openExternalMessageUrl(url),
+  });
   const attention = () => {
     if (!hasAttention()) return undefined;
     return (
@@ -243,7 +255,17 @@ export function ConversationThread() {
       {(current) => (
         <>
           <Show when={current().threads.acceptsFiles}>
-            <Input ref={setPicker} type="file" multiple hidden tabindex={-1} data-openbot-attachment-picker="true" />
+            <Input
+              ref={setPicker}
+              type="file"
+              multiple
+              hidden
+              tabindex={-1}
+              data-openbot-attachment-picker={props.runtime ? undefined : "true"}
+              onChange={(event) => {
+                if (props.runtime) attachPickedFiles(Array.from(event.currentTarget.files ?? []));
+              }}
+            />
           </Show>
           <Show when={threadSearchOpen()}>
             <ChatSearch
@@ -259,6 +281,7 @@ export function ConversationThread() {
           </Show>
           <AgentThreadView
             scrollRef={setThreadScrollElement}
+            leaveLatestRequest={threadSearchReveal()}
             failureText={props.server && props.server.kind !== "local" ? remoteAgentError : undefined}
             showFullMessage={(message) =>
               threadSearchOpen() && chatSearchOpensMessage(message.body, threadSearchQuery())
@@ -348,7 +371,8 @@ export function ConversationThread() {
               mcpSignInCard(message) ??
               marketplaceCard(message) ??
               settingLinkCard(message) ??
-              paymentRecordCard(message)
+              paymentRecordCard(message) ??
+              questionCard(message)
             }
             olderMessages={current().threads.olderMessages}
             newerMessages={current().threads.newerMessages}

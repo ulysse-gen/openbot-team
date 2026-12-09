@@ -355,6 +355,7 @@ export async function runSubmitPathChecks(base: ConversationProps): Promise<Reco
         deliveries.push(input.text);
       },
       retry: unused,
+      confirm: unused,
       remove: () => undefined,
       settle: unused,
     },

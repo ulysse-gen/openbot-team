@@ -357,6 +357,9 @@ export const messages = {
   "server.settings.experimentalEmail": "郵件",
   "server.settings.experimentalEmailDescription":
     "向所有成員顯示郵件頁面，並檢查電子郵件中的新郵件。關閉後帳戶仍會保留。",
+  "server.settings.experimentalEmailDefault": "預設電子郵件",
+  "server.settings.experimentalEmailDefaultDescription": "郵件頁面開啟時顯示此電子郵件。舊版本的應用只顯示此電子郵件。",
+  "server.settings.experimentalMailboxEmpty": "請先連線電子郵件。",
   "server.settings.agentDefaultsTitle": "助手預設值",
   "server.settings.threadsCard": "討論串與時區",
   "server.settings.creditsCard": "點數",
@@ -412,9 +415,12 @@ export const messages = {
   "server.settings.signalHomeNoAnswer": "無響應",
   "server.settings.signalHomePlaceHelsinki1": "赫爾辛基 1",
   "server.settings.signalHomePlaceHelsinki2": "赫爾辛基 2",
-  "server.settings.signalHomePlaceSanJose": "聖何塞",
+  "server.settings.signalHomePlaceSanJose1": "聖何塞 1",
+  "server.settings.signalHomePlaceSanJose2": "聖何塞 2",
   "server.settings.signalHomePlaceSydney": "悉尼",
   "server.settings.signalHomePlaceSingapore": "新加坡",
+  "server.settings.signalHomePlaceTokyo": "東京",
+  "server.settings.signalHomePlaceSaoPaulo": "聖保羅",
   "server.settings.voiceModel.section": "語音識別",
   "server.settings.voiceModel.description": "此伺服器上的助手使用此模型轉寫沒有字幕的影片中的聲音。",
   "server.settings.voiceModel.loadFailed": "無法載入伺服器的語音識別模型。",
@@ -702,6 +708,9 @@ export const messages = {
   "server.update.autoInstallTitle": "自動安裝更新",
   "server.update.autoInstallDescription":
     "{name} 會在助手空閒時重新啟動並應用已下載的更新。成員會短暫斷開，隨後自動重新連線。",
+  "server.update.earlyAccessTitle": "搶先體驗",
+  "server.update.earlyAccessDescription": "{name} 會在每個版本分批推送期間，先於大多數伺服器收到它。",
+  "server.update.earlyAccessUnstable": "可能不穩定",
   "server.update.waitingFor": "正在等待{reasons}。",
   "server.update.disabledTitle": "遠端更新已關閉",
   "server.update.disabledDescription":

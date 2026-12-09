@@ -5,7 +5,12 @@ import {
 } from "@openbot/contracts/attachment-references";
 import { INPUT_LIMITS } from "@openbot/contracts/input-limits";
 import type { DraftAttachment } from "@openbot/contracts/ipc";
-import type { ComposerPasteResult, ComposerSelection } from "@openbot/ui/features/conversation/ComposerEditor";
+import {
+  type ComposerPasteResult,
+  type ComposerSelection,
+  insertAtSelection,
+  insertPastedText,
+} from "@openbot/ui/features/conversation/ComposerEditor";
 import { DRAFT_THREAD_ID } from "@openbot/ui/features/conversation/threads/thread-types";
 import { currentText } from "@openbot/ui/text";
 import { createSignal, onCleanup } from "solid-js";
@@ -13,8 +18,6 @@ import { actionToast } from "../../../action-toast";
 import { refuseUnsupportedSlash } from "../../../slash-input";
 import {
   EMPTY_DRAFT,
-  insertAtSelection,
-  insertPastedText,
   type RecoveredThreadDraft,
   readLegacySendResolutions,
   readRecoveredThreadDraftsStrict,

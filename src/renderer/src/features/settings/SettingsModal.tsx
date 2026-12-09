@@ -61,6 +61,7 @@ import type { CodexLiveAccess } from "../speech/codex-live-access";
 import type { LiveVoiceAccountChoice } from "./LiveVoiceAccountRow";
 import { licenseContactUs, trackLicenseEvent } from "./license-analytics";
 import { createNotificationLevelsStore } from "./notification-levels-store";
+import { createNotificationRulesStore, serverKeepsNotificationRules } from "./notification-rules-store";
 import { createProfileActivityStore } from "./profile-activity-store";
 import { renderProfileShareImage } from "./profile-share-image";
 import { type AgentDockSettingsModel, SettingsAgentDockTab } from "./SettingsAgentDockTab";
@@ -83,6 +84,7 @@ export interface SettingsModalProps {
   builtInDisplayGeometry?: DynamicIslandGeometry | undefined;
   agentDock?: AgentDockSettingsModel | undefined;
   servers?: readonly ServerSummary[];
+  activeServer?: ServerSummary | undefined;
   onSetServerNotificationLevel?: ((serverId: string, level: ServerNotificationLevel) => Promise<void>) | undefined;
   onSetServerMuted?: ((serverId: string, muted: boolean, durationMs?: number) => Promise<void>) | undefined;
   notificationFocusRequest?: { serverId: string; nonce: number } | null | undefined;
@@ -145,6 +147,7 @@ export function SettingsModal(props: SettingsModalProps) {
   const profile = createSettingsProfileStore(props, () => activeTab() === "profile");
   const profileActivity = createProfileActivityStore(
     () => props.open && activeTab() === "profile",
+    () => props.activeServer,
     (stats) => renderProfileShareImage(props.account, stats),
   );
   const mobileConnect = createSettingsMobileConnectStore(props, () => activeTab() === "mobile-connect");
@@ -177,6 +180,10 @@ export function SettingsModal(props: SettingsModalProps) {
   const hostedServers = createSettingsHostedServersStore(props, () => activeTab() === "billing");
   const voice = createSettingsVoiceStore(() => props.open && activeTab() === "voice");
   const notificationLevels = createNotificationLevelsStore({
+    visible: () => props.open && activeTab() === "notifications",
+    servers: () => (props.servers ?? []).filter((server) => !serverKeepsNotificationRules(server)),
+  });
+  const notificationRules = createNotificationRulesStore({
     visible: () => props.open && activeTab() === "notifications",
     servers: () => props.servers ?? [],
   });
@@ -363,6 +370,7 @@ export function SettingsModal(props: SettingsModalProps) {
                 : undefined
             }
             levels={notificationLevels}
+            rules={notificationRules}
             onSetServerLevel={(serverId, level) =>
               props.onSetServerNotificationLevel?.(serverId, level) ?? Promise.resolve()
             }
@@ -480,7 +488,6 @@ export function SettingsModal(props: SettingsModalProps) {
             onOpenWhatsNew={props.onOpenWhatsNew}
             value={props.value}
             onUpdateSetting={updateSetting}
-            selectMount={modalElement}
           />
         </Tabs.Content>
       </SettingsDialogShell>

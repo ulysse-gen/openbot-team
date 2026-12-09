@@ -1,5 +1,6 @@
 import { TEAM_API_ROUTES } from "../team-api-routes";
 import { decodeQueueSaveReconcileInput, decodeQueueSaveReconcileOutcome, isQueueReconcileRoute } from "./queue-edit-v1";
+import { withQueueResponseWelcome } from "./queue-welcome-v1";
 import { encodeTeamProtocolV8WebRtcHttpResponse } from "./v8-webrtc-adapter";
 import {
   decodeTeamProtocolV9WebRtcHttpRequest,
@@ -41,10 +42,17 @@ export function encodeTeamProtocolV10WebRtcHttpResponse(
     ? decodeTeamProtocolV2Json({ outcome: decodeQueueSaveReconcileOutcome(value) })
     : encodeTeamProtocolV8WebRtcHttpResponse(method, path, status, value, options);
 }
-export function decodeTeamProtocolV10WebRtcHttpResponse(method: string, path: string, status: number, value: unknown) {
+export function decodeTeamProtocolV10WebRtcHttpResponse(
+  method: string,
+  path: string,
+  status: number,
+  value: unknown,
+  queueWelcome = false,
+) {
   if (isQueueReconcileRoute(method, path) && status < 400)
     return decodeTeamProtocolV2Json({ outcome: decodeQueueSaveReconcileOutcome(value) });
   if (method === "GET" && path === TEAM_API_ROUTES.compatibility && status === 200 && hasTeamProtocolV10Lists(value))
     return decodeTeamProtocolV2Json({ ...decodeTeamProtocolSupportV10(value) });
-  return decodeTeamProtocolV9WebRtcHttpResponse(method, path, status, value);
+  const decoded = decodeTeamProtocolV9WebRtcHttpResponse(method, path, status, value);
+  return queueWelcome ? withQueueResponseWelcome(method, path, status, decoded, value) : decoded;
 }

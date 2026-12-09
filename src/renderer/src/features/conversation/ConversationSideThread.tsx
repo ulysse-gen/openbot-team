@@ -33,6 +33,7 @@ import { naturalThreadRows } from "./narration-rows";
 import { nearWalletApi, useNearPaymentApproval } from "./near-payment-approval";
 import { useThreadSettingLinkCard } from "./SettingLinkChatCard";
 import { ThreadEditRecovery } from "./ThreadEditRecovery";
+import { createThreadQuestionCard } from "./ThreadQuestionCard";
 import { ThreadSendRecovery } from "./ThreadSendRecovery";
 import { createTurnSteps } from "./turn-steps";
 import { createTurnStreamHold } from "./turn-stream-hold";
@@ -186,6 +187,11 @@ export function ConversationSideThread(props: { threadId: string; resizer: JSX.E
   const settingLinkCard = useThreadSettingLinkCard();
   const paymentRecordCard = useThreadNearPaymentCard();
   const visualReplyCard = useThreadVisualReplyCard(draftKey, undefined, props.threadId);
+  const questionCard = createThreadQuestionCard({
+    agents: () => view.agents,
+    onSelectAgent: (agentId) => view.onSelectAgent(agentId),
+    onOpenLink: (url) => void openExternalMessageUrl(url),
+  });
   const branch = () => {
     if (!view.threads?.onBranch) return undefined;
     return (messageId: string) => void branchThread(props.threadId, messageId);
@@ -335,7 +341,8 @@ export function ConversationSideThread(props: { threadId: string; resizer: JSX.E
               mcpSignInCard(message) ??
               marketplaceCard(message) ??
               settingLinkCard(message) ??
-              paymentRecordCard(message)
+              paymentRecordCard(message) ??
+              questionCard(message)
             }
             olderMessages={current().thread.olderMessages}
             newerMessages={current().thread.newerMessages}

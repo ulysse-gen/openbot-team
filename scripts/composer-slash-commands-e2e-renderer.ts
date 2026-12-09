@@ -156,6 +156,7 @@ const pendingSends: PendingSendStore = {
     harness.deliveries.push({ target: deliverTarget, text: input.text });
   },
   retry: () => {},
+  confirm: () => {},
   remove: () => undefined,
   settle: () => {},
 };
@@ -225,6 +226,7 @@ const actions = createComposerActions({
             harness.promptTexts.push(text);
             return true;
           },
+          step: () => ({ current: 1, total: 1 }),
         }
       : undefined,
   holdForUnsavedKey: (resume) => {
@@ -617,6 +619,7 @@ const lifecycleActions = createComposerActions({
       lifecycleDeliveries.push({ target: deliverTarget, text: input.text });
     },
     retry: () => {},
+    confirm: () => {},
     remove: () => undefined,
     settle: () => {},
   },

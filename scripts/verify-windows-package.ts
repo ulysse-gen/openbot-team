@@ -9,6 +9,7 @@ import { isDynamicRecord, isString } from "@openbot/contracts/runtime-values";
 import { createOpenBotLogger, toLogValue } from "@openbot/logging";
 import { parse as parseYaml } from "yaml";
 import { isMissingFileError } from "../src/backend/file-errors";
+import { expectedWindowsProductVersion } from "./windows-package-version";
 
 const logger = createOpenBotLogger("verify-windows-package");
 
@@ -76,6 +77,13 @@ await Promise.all([
   access(resolve(resourcesPath, "remote-desktop-runtime/sources/sunshine-v2026.516.143833-openbot.patch")),
   access(resolve(resourcesPath, "remote-desktop-runtime/sources/moonlight-web-stream-v2.10.0-openbot-source.tar.gz")),
   access(resolve(resourcesPath, "remote-desktop-runtime/sources/moonlight-web-stream-v2.10.0-openbot.patch")),
+  access(
+    resolve(
+      resourcesPath,
+      "remote-desktop-runtime/sources/webrtc-rs-c9675e222245e95c056e2dcc0195fb076ffa9b89-openbot-source.tar.gz",
+    ),
+  ),
+  access(resolve(resourcesPath, "remote-desktop-runtime/sources/webrtc-rs-0.17.1-openbot.patch")),
   access(resolve(resourcesPath, "remote-desktop-runtime/win32/x64/sunshine.exe")),
   access(resolve(resourcesPath, "remote-desktop-runtime/win32/x64/web-server.exe")),
   access(resolve(resourcesPath, "remote-desktop-runtime/win32/x64/streamer.exe")),
@@ -139,9 +147,11 @@ const versionInfo = JSON.parse(
 if (!isDynamicRecord(versionInfo)) throw new Error("Windows version metadata is invalid.");
 expectEqual(versionInfo.ProductName, "OpenBot", "product name");
 expectEqual(versionInfo.FileDescription, "OpenBot", "file description");
-if (!String(versionInfo.ProductVersion).startsWith(packageJson.version)) {
+const productVersion = String(versionInfo.ProductVersion);
+const expectedProductVersion = expectedWindowsProductVersion(packageJson.version);
+if (productVersion !== expectedProductVersion) {
   throw new Error(
-    `Unexpected product version: ${String(versionInfo.ProductVersion)} (expected ${packageJson.version})`,
+    `Unexpected product version: ${productVersion} (expected ${expectedProductVersion} for ${packageJson.version})`,
   );
 }
 

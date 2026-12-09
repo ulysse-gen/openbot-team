@@ -21,7 +21,12 @@ import { retryOperationIds } from "@openbot/team-client/retry-operation-id";
 import type { AgentMessage, AgentProfile } from "@openbot/ui/data";
 import type { AgentTaskWait } from "@openbot/ui/features/conversation/AgentTasks";
 import type { AttachmentDownloads, AttachmentMediaSource } from "@openbot/ui/features/conversation/AttachmentCards";
-import type { ComposerPasteResult, ComposerSelection } from "@openbot/ui/features/conversation/ComposerEditor";
+import {
+  type ComposerPasteResult,
+  type ComposerSelection,
+  insertAtSelection,
+  insertPastedText,
+} from "@openbot/ui/features/conversation/ComposerEditor";
 import type { MediaApprovalControls } from "@openbot/ui/features/conversation/MediaApprovalCard";
 import type { SendShortcut } from "@openbot/ui/features/conversation/send-shortcut";
 import { AgentThreadView, type AgentThreadVoice } from "@openbot/ui/features/conversation/threads/AgentThreadView";
@@ -49,10 +54,11 @@ import { readPanelWidth, savePanelWidth } from "../../components/panel-width-sto
 import { usePlatform } from "../../platform";
 import { refuseUnsupportedSlash } from "../../slash-input";
 import { readAgentSelection, writeAgentSelection } from "../agents/agent-selection";
-import { insertAtSelection, insertPastedText, rowAttachments } from "../conversation/composer-draft";
+import { rowAttachments } from "../conversation/composer-draft";
 import { latestVisibleAgentMessageId } from "../conversation/conversation-read-state";
 import { naturalThreadRows } from "../conversation/narration-rows";
 import { importPastedFiles, type PastePreview, pastePreviewTracker } from "../conversation/stores/composer-actions";
+import { createThreadQuestionCard } from "../conversation/ThreadQuestionCard";
 import { createTurnSteps } from "../conversation/turn-steps";
 import { createTurnStreamHold } from "../conversation/turn-stream-hold";
 import { useTurnTrace } from "../conversation/turn-trace";
@@ -728,6 +734,11 @@ export function TasksView(props: TasksViewProps) {
         ? naturalThreadRows(messages, (owner() ?? props.agents[0])?.provider, streamHeld)
         : messages,
     );
+    const questionCard = createThreadQuestionCard({
+      agents: () => props.agents,
+      onSelectAgent: () => undefined,
+      onOpenLink: (url) => props.onOpenLink(url),
+    });
     const turnSteps = createTurnSteps({
       messages: () => messages,
       lines: () => undefined,
@@ -849,6 +860,7 @@ export function TasksView(props: TasksViewProps) {
               activeSteps={turnSteps.activeSteps()}
               stepsOpenByDefault={showAgentSteps()}
               sendShortcut={props.sendShortcut}
+              messageCard={questionCard}
             />
           </TaskPanel>
         )}

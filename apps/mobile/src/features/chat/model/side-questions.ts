@@ -51,10 +51,10 @@ export function askSideQuestion(
   question: string,
   ask: (input: AskSideQuestionInput) => Promise<string>,
   failureText: (error: unknown) => string,
-): void {
+): boolean {
   const state = useSideQuestions.getState().questions[sideQuestionKey(serverId, agentId)];
   const exchanges = state?.exchanges ?? [];
-  if (exchanges.at(-1)?.answer === null) return;
+  if (exchanges.at(-1)?.answer === null) return false;
   const earlier = exchanges.slice(-INPUT_LIMITS.sideQuestionTurns).flatMap((exchange) =>
     exchange.answer === null
       ? []
@@ -96,6 +96,7 @@ export function askSideQuestion(
         draft: current.draft.trim() ? `${question}\n${current.draft.trim()}` : question,
       })),
   );
+  return true;
 }
 
 export function deleteSideQuestion(serverId: string, agentId: string): void {

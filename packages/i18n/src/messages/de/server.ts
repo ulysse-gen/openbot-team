@@ -369,6 +369,10 @@ export const messages = {
   "server.settings.experimentalEmail": "E-Mail",
   "server.settings.experimentalEmailDescription":
     "Die E-Mail-Seite allen Mitgliedern zeigen und die Postfächer auf neue Mails prüfen. Beim Ausschalten bleiben die Konten erhalten.",
+  "server.settings.experimentalEmailDefault": "Standardpostfach",
+  "server.settings.experimentalEmailDefaultDescription":
+    "Die E-Mail-Seite öffnet sich mit diesem Postfach. Apps einer früheren Version zeigen nur dieses Postfach.",
+  "server.settings.experimentalMailboxEmpty": "Verbinde zuerst ein Postfach.",
   "server.settings.agentDefaultsTitle": "Standardwerte für Agenten",
   "server.settings.threadsCard": "Threads und Zeitzone",
   "server.settings.creditsCard": "Credits",
@@ -427,9 +431,12 @@ export const messages = {
   "server.settings.signalHomeNoAnswer": "Keine Antwort",
   "server.settings.signalHomePlaceHelsinki1": "Helsinki 1",
   "server.settings.signalHomePlaceHelsinki2": "Helsinki 2",
-  "server.settings.signalHomePlaceSanJose": "San José",
+  "server.settings.signalHomePlaceSanJose1": "San José 1",
+  "server.settings.signalHomePlaceSanJose2": "San José 2",
   "server.settings.signalHomePlaceSydney": "Sydney",
   "server.settings.signalHomePlaceSingapore": "Singapur",
+  "server.settings.signalHomePlaceTokyo": "Tokio",
+  "server.settings.signalHomePlaceSaoPaulo": "São Paulo",
   "server.settings.voiceModel.section": "Spracherkennung",
   "server.settings.voiceModel.description":
     "Agenten auf diesem Server verwenden dieses Modell, um den Ton von Videos ohne Untertitel zu transkribieren.",
@@ -695,6 +702,10 @@ export const messages = {
   "server.update.autoInstallTitle": "Updates automatisch installieren",
   "server.update.autoInstallDescription":
     "{name} startet mit einem heruntergeladenen Update neu, sobald seine Agenten inaktiv sind. Mitglieder werden kurz getrennt und automatisch erneut verbunden.",
+  "server.update.earlyAccessTitle": "Früher Zugang",
+  "server.update.earlyAccessDescription":
+    "{name} erhält jede Version, während sie verteilt wird, vor den meisten Servern.",
+  "server.update.earlyAccessUnstable": "Möglicherweise instabil",
   "server.update.waitingFor": "Warten auf {reasons}.",
   "server.update.disabledTitle": "Remote-Updates sind deaktiviert",
   "server.update.disabledDescription":
