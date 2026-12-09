@@ -206,7 +206,13 @@ try {
   } finally {
     globalThis.fetch = networkFetch;
   }
-  const relay: FastCompactionRelay = { rejectSubscription: false, closed: false, sends: 0, sentContents: [] };
+  const relay: FastCompactionRelay = {
+    rejectSubscription: false,
+    rejectNextSend: false,
+    closed: false,
+    sends: 0,
+    sentContents: [],
+  };
   const regular = new ZCodeAgentClient(cli, {
     requestTimeoutMs: 20000,
     env: { HOME: state, ZCODE_DATA_BASE_DIR: state, ZCODE_PERSONAL_PROVIDER_CONFIG_FILE: configPath },
@@ -218,7 +224,13 @@ try {
   try {
     regular.start();
     const agentContext = "ZCode smoke agent context";
-    const opened = await regularRpc("thread/start", { cwd: workspace, model: ref.modelId, agentContext });
+    const baseInstructions = "ZCode smoke base developer instructions sentinel";
+    const opened = await regularRpc("thread/start", {
+      cwd: workspace,
+      model: ref.modelId,
+      agentContext,
+      developerInstructions: baseInstructions,
+    });
     const regularId = decodeRecordResponse(opened.thread).id;
     const finished = Promise.withResolvers<string>();
     const bound = AbortSignal.timeout(20000);
@@ -234,32 +246,49 @@ try {
       input: [{ type: "text", text: "Summarize this turn." }],
     });
     assert.equal(await finished.promise, "completed");
-    assert.ok((relay.sentContents.at(-1) ?? "").includes(agentContext));
-    checks.push("agent context delivered before compaction");
+    const firstContent = relay.sentContents.at(-1) ?? "";
+    assert.ok(firstContent.includes(agentContext));
+    assert.ok(firstContent.includes(baseInstructions));
+    checks.push("base instructions and agent context delivered before compaction");
     await Effect.runPromise(
       regular
         .request("thread/compact/start", { threadId: regularId }, decodeRecordResponse)
         .pipe(Effect.timeout("20 seconds")),
     );
     checks.push("fast native compaction completed with idle snapshots");
-    const nextFinished = Promise.withResolvers<string>();
-    const nextBound = AbortSignal.timeout(20000);
-    nextBound.addEventListener("abort", () => nextFinished.reject(nextBound.reason), { once: true });
+    relay.rejectNextSend = true;
+    await assert.rejects(
+      regularRpc("turn/start", {
+        threadId: regularId,
+        model: ref.modelId,
+        effort: "none",
+        input: [{ type: "text", text: "This send is rejected after compaction." }],
+      }),
+    );
+    const rejectedContent = relay.sentContents.at(-1) ?? "";
+    assert.ok(rejectedContent.includes(baseInstructions));
+    assert.ok(rejectedContent.includes(agentContext));
+    assert.ok(rejectedContent.includes(COMPACTION_LANGUAGE_REMINDER));
+    checks.push("rejected first send after compaction carries base instructions, agent context and reminder");
+    const retryFinished = Promise.withResolvers<string>();
+    const retryBound = AbortSignal.timeout(20000);
+    retryBound.addEventListener("abort", () => retryFinished.reject(retryBound.reason), { once: true });
     regular.on("notification", (notice) => {
       if (notice.method === "turn/completed" && isDynamicRecord(notice.params))
-        nextFinished.resolve(String(decodeRecordResponse(notice.params.turn).status));
+        retryFinished.resolve(String(decodeRecordResponse(notice.params.turn).status));
     });
     await regularRpc("turn/start", {
       threadId: regularId,
       model: ref.modelId,
       effort: "none",
-      input: [{ type: "text", text: "Summarize the compacted turn." }],
+      input: [{ type: "text", text: "Retry the prompt after the rejected send." }],
     });
-    assert.equal(await nextFinished.promise, "completed");
-    const nextContent = relay.sentContents.at(-1) ?? "";
-    assert.match(nextContent, /<openbot_agent_context>/u);
-    assert.ok(nextContent.includes(COMPACTION_LANGUAGE_REMINDER));
-    checks.push("native compaction refreshes agent context and language reminder for the next prompt");
+    assert.equal(await retryFinished.promise, "completed");
+    const retryContent = relay.sentContents.at(-1) ?? "";
+    assert.ok(retryContent.includes(baseInstructions));
+    assert.ok(retryContent.includes(agentContext));
+    assert.ok(retryContent.includes(COMPACTION_LANGUAGE_REMINDER));
+    checks.push("base instructions survive a rejected send and retry after compaction");
     const savedThreadId = String(regularId);
     await Effect.runPromise(regular.releaseThread(savedThreadId));
     const unavailableModel = "GLM-5.4";
@@ -316,6 +345,7 @@ process.stdout.write(`${checks.join("\n")}\n`);
 
 interface FastCompactionRelay {
   rejectSubscription: boolean;
+  rejectNextSend: boolean;
   closed: boolean;
   sends: number;
   sentContents: string[];
@@ -327,23 +357,31 @@ function bufferFastCompaction(
 ): ReturnType<ProcessLaunch> {
   const child = spawn(options.command, options.args, { env: options.env, stdio: ["pipe", "pipe", "pipe"] });
   const input = new PassThrough();
+  const forwarded = new PassThrough();
+  const output = new PassThrough();
+  const forward = (message: unknown) => output.write(`${JSON.stringify(message)}\n`);
   input.on("data", (chunk: Buffer) => {
     const message = decodeRecordResponse(JSON.parse(chunk.toString("utf8")));
     if (message.method === "session/send") {
       relay.sends += 1;
       const content = isDynamicRecord(message.params) ? message.params.content : null;
       if (typeof content === "string") relay.sentContents.push(content);
+      if (relay.rejectNextSend) {
+        relay.rejectNextSend = false;
+        forward({ id: message.id, error: { code: -32603, message: "Smoke rejected send" } });
+        return;
+      }
     }
+    forwarded.write(chunk);
   });
-  input.pipe(child.stdin);
+  input.on("end", () => forwarded.end());
+  forwarded.pipe(child.stdin);
   const lines = createInterface({ input: child.stdout });
-  const output = new PassThrough();
   let compactReply: ReturnType<typeof decodeRecordResponse> | null = null;
   let compactTurnId: unknown;
   let compactFinished = false;
   let hideNextRead = false;
   let subscriptionRejected = false;
-  const forward = (message: unknown) => output.write(`${JSON.stringify(message)}\n`);
   lines.on("line", (line) => {
     const message = decodeRecordResponse(JSON.parse(line));
     const result = isDynamicRecord(message.result) ? message.result : null;
