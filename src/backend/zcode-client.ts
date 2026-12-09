@@ -176,6 +176,8 @@ interface ZCodeTurn {
   id: string;
   startedAt: number;
   items: Map<string, ThreadItem>;
+  completedItems: Set<string>;
+  lastEventSeq: number | null;
   stopped: boolean;
   textProduced: boolean;
   started: Deferred.Deferred<string>;
@@ -722,6 +724,8 @@ export class ZCodeAgentClient extends EventEmitter<ClientEvents> implements Agen
       id: randomUUID(),
       startedAt: Date.now() / 1_000,
       items: new Map(),
+      completedItems: new Set(),
+      lastEventSeq: null,
       stopped: false,
       textProduced: false,
       started,
@@ -1122,6 +1126,11 @@ export class ZCodeAgentClient extends EventEmitter<ClientEvents> implements Agen
     const payload = isRecord(params) ? params.payload : undefined;
     const nativeTurnId = getString(params, "turnId") ?? getString(payload, "turnId");
     const turnId = nativeTurnId ?? thread.turn?.id;
+    const seq = getNumber(params, "seq");
+    if (seq !== null && thread.turn) {
+      if (thread.turn.lastEventSeq !== null && seq <= thread.turn.lastEventSeq) return;
+      thread.turn.lastEventSeq = seq;
+    }
     const waiter = this.#compactWaiters.get(thread.id);
     if (type === "turn.started" && nativeTurnId) {
       const input = getString(payload, "input");
@@ -1163,6 +1172,8 @@ export class ZCodeAgentClient extends EventEmitter<ClientEvents> implements Agen
             id: turnId,
             startedAt: Date.now() / 1_000,
             items: new Map(),
+            completedItems: new Set(),
+            lastEventSeq: null,
             stopped: false,
             textProduced: false,
             started,
@@ -1178,14 +1189,31 @@ export class ZCodeAgentClient extends EventEmitter<ClientEvents> implements Agen
         if (!delta) return;
         if (kind === "text_delta") {
           const itemId = getString(payload, "assistantMessageId") ?? `${turnId}:text`;
-          this.#ensureItem(thread, turnId, itemId, "agentMessage");
+          if (thread.turn.completedItems.has(itemId)) return;
+          const item = this.#ensureItem(thread, turnId, itemId, "agentMessage");
+          if (!item) return;
+          item.text = `${item.text ?? ""}${delta}`;
           thread.turn.textProduced = true;
           this.#notify(thread, "item/agentMessage/delta", { turnId, itemId, delta });
         } else if (kind === "reasoning_delta") {
           const itemId = `${getString(payload, "assistantMessageId") ?? turnId}:reasoning`;
-          this.#ensureItem(thread, turnId, itemId, "reasoning");
+          if (thread.turn.completedItems.has(itemId)) return;
+          const item = this.#ensureItem(thread, turnId, itemId, "reasoning");
+          if (!item) return;
+          item.text = `${item.text ?? ""}${delta}`;
           this.#notify(thread, "item/reasoning/summaryTextDelta", { turnId, itemId, delta, summaryIndex: 0 });
         }
+        return;
+      }
+      case "session.updated": {
+        if (!thread.turn || !turnId || thread.turn.id !== turnId) return;
+        if (!isRecord(payload)) return;
+        const content = getString(payload, "content");
+        if (content === null || getString(payload, "stopReason") === null) return;
+        // ZCode emits ModelComplete for each model response in the turn. It carries the
+        // authoritative full text and arrives before the next tool call or turn end.
+        if (getString(payload, "querySource") !== "main_turn") return;
+        this.#completeModelResponse(thread, content);
         return;
       }
       case "tool.updated": {
@@ -1197,9 +1225,8 @@ export class ZCodeAgentClient extends EventEmitter<ClientEvents> implements Agen
         if (!thread.turn || !turnId || thread.turn.id !== turnId) return;
         const responseText = getString(payload, "response") ?? "";
         if (!thread.turn.textProduced && responseText.trim()) {
-          const itemId = `${turnId}:text`;
-          this.#ensureItem(thread, turnId, itemId, "agentMessage");
-          this.#notify(thread, "item/agentMessage/delta", { turnId, itemId, delta: responseText });
+          const item = this.#ensureItem(thread, turnId, `${turnId}:text`, "agentMessage");
+          if (item) item.text = responseText;
         }
         const usage = getObject(payload, "usage");
         const inputTokens = usage ? (getNumber(usage, "inputTokens") ?? 0) : 0;
@@ -1276,16 +1303,64 @@ export class ZCodeAgentClient extends EventEmitter<ClientEvents> implements Agen
     }
   }
 
-  #ensureItem(thread: ZCodeThread, turnId: string, itemId: string, type: string): void {
-    if (!thread.turn || thread.turn.items.has(itemId)) return;
+  #ensureItem(thread: ZCodeThread, turnId: string, itemId: string, type: string): ThreadItem | null {
+    const turn = thread.turn;
+    if (!turn) return null;
+    const existing = turn.items.get(itemId);
+    if (existing) return existing;
     const item: ThreadItem = { id: itemId, type, text: "" };
-    thread.turn.items.set(itemId, item);
-    this.#notify(thread, "item/started", { turnId, item });
+    turn.items.set(itemId, item);
+    this.#notify(thread, "item/started", { turnId, item: { ...item } });
+    return item;
+  }
+
+  #completeModelResponse(thread: ZCodeThread, content: string): void {
+    const turn = thread.turn;
+    if (!turn) return;
+    let lastText: ThreadItem | undefined;
+    for (const item of turn.items.values()) {
+      if (item.type !== "agentMessage" || !item.id || turn.completedItems.has(item.id)) continue;
+      lastText = item;
+    }
+    if (!lastText && content.trim()) {
+      const itemId = this.#fallbackTextItemId(turn);
+      const created = this.#ensureItem(thread, turn.id, itemId, "agentMessage");
+      if (created) {
+        created.text = content;
+        lastText = created;
+      }
+    }
+    if (lastText && content.trim()) {
+      lastText.text = content;
+      turn.textProduced = true;
+    }
+    this.#completeOpenItems(thread, turn);
+  }
+
+  #fallbackTextItemId(turn: ZCodeTurn): string {
+    const base = `${turn.id}:text`;
+    if (!turn.items.has(base)) return base;
+    let index = 2;
+    while (turn.items.has(`${base}:${index}`)) index += 1;
+    return `${base}:${index}`;
+  }
+
+  #completeOpenItems(thread: ZCodeThread, turn: ZCodeTurn): void {
+    for (const item of turn.items.values()) {
+      if (item.type !== "agentMessage" && item.type !== "reasoning") continue;
+      if (!item.id || turn.completedItems.has(item.id)) continue;
+      turn.completedItems.add(item.id);
+      this.#notify(thread, "item/completed", {
+        turnId: turn.id,
+        item: item.type === "reasoning" ? { ...item, summary: [item.text ?? ""] } : { ...item },
+      });
+    }
   }
 
   #finishTurn(thread: ZCodeThread, status: string, failure?: string): void {
     const turn = thread.turn;
     if (!turn) return;
+    this.#completeOpenItems(thread, turn);
     thread.turn = null;
     if (failure)
       this.#notify(thread, "error", {
