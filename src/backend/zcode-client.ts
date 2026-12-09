@@ -177,6 +177,10 @@ interface ZCodeTurn {
   startedAt: number;
   items: Map<string, ThreadItem>;
   completedItems: Set<string>;
+  completedModelResponses: Set<string>;
+  currentModelRequestId: string | null;
+  responseIndex: number;
+  awaitingNewResponse: boolean;
   lastEventSeq: number | null;
   stopped: boolean;
   textProduced: boolean;
@@ -725,6 +729,10 @@ export class ZCodeAgentClient extends EventEmitter<ClientEvents> implements Agen
       startedAt: Date.now() / 1_000,
       items: new Map(),
       completedItems: new Set(),
+      completedModelResponses: new Set(),
+      currentModelRequestId: null,
+      responseIndex: 0,
+      awaitingNewResponse: false,
       lastEventSeq: null,
       stopped: false,
       textProduced: false,
@@ -1173,6 +1181,10 @@ export class ZCodeAgentClient extends EventEmitter<ClientEvents> implements Agen
             startedAt: Date.now() / 1_000,
             items: new Map(),
             completedItems: new Set(),
+            completedModelResponses: new Set(),
+            currentModelRequestId: null,
+            responseIndex: 0,
+            awaitingNewResponse: false,
             lastEventSeq: null,
             stopped: false,
             textProduced: false,
@@ -1188,16 +1200,26 @@ export class ZCodeAgentClient extends EventEmitter<ClientEvents> implements Agen
         const delta = getString(payload, "delta") ?? "";
         if (!delta) return;
         if (kind === "text_delta") {
-          const itemId = getString(payload, "assistantMessageId") ?? `${turnId}:text`;
+          const messageId = getString(payload, "assistantMessageId");
+          const itemId = messageId ?? `${turnId}:text:${thread.turn.responseIndex}`;
           if (thread.turn.completedItems.has(itemId)) return;
+          if (thread.turn.awaitingNewResponse) {
+            thread.turn.currentModelRequestId = null;
+            thread.turn.awaitingNewResponse = false;
+          }
           const item = this.#ensureItem(thread, turnId, itemId, "agentMessage");
           if (!item) return;
           item.text = `${item.text ?? ""}${delta}`;
           thread.turn.textProduced = true;
           this.#notify(thread, "item/agentMessage/delta", { turnId, itemId, delta });
         } else if (kind === "reasoning_delta") {
-          const itemId = `${getString(payload, "assistantMessageId") ?? turnId}:reasoning`;
+          const messageId = getString(payload, "assistantMessageId");
+          const itemId = messageId ? `${messageId}:reasoning` : `${turnId}:reasoning:${thread.turn.responseIndex}`;
           if (thread.turn.completedItems.has(itemId)) return;
+          if (thread.turn.awaitingNewResponse) {
+            thread.turn.currentModelRequestId = null;
+            thread.turn.awaitingNewResponse = false;
+          }
           const item = this.#ensureItem(thread, turnId, itemId, "reasoning");
           if (!item) return;
           item.text = `${item.text ?? ""}${delta}`;
@@ -1208,16 +1230,26 @@ export class ZCodeAgentClient extends EventEmitter<ClientEvents> implements Agen
       case "session.updated": {
         if (!thread.turn || !turnId || thread.turn.id !== turnId) return;
         if (!isRecord(payload)) return;
+        const coreType = getString(payload, "type");
+        if (coreType === "model_request_started" || coreType === "model_request_completed") {
+          thread.turn.currentModelRequestId = getString(payload, "requestId");
+          thread.turn.awaitingNewResponse = false;
+          return;
+        }
         const content = getString(payload, "content");
         if (content === null || getString(payload, "stopReason") === null) return;
         // ZCode emits ModelComplete for each model response in the turn. It carries the
         // authoritative full text and arrives before the next tool call or turn end.
         if (getString(payload, "querySource") !== "main_turn") return;
-        this.#completeModelResponse(thread, content);
+        this.#completeModelResponse(thread, content, getString(params, "eventId"));
         return;
       }
       case "tool.updated": {
         if (!thread.turn || !turnId) return;
+        if (thread.turn.awaitingNewResponse) {
+          thread.turn.currentModelRequestId = null;
+          thread.turn.awaitingNewResponse = false;
+        }
         this.#handleToolUpdated(thread, turnId, payload);
         return;
       }
@@ -1314,9 +1346,16 @@ export class ZCodeAgentClient extends EventEmitter<ClientEvents> implements Agen
     return item;
   }
 
-  #completeModelResponse(thread: ZCodeThread, content: string): void {
+  #completeModelResponse(thread: ZCodeThread, content: string, eventId: string | null): void {
     const turn = thread.turn;
     if (!turn) return;
+    const responseKey = turn.currentModelRequestId ?? eventId;
+    if (responseKey) {
+      if (turn.completedModelResponses.has(responseKey)) return;
+      turn.completedModelResponses.add(responseKey);
+    } else if (turn.awaitingNewResponse) {
+      return;
+    }
     let lastText: ThreadItem | undefined;
     for (const item of turn.items.values()) {
       if (item.type !== "agentMessage" || !item.id || turn.completedItems.has(item.id)) continue;
@@ -1335,10 +1374,12 @@ export class ZCodeAgentClient extends EventEmitter<ClientEvents> implements Agen
       turn.textProduced = true;
     }
     this.#completeOpenItems(thread, turn);
+    turn.awaitingNewResponse = true;
+    turn.responseIndex += 1;
   }
 
   #fallbackTextItemId(turn: ZCodeTurn): string {
-    const base = `${turn.id}:text`;
+    const base = `${turn.id}:text:${turn.responseIndex}`;
     if (!turn.items.has(base)) return base;
     let index = 2;
     while (turn.items.has(`${base}:${index}`)) index += 1;

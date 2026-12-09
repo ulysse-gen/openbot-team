@@ -205,29 +205,33 @@ function toolChoice(id: string): OpenAiChoice {
   };
 }
 
-function startModel(mode: "progress" | "cancel"): { url: string; stop: () => void } {
+type ModelMode = "progress" | "cancel" | "cancel-after-progress";
+
+function startModel(mode: ModelMode): { url: string; stop: () => void } {
   let requestCount = 0;
   const encoder = new TextEncoder();
+  const partial = (content: string, request: Request): Response => {
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(encoder.encode(sse([textChoice(content)])));
+        request.signal.addEventListener("abort", () => {
+          try {
+            controller.close();
+          } catch {
+            // The stream was already closed by the client abort.
+          }
+        });
+      },
+    });
+    return new Response(stream, { headers: { "Content-Type": "text/event-stream" } });
+  };
   const server = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
     fetch(request) {
       requestCount += 1;
-      if (mode === "cancel" && requestCount === 1) {
-        const stream = new ReadableStream<Uint8Array>({
-          start(controller) {
-            controller.enqueue(encoder.encode(sse([textChoice("Partial progress. ")])));
-            request.signal.addEventListener("abort", () => {
-              try {
-                controller.close();
-              } catch {
-                // The stream was already closed by the client abort.
-              }
-            });
-          },
-        });
-        return new Response(stream, { headers: { "Content-Type": "text/event-stream" } });
-      }
+      if (mode === "cancel" && requestCount === 1) return partial("Partial progress. ", request);
+      if (mode === "cancel-after-progress" && requestCount === 2) return partial("Partial progress. ", request);
       const choices: OpenAiChoice[] =
         requestCount === 1
           ? [
@@ -352,6 +356,102 @@ function duplicateModelComplete(options: ProcessLaunchOptions): LaunchedProcess 
   });
 }
 
+function withoutKeys(record: DynamicRecord, keys: readonly string[]): DynamicRecord {
+  const omitted = new Set(keys);
+  return Object.fromEntries(Object.entries(record).filter(([key]) => !omitted.has(key)));
+}
+
+function withPayload(message: DynamicRecord, payload: DynamicRecord): DynamicRecord {
+  const params = asRecord(message.params);
+  return params ? { ...message, params: { ...params, payload } } : message;
+}
+
+function withoutParamsKeys(message: DynamicRecord, keys: readonly string[]): DynamicRecord {
+  const params = asRecord(message.params);
+  return params ? { ...message, params: withoutKeys(params, keys) } : message;
+}
+
+function stripAssistantMessageIds(options: ProcessLaunchOptions): LaunchedProcess {
+  return proxyProcess(options, (line, forward) => {
+    try {
+      const message = JSON.parse(line);
+      if (!isDynamicRecord(message)) return forward(line);
+      const params = asRecord(message.params);
+      const payload = asRecord(params?.payload);
+      if (message.method === "session/event" && params?.type === "model.streaming" && payload) {
+        forward(JSON.stringify(withPayload(message, withoutKeys(payload, ["assistantMessageId"]))));
+        return;
+      }
+    } catch {
+      // A non-JSON line is not an app-server event.
+    }
+    forward(line);
+  });
+}
+
+function duplicateModelCompleteWithoutSeq(options: ProcessLaunchOptions): LaunchedProcess {
+  let duplicated = false;
+  return proxyProcess(options, (line, forward) => {
+    try {
+      const message = JSON.parse(line);
+      if (!isDynamicRecord(message)) return forward(line);
+      const params = asRecord(message.params);
+      const payload = asRecord(params?.payload);
+      if (
+        !duplicated &&
+        message.method === "session/event" &&
+        params?.type === "session.updated" &&
+        payload?.querySource === "main_turn" &&
+        typeof payload.stopReason === "string"
+      ) {
+        duplicated = true;
+        forward(line);
+        forward(JSON.stringify(withoutParamsKeys(message, ["seq", "eventId"])));
+        return;
+      }
+    } catch {
+      // A non-JSON line is not an app-server event.
+    }
+    forward(line);
+  });
+}
+
+function duplicateModelCompleteWithoutIdentity(options: ProcessLaunchOptions): LaunchedProcess {
+  let duplicated = false;
+  return proxyProcess(options, (line, forward) => {
+    try {
+      const message = JSON.parse(line);
+      if (!isDynamicRecord(message)) return forward(line);
+      const params = asRecord(message.params);
+      const payload = asRecord(params?.payload);
+      const outgoing =
+        message.method === "session/event" &&
+        params?.type === "session.updated" &&
+        payload &&
+        (payload.type === "model_request_started" || payload.type === "model_request_completed")
+          ? withPayload(message, withoutKeys(payload, ["requestId"]))
+          : message;
+      const outgoingParams = asRecord(outgoing.params);
+      const outgoingPayload = asRecord(outgoingParams?.payload);
+      if (
+        !duplicated &&
+        message.method === "session/event" &&
+        outgoingParams?.type === "session.updated" &&
+        outgoingPayload?.querySource === "main_turn" &&
+        typeof outgoingPayload.stopReason === "string"
+      ) {
+        duplicated = true;
+        forward(JSON.stringify(outgoing));
+        forward(JSON.stringify(withoutParamsKeys(outgoing, ["seq", "eventId"])));
+        return;
+      }
+      forward(JSON.stringify(outgoing));
+    } catch {
+      // A non-JSON line is not an app-server event.
+    }
+  });
+}
+
 function crashOnSecondTextDelta(options: ProcessLaunchOptions): LaunchedProcess {
   let textDeltas = 0;
   return proxyProcess(options, (line, forward, child) => {
@@ -374,7 +474,7 @@ function crashOnSecondTextDelta(options: ProcessLaunchOptions): LaunchedProcess 
 
 interface RunOptions {
   name: string;
-  mode: "progress" | "cancel";
+  mode: ModelMode;
   launchProcess?: (options: ProcessLaunchOptions) => LaunchedProcess;
 }
 
@@ -385,44 +485,62 @@ async function openTurn(options: RunOptions): Promise<TurnFixture> {
   await mkdir(workspace, { recursive: true });
   await mkdir(state, { recursive: true });
   const model = startModel(options.mode);
-  const { configPath, credentialsPath } = await writeProviderConfig(directory, model.url);
-  const cli = await Effect.runPromise(resolveZCodeCli());
-  const client = new ZCodeAgentClient(cli, {
-    requestTimeoutMs: 20_000,
-    env: {
-      HOME: directory,
-      ZCODE_DATA_BASE_DIR: state,
-      ZCODE_PERSONAL_PROVIDER_CONFIG_FILE: configPath,
-      ZCODE_CLI_CREDENTIALS_FILE: credentialsPath,
-      TMPDIR: state,
-    },
-    providerStateDirectory: join(directory, "provider"),
-    ...(options.launchProcess ? { launchProcess: options.launchProcess } : {}),
-  });
-  const log = new NotificationLog(client);
-  const rpc = (method: string, params: unknown) =>
-    Effect.runPromise(client.request(method, params, decodeRecordResponse, TIMEOUT_MS));
-  client.start();
-  const opened = await rpc("thread/start", {
-    cwd: workspace,
-    model: MODEL,
-    approvalPolicy: "never",
-    sandbox: "danger-full-access",
-    dynamicTools: [],
-  });
-  const openedThread = asRecord(asRecord(opened)?.thread);
-  assert.ok(openedThread, "The thread response has a thread.");
-  const threadId = openedThread.id;
-  if (typeof threadId !== "string") throw new Error("The thread response has no id.");
-  const started = log.waitFor("turn/started");
-  await rpc("turn/start", {
-    threadId,
-    model: MODEL,
-    input: [{ type: "text", text: "Do the work." }],
-  });
-  const turnId = turnIdOf(await started);
-  assert.ok(turnId, "The turn has an id.");
-  return { client, log, threadId, turnId, directory, model, cliVersion: cli.version };
+  let startedClient: ZCodeAgentClient | null = null;
+  let startedLog: NotificationLog | null = null;
+  try {
+    const { configPath, credentialsPath } = await writeProviderConfig(directory, model.url);
+    const cli = await Effect.runPromise(resolveZCodeCli());
+    const client = new ZCodeAgentClient(cli, {
+      requestTimeoutMs: 20_000,
+      env: {
+        HOME: directory,
+        ZCODE_DATA_BASE_DIR: state,
+        ZCODE_PERSONAL_PROVIDER_CONFIG_FILE: configPath,
+        ZCODE_CLI_CREDENTIALS_FILE: credentialsPath,
+        TMPDIR: state,
+      },
+      providerStateDirectory: join(directory, "provider"),
+      ...(options.launchProcess ? { launchProcess: options.launchProcess } : {}),
+    });
+    startedClient = client;
+    client.on("diagnostic", (message) => process.stderr.write(`[${options.name}] ${message}\n`));
+    const log = new NotificationLog(client);
+    startedLog = log;
+    const rpc = (method: string, params: unknown) =>
+      Effect.runPromise(client.request(method, params, decodeRecordResponse, TIMEOUT_MS));
+    client.start();
+    const opened = await rpc("thread/start", {
+      cwd: workspace,
+      model: MODEL,
+      approvalPolicy: "never",
+      sandbox: "danger-full-access",
+      dynamicTools: [],
+    });
+    const openedThread = asRecord(asRecord(opened)?.thread);
+    assert.ok(openedThread, "The thread response has a thread.");
+    const threadId = openedThread.id;
+    if (typeof threadId !== "string") throw new Error("The thread response has no id.");
+    const started = log.waitFor("turn/started");
+    await rpc("turn/start", {
+      threadId,
+      model: MODEL,
+      input: [{ type: "text", text: "Do the work." }],
+    });
+    const turnId = turnIdOf(await started);
+    assert.ok(turnId, "The turn has an id.");
+    return { client, log, threadId, turnId, directory, model, cliVersion: cli.version };
+  } catch (error) {
+    process.stderr.write(
+      `[${options.name}] openTurn failed: ${error instanceof Error ? error.message : String(error)}; cause: ${
+        error instanceof Error && error.cause !== undefined ? String(error.cause) : "none"
+      }\n`,
+    );
+    if (startedClient) await Effect.runPromise(startedClient.stop()).catch(() => undefined);
+    startedLog?.close();
+    model.stop();
+    await rm(directory, { recursive: true, force: true });
+    throw error;
+  }
 }
 
 function turnIdOf(record: RecordedNotification): string | null {
@@ -437,15 +555,17 @@ function textStates(
   const states = new Map<string, TextState>();
   for (const record of records.slice(0, throughIndex + 1)) {
     const item = itemOf(record);
-    if (item?.type !== "agentMessage") continue;
     const id = stringField(item, "id") ?? stringField(record.params, "itemId");
     if (!id) continue;
-    if (record.method === "item/started") {
-      states.set(id, { id, text: stringField(item, "text") ?? "", status: "streaming" });
-    } else if (record.method === "item/agentMessage/delta") {
+    if (record.method === "item/agentMessage/delta") {
       const current = states.get(id) ?? { id, text: "", status: "streaming" };
       current.text += stringField(record.params, "delta") ?? "";
       states.set(id, current);
+      continue;
+    }
+    if (item?.type !== "agentMessage") continue;
+    if (record.method === "item/started") {
+      states.set(id, { id, text: stringField(item, "text") ?? "", status: "streaming" });
     } else if (record.method === "item/completed") {
       states.set(id, { id, text: stringField(item, "text") ?? "", status: "completed" });
     }
@@ -492,6 +612,12 @@ function indexOfRecord(
   predicate: (record: RecordedNotification) => boolean = () => true,
 ): number {
   return log.records.findIndex((record) => record.method === method && predicate(record));
+}
+
+function toolStartIndices(records: readonly RecordedNotification[]): number[] {
+  return records.flatMap((record, index) =>
+    record.method === "item/started" && itemOf(record)?.type === "dynamicToolCall" ? [index] : [],
+  );
 }
 
 function countCompleted(log: NotificationLog, itemId: string): number {
@@ -584,6 +710,7 @@ async function progressScenario(): Promise<ProgressFixture> {
     });
     check(checks, "desktop Natural hides streaming text, then reveals it at the native boundary", () => {
       assert.ok(firstDelta >= 0 && firstDelta < firstCompletion, "The first delta precedes completion.");
+      assert.equal(textStates(records, firstDelta).get(first.id)?.text, "Working one. ");
       assert.equal(visibleDesktop(records, firstDelta, turn.turnId, hold).includes(first.id), false);
       assert.equal(visibleDesktop(records, firstCompletion, turn.turnId, hold).includes(first.id), true);
       assert.equal(visibleDesktop(records, firstTool, turn.turnId, hold).includes(first.id), true);
@@ -594,10 +721,9 @@ async function progressScenario(): Promise<ProgressFixture> {
     });
     check(checks, "Classic keeps streaming text visible before completion", () => {
       const classic = agentMessages(textStates(records, firstDelta).values(), turn.turnId);
-      assert.ok(
-        classic.some((message) => message.id === first.id),
-        "Classic shows the streaming row.",
-      );
+      const row = classic.find((message) => message.id === first.id);
+      assert.equal(row?.body, "Working one. ");
+      assert.equal(row?.streaming, true);
     });
   } finally {
     dispose();
@@ -612,6 +738,123 @@ async function progressScenario(): Promise<ProgressFixture> {
     turnId: turn.turnId,
     cliVersion: turn.cliVersion,
   };
+}
+
+async function fallbackIdsScenario(): Promise<ScenarioResult> {
+  const name = "fallback-ids";
+  const checks: Check[] = [];
+  const turn = await openTurn({ name, mode: "progress", launchProcess: stripAssistantMessageIds });
+  try {
+    await turn.log.waitFor("turn/completed");
+    const items = [...textStates(turn.log.records).values()];
+    const tools = toolStartIndices(turn.log.records);
+    check(checks, "fallback text IDs are distinct for every model response", () => {
+      assert.equal(items.length, 3);
+      assert.equal(new Set(items.map((item) => item.id)).size, 3);
+      assert.deepEqual(
+        items.map((item) => item.text),
+        ["Working one. ", "Working two. ", "Final answer."],
+      );
+      for (const item of items) assert.equal(countCompleted(turn.log, item.id), 1);
+    });
+    check(checks, "fallback progress completes before its next tool", () => {
+      assert.ok(tools.length >= 2, "Two tools started.");
+      const firstCompletion = indexOfRecord(turn.log, "item/completed", (record) => itemIdOf(record) === items[0]?.id);
+      const secondCompletion = indexOfRecord(turn.log, "item/completed", (record) => itemIdOf(record) === items[1]?.id);
+      assert.ok(firstCompletion < (tools[0] ?? -1), "First fallback item completes before the first tool.");
+      assert.ok(secondCompletion < (tools[1] ?? -1), "Second fallback item completes before the second tool.");
+    });
+  } finally {
+    await Effect.runPromise(turn.client.stop()).catch(() => undefined);
+    turn.log.close();
+    turn.model.stop();
+    await rm(turn.directory, { recursive: true, force: true });
+  }
+  return { name, passed: checks.every((entry) => entry.passed), checks, notifications: turn.log.records.length };
+}
+
+async function fallbackCancelScenario(): Promise<ScenarioResult> {
+  const name = "fallback-cancel";
+  const checks: Check[] = [];
+  const turn = await openTurn({
+    name,
+    mode: "cancel-after-progress",
+    launchProcess: stripAssistantMessageIds,
+  });
+  try {
+    const firstDelta = await turn.log.waitFor("item/agentMessage/delta");
+    const firstId = itemIdOf(firstDelta);
+    assert.ok(firstId, "The first fallback item has an id.");
+    const secondDelta = await turn.log.waitFor("item/agentMessage/delta", (record) => itemIdOf(record) !== firstId);
+    const secondId = itemIdOf(secondDelta);
+    assert.ok(secondId, "The second fallback item has an id.");
+    await Effect.runPromise(
+      turn.client.request("turn/interrupt", { threadId: turn.threadId }, decodeRecordResponse, TIMEOUT_MS),
+    );
+    await turn.log.waitFor("turn/completed");
+    const items = [...textStates(turn.log.records).values()];
+    check(checks, "a later fallback item survives the first boundary and interruption", () => {
+      assert.equal(items.length, 2);
+      assert.notEqual(firstId, secondId);
+      assert.equal(textStates(turn.log.records).get(secondId)?.text, "Partial progress. ");
+      assert.equal(countCompleted(turn.log, secondId), 1);
+    });
+    check(checks, "the interrupted fallback turn is interrupted", () => {
+      assert.equal(turnStatus(turn.log.records[indexOfRecord(turn.log, "turn/completed")]), "interrupted");
+    });
+  } finally {
+    await Effect.runPromise(turn.client.stop()).catch(() => undefined);
+    turn.log.close();
+    turn.model.stop();
+    await rm(turn.directory, { recursive: true, force: true });
+  }
+  return { name, passed: checks.every((entry) => entry.passed), checks, notifications: turn.log.records.length };
+}
+
+async function duplicateWithoutSeqScenario(): Promise<ScenarioResult> {
+  const name = "dup-seq";
+  const checks: Check[] = [];
+  const turn = await openTurn({ name, mode: "progress", launchProcess: duplicateModelCompleteWithoutSeq });
+  try {
+    await turn.log.waitFor("turn/completed");
+    const items = [...textStates(turn.log.records).values()];
+    const first = items[0];
+    assert.ok(first, "The first text item is present.");
+    check(checks, "a seq-less duplicated completion is ignored by request identity", () => {
+      assert.equal(countCompleted(turn.log, first.id), 1);
+      assert.equal(completedText(turn.log, first.id), "Working one. ");
+      assert.equal(items.length, 3);
+    });
+  } finally {
+    await Effect.runPromise(turn.client.stop()).catch(() => undefined);
+    turn.log.close();
+    turn.model.stop();
+    await rm(turn.directory, { recursive: true, force: true });
+  }
+  return { name, passed: checks.every((entry) => entry.passed), checks, notifications: turn.log.records.length };
+}
+
+async function duplicateWithoutIdentityScenario(): Promise<ScenarioResult> {
+  const name = "dup-noid";
+  const checks: Check[] = [];
+  const turn = await openTurn({ name, mode: "progress", launchProcess: duplicateModelCompleteWithoutIdentity });
+  try {
+    await turn.log.waitFor("turn/completed");
+    const items = [...textStates(turn.log.records).values()];
+    const first = items[0];
+    assert.ok(first, "The first text item is present.");
+    check(checks, "a completion without seq, event id or request id is ignored at the response boundary", () => {
+      assert.equal(countCompleted(turn.log, first.id), 1);
+      assert.equal(completedText(turn.log, first.id), "Working one. ");
+      assert.equal(items.length, 3);
+    });
+  } finally {
+    await Effect.runPromise(turn.client.stop()).catch(() => undefined);
+    turn.log.close();
+    turn.model.stop();
+    await rm(turn.directory, { recursive: true, force: true });
+  }
+  return { name, passed: checks.every((entry) => entry.passed), checks, notifications: turn.log.records.length };
 }
 
 async function duplicateScenario(): Promise<ScenarioResult> {
@@ -780,11 +1023,15 @@ function mobileChecks(records: readonly RecordedNotification[], turnId: string):
 
 try {
   const progress = await progressScenario();
-  const duplicate = await duplicateScenario();
-  const cancel = await cancelScenario();
-  const failure = await failureScenario();
-  report.scenarios.push(progress.result, duplicate, cancel, failure);
+  report.scenarios.push(progress.result);
   report.appServer = `zcode app-server ${progress.cliVersion}`;
+  report.scenarios.push(await fallbackIdsScenario());
+  report.scenarios.push(await fallbackCancelScenario());
+  report.scenarios.push(await duplicateScenario());
+  report.scenarios.push(await duplicateWithoutSeqScenario());
+  report.scenarios.push(await duplicateWithoutIdentityScenario());
+  report.scenarios.push(await cancelScenario());
+  report.scenarios.push(await failureScenario());
   const mobile = mobileChecks(progress.records, progress.turnId);
   report.scenarios.push({
     name: "mobile-projection",
@@ -793,7 +1040,7 @@ try {
   });
   report.passed = report.scenarios.every((scenario) => scenario.passed);
 } catch (error) {
-  report.failure = error instanceof Error ? error.message : String(error);
+  report.failure = error instanceof Error ? (error.stack ?? error.message) : String(error);
   report.passed = false;
 } finally {
   await rm(root, { recursive: true, force: true });
