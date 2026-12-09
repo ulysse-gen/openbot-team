@@ -843,6 +843,7 @@ export class ZCodeAgentClient extends EventEmitter<ClientEvents> implements Agen
         }),
       );
       if (!completed) return yield* providerFailure(new Error("ZCode compaction failed."));
+      this.#turnContext.noteCompaction(thread.id);
       this.#refreshContextUsage(thread);
     } finally {
       thread.compacting = false;

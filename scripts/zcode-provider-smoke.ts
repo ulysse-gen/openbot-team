@@ -8,6 +8,7 @@ import { createInterface } from "node:readline";
 import { PassThrough } from "node:stream";
 import { isDynamicRecord } from "@openbot/contracts/runtime-values";
 import { Effect } from "effect";
+import { COMPACTION_LANGUAGE_REMINDER } from "../src/backend/agent/openbot-personality";
 import { resolveZCodeCli } from "../src/backend/cli";
 import { confineZCodeProfile } from "../src/backend/process-confinement";
 import type { ProcessLaunch } from "../src/backend/process-launch";
@@ -205,7 +206,7 @@ try {
   } finally {
     globalThis.fetch = networkFetch;
   }
-  const relay = { rejectSubscription: false, closed: false, sends: 0 };
+  const relay: FastCompactionRelay = { rejectSubscription: false, closed: false, sends: 0, sentContents: [] };
   const regular = new ZCodeAgentClient(cli, {
     requestTimeoutMs: 20000,
     env: { HOME: state, ZCODE_DATA_BASE_DIR: state, ZCODE_PERSONAL_PROVIDER_CONFIG_FILE: configPath },
@@ -216,7 +217,8 @@ try {
     Effect.runPromise(regular.request(method, params, decodeRecordResponse, 12000));
   try {
     regular.start();
-    const opened = await regularRpc("thread/start", { cwd: workspace, model: ref.modelId });
+    const agentContext = "ZCode smoke agent context";
+    const opened = await regularRpc("thread/start", { cwd: workspace, model: ref.modelId, agentContext });
     const regularId = decodeRecordResponse(opened.thread).id;
     const finished = Promise.withResolvers<string>();
     const bound = AbortSignal.timeout(20000);
@@ -232,12 +234,32 @@ try {
       input: [{ type: "text", text: "Summarize this turn." }],
     });
     assert.equal(await finished.promise, "completed");
+    assert.ok((relay.sentContents.at(-1) ?? "").includes(agentContext));
+    checks.push("agent context delivered before compaction");
     await Effect.runPromise(
       regular
         .request("thread/compact/start", { threadId: regularId }, decodeRecordResponse)
         .pipe(Effect.timeout("20 seconds")),
     );
     checks.push("fast native compaction completed with idle snapshots");
+    const nextFinished = Promise.withResolvers<string>();
+    const nextBound = AbortSignal.timeout(20000);
+    nextBound.addEventListener("abort", () => nextFinished.reject(nextBound.reason), { once: true });
+    regular.on("notification", (notice) => {
+      if (notice.method === "turn/completed" && isDynamicRecord(notice.params))
+        nextFinished.resolve(String(decodeRecordResponse(notice.params.turn).status));
+    });
+    await regularRpc("turn/start", {
+      threadId: regularId,
+      model: ref.modelId,
+      effort: "none",
+      input: [{ type: "text", text: "Summarize the compacted turn." }],
+    });
+    assert.equal(await nextFinished.promise, "completed");
+    const nextContent = relay.sentContents.at(-1) ?? "";
+    assert.match(nextContent, /<openbot_agent_context>/u);
+    assert.ok(nextContent.includes(COMPACTION_LANGUAGE_REMINDER));
+    checks.push("native compaction refreshes agent context and language reminder for the next prompt");
     const savedThreadId = String(regularId);
     await Effect.runPromise(regular.releaseThread(savedThreadId));
     const unavailableModel = "GLM-5.4";
@@ -292,15 +314,26 @@ mkdirSync(".openbot-build", { recursive: true });
 writeFileSync(".openbot-build/zcode-provider-smoke.json", JSON.stringify({ version: cli.version, checks }, null, 2));
 process.stdout.write(`${checks.join("\n")}\n`);
 
+interface FastCompactionRelay {
+  rejectSubscription: boolean;
+  closed: boolean;
+  sends: number;
+  sentContents: string[];
+}
+
 function bufferFastCompaction(
   options: Parameters<ProcessLaunch>[0],
-  relay: { rejectSubscription: boolean; closed: boolean; sends: number },
+  relay: FastCompactionRelay,
 ): ReturnType<ProcessLaunch> {
   const child = spawn(options.command, options.args, { env: options.env, stdio: ["pipe", "pipe", "pipe"] });
   const input = new PassThrough();
   input.on("data", (chunk: Buffer) => {
     const message = decodeRecordResponse(JSON.parse(chunk.toString("utf8")));
-    if (message.method === "session/send") relay.sends += 1;
+    if (message.method === "session/send") {
+      relay.sends += 1;
+      const content = isDynamicRecord(message.params) ? message.params.content : null;
+      if (typeof content === "string") relay.sentContents.push(content);
+    }
   });
   input.pipe(child.stdin);
   const lines = createInterface({ input: child.stdout });
