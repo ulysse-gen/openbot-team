@@ -371,6 +371,125 @@ function withoutParamsKeys(message: DynamicRecord, keys: readonly string[]): Dyn
   return params ? { ...message, params: withoutKeys(params, keys) } : message;
 }
 
+function replayModelCompleteAfterTool(options: ProcessLaunchOptions): LaunchedProcess {
+  let lastModelComplete: string | null = null;
+  let replayed = false;
+  return proxyProcess(options, (line, forward) => {
+    try {
+      const message = JSON.parse(line);
+      if (!isDynamicRecord(message)) return forward(line);
+      const params = asRecord(message.params);
+      const payload = asRecord(params?.payload);
+      if (
+        message.method === "session/event" &&
+        params?.type === "session.updated" &&
+        payload?.querySource === "main_turn" &&
+        typeof payload.stopReason === "string"
+      ) {
+        lastModelComplete = line;
+      } else if (
+        !replayed &&
+        lastModelComplete &&
+        message.method === "session/event" &&
+        params?.type === "tool.updated"
+      ) {
+        replayed = true;
+        forward(line);
+        const replay = JSON.parse(lastModelComplete);
+        if (isDynamicRecord(replay)) {
+          forward(JSON.stringify(withoutParamsKeys(replay, ["seq", "eventId"])));
+          return;
+        }
+      }
+    } catch {
+      // A non-JSON line is not an app-server event.
+    }
+    forward(line);
+  });
+}
+
+function lateRequestCompletedWithoutStarted(options: ProcessLaunchOptions): LaunchedProcess {
+  let starts = 0;
+  let completions = 0;
+  let firstCompleted: string | null = null;
+  let lateInjected = false;
+  let sawModelComplete = false;
+  return proxyProcess(options, (line, forward) => {
+    try {
+      const message = JSON.parse(line);
+      if (!isDynamicRecord(message)) return forward(line);
+      const params = asRecord(message.params);
+      const payload = asRecord(params?.payload);
+      if (message.method !== "session/event" || !params) return forward(line);
+      if (params.type === "session.updated" && payload) {
+        if (payload.type === "model_request_started") {
+          starts += 1;
+          if (starts > 1) return;
+        }
+        if (payload.type === "model_request_completed") {
+          completions += 1;
+          if (completions === 1) firstCompleted = line;
+          if (completions > 1) return;
+        }
+        if (payload.querySource === "main_turn" && typeof payload.stopReason === "string") {
+          sawModelComplete = true;
+        }
+      }
+      if (!lateInjected && sawModelComplete && firstCompleted && params.type === "tool.updated") {
+        lateInjected = true;
+        forward(line);
+        const replay = JSON.parse(firstCompleted);
+        if (isDynamicRecord(replay)) {
+          forward(JSON.stringify(withoutParamsKeys(replay, ["seq", "eventId"])));
+          return;
+        }
+        return;
+      }
+    } catch {
+      // A non-JSON line is not an app-server event.
+    }
+    forward(line);
+  });
+}
+
+interface ProtocolRecord {
+  type: string | null;
+  seq: boolean;
+  eventId: boolean;
+  coreType: string | null;
+  requestId: string | null;
+  modelComplete: boolean;
+}
+
+function protocolRecorder(): { launch: (options: ProcessLaunchOptions) => LaunchedProcess; records: ProtocolRecord[] } {
+  const records: ProtocolRecord[] = [];
+  return {
+    records,
+    launch: (options) =>
+      proxyProcess(options, (line, forward) => {
+        try {
+          const message = JSON.parse(line);
+          if (!isDynamicRecord(message)) return forward(line);
+          const params = asRecord(message.params);
+          const payload = asRecord(params?.payload);
+          if (message.method === "session/event" && params) {
+            records.push({
+              type: stringField(params, "type"),
+              seq: typeof params.seq === "number",
+              eventId: typeof params.eventId === "string",
+              coreType: stringField(payload, "type"),
+              requestId: stringField(payload, "requestId"),
+              modelComplete: payload?.querySource === "main_turn" && typeof payload.stopReason === "string",
+            });
+          }
+        } catch {
+          // A non-JSON line is not an app-server event.
+        }
+        forward(line);
+      }),
+  };
+}
+
 function stripAssistantMessageIds(options: ProcessLaunchOptions): LaunchedProcess {
   return proxyProcess(options, (line, forward) => {
     try {
@@ -857,6 +976,113 @@ async function duplicateWithoutIdentityScenario(): Promise<ScenarioResult> {
   return { name, passed: checks.every((entry) => entry.passed), checks, notifications: turn.log.records.length };
 }
 
+async function replayAfterToolScenario(): Promise<ScenarioResult> {
+  const name = "replay-tool";
+  const checks: Check[] = [];
+  const turn = await openTurn({ name, mode: "progress", launchProcess: replayModelCompleteAfterTool });
+  try {
+    await turn.log.waitFor("turn/completed");
+    const items = [...textStates(turn.log.records).values()];
+    const first = items[0];
+    assert.ok(first, "The first text item is present.");
+    check(checks, "a replayed completion after a tool event is ignored", () => {
+      assert.equal(countCompleted(turn.log, first.id), 1);
+      assert.equal(items.length, 3);
+      assert.deepEqual(
+        items.map((item) => item.text),
+        ["Working one. ", "Working two. ", "Final answer."],
+      );
+    });
+  } finally {
+    await Effect.runPromise(turn.client.stop()).catch(() => undefined);
+    turn.log.close();
+    turn.model.stop();
+    await rm(turn.directory, { recursive: true, force: true });
+  }
+  return { name, passed: checks.every((entry) => entry.passed), checks, notifications: turn.log.records.length };
+}
+
+async function lateRequestCompletedScenario(): Promise<ScenarioResult> {
+  const name = "late-cmp";
+  const checks: Check[] = [];
+  const turn = await openTurn({ name, mode: "progress", launchProcess: lateRequestCompletedWithoutStarted });
+  try {
+    await turn.log.waitFor("turn/completed");
+    const items = [...textStates(turn.log.records).values()];
+    const tools = toolStartIndices(turn.log.records);
+    const second = items[1];
+    assert.ok(second, "The second text item is present.");
+    const secondCompletion = indexOfRecord(turn.log, "item/completed", (record) => itemIdOf(record) === second.id);
+    check(checks, "a late old request completion does not suppress the next response", () => {
+      assert.equal(items.length, 3);
+      assert.equal(countCompleted(turn.log, second.id), 1);
+      assert.ok(secondCompletion >= 0 && secondCompletion < (tools[1] ?? -1), "Second item completes before its tool.");
+      assert.equal(textStates(turn.log.records).get(second.id)?.text, "Working two. ");
+    });
+  } finally {
+    await Effect.runPromise(turn.client.stop()).catch(() => undefined);
+    turn.log.close();
+    turn.model.stop();
+    await rm(turn.directory, { recursive: true, force: true });
+  }
+  return { name, passed: checks.every((entry) => entry.passed), checks, notifications: turn.log.records.length };
+}
+
+async function protocolOrderScenario(): Promise<ScenarioResult> {
+  const name = "protocol-order";
+  const checks: Check[] = [];
+  const recorder = protocolRecorder();
+  const turn = await openTurn({ name, mode: "progress", launchProcess: recorder.launch });
+  try {
+    await turn.log.waitFor("turn/completed");
+    const events = recorder.records.filter((record) => record.type !== null);
+    const started = recorder.records.filter((record) => record.coreType === "model_request_started");
+    const completed = recorder.records.filter((record) => record.coreType === "model_request_completed");
+    const ordered = recorder.records.filter(
+      (record) =>
+        record.coreType === "model_request_started" ||
+        record.coreType === "model_request_completed" ||
+        record.modelComplete,
+    );
+    let activeRequest: string | null = null;
+    let completedRequest: string | null = null;
+    let modelCompleteCount = 0;
+    let orderingValid = true;
+    for (const record of ordered) {
+      if (record.coreType === "model_request_started") {
+        activeRequest = record.requestId;
+        completedRequest = null;
+      } else if (record.coreType === "model_request_completed") {
+        if (record.requestId === activeRequest) completedRequest = record.requestId;
+      } else if (record.modelComplete) {
+        if (!completedRequest || completedRequest !== activeRequest) orderingValid = false;
+        modelCompleteCount += 1;
+      }
+    }
+    check(checks, "the real app server gives every session event seq and eventId", () => {
+      assert.ok(events.length > 0);
+      assert.ok(events.every((record) => record.seq && record.eventId));
+    });
+    check(checks, "each ModelComplete follows its request start and completion", () => {
+      assert.equal(started.length, 3);
+      assert.equal(completed.length, 3);
+      assert.equal(modelCompleteCount, 3);
+      assert.equal(
+        started.every((record) => record.requestId !== null),
+        true,
+      );
+      assert.equal(new Set(started.map((record) => record.requestId)).size, 3);
+      assert.equal(orderingValid, true);
+    });
+  } finally {
+    await Effect.runPromise(turn.client.stop()).catch(() => undefined);
+    turn.log.close();
+    turn.model.stop();
+    await rm(turn.directory, { recursive: true, force: true });
+  }
+  return { name, passed: checks.every((entry) => entry.passed), checks, notifications: turn.log.records.length };
+}
+
 async function duplicateScenario(): Promise<ScenarioResult> {
   const name = "duplicate";
   const checks: Check[] = [];
@@ -1030,6 +1256,9 @@ try {
   report.scenarios.push(await duplicateScenario());
   report.scenarios.push(await duplicateWithoutSeqScenario());
   report.scenarios.push(await duplicateWithoutIdentityScenario());
+  report.scenarios.push(await replayAfterToolScenario());
+  report.scenarios.push(await lateRequestCompletedScenario());
+  report.scenarios.push(await protocolOrderScenario());
   report.scenarios.push(await cancelScenario());
   report.scenarios.push(await failureScenario());
   const mobile = mobileChecks(progress.records, progress.turnId);

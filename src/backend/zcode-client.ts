@@ -1231,8 +1231,15 @@ export class ZCodeAgentClient extends EventEmitter<ClientEvents> implements Agen
         if (!thread.turn || !turnId || thread.turn.id !== turnId) return;
         if (!isRecord(payload)) return;
         const coreType = getString(payload, "type");
-        if (coreType === "model_request_started" || coreType === "model_request_completed") {
+        if (coreType === "model_request_started") {
           thread.turn.currentModelRequestId = getString(payload, "requestId");
+          thread.turn.awaitingNewResponse = false;
+          return;
+        }
+        if (coreType === "model_request_completed") {
+          const requestId = getString(payload, "requestId");
+          if (requestId && thread.turn.completedModelResponses.has(requestId)) return;
+          thread.turn.currentModelRequestId = requestId;
           thread.turn.awaitingNewResponse = false;
           return;
         }
@@ -1246,10 +1253,6 @@ export class ZCodeAgentClient extends EventEmitter<ClientEvents> implements Agen
       }
       case "tool.updated": {
         if (!thread.turn || !turnId) return;
-        if (thread.turn.awaitingNewResponse) {
-          thread.turn.currentModelRequestId = null;
-          thread.turn.awaitingNewResponse = false;
-        }
         this.#handleToolUpdated(thread, turnId, payload);
         return;
       }
