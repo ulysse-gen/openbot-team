@@ -72,10 +72,11 @@ checksum and `sudo install`, which reintroduces a replacement race. Then launch 
 again so AppArmor attaches the profile.
 
 The profile attaches to `~/Applications`, `~/Desktop`, `~/Downloads`, `~/.local/bin`, and
-`/opt/OpenBot`. If the AppImage is elsewhere, edit its attachment path before installing. Read the
-first line of the launcher's message before installing: a missing `unshare` means install
-`util-linux`, and a kernel with user namespaces disabled needs an administrator change that the
-profile cannot make.
+`/opt/OpenBot`. If the AppImage is elsewhere, move it into one of those folders and keep an
+`OpenBot*.AppImage` name before installing. The verified installer accepts only the bundled profile,
+so editing it to add another path is rejected. Read the first line of the launcher's message before
+installing: a missing `unshare` means install `util-linux`, and a kernel with user namespaces
+disabled needs an administrator change that the profile cannot make.
 
 Existing installations must install the profile before the first launch after this update; the
 launcher shows the same instructions and exits instead of starting with `--no-sandbox`. Your local

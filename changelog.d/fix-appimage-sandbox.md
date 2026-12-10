@@ -16,7 +16,9 @@
   an updater relaunch with discarded stderr is not silent. The log is created once with `O_EXCL` and
   is not reopened by path, so a fixed-name symlink cannot redirect it.
 - Namespace diagnosis checks kernel-disabled settings before AppArmor, so an AppArmor profile is
-  never offered when the kernel setting is the blocker.
+  never offered when the kernel setting is the blocker. An AppImage outside the covered folders is
+  told to move into one with an `OpenBot*.AppImage` name instead of editing the profile; edited
+  bytes are rejected by the verified installer.
 - Existing installations on Ubuntu 23.10+ or Debian 13 must install the profile before the first
   launch after this update. The launcher shows the instructions and exits instead of restarting with
   `--no-sandbox`; local data is not changed.

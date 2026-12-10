@@ -1081,8 +1081,8 @@ Before creating the first tag or any later release:
     microphone control is absent. Run `bun scripts/appimage-sandbox-e2e.ts` against the built
     AppImage; it checks the packaged launcher, the AppArmor profile, the desktop entry, the randomized
     and hash-verified profile copy, root-staged installation and printed recovery command, quoting,
-    each diagnosis branch, the fresh AppImage re-exec, the optional `pkexec` install, and the
-    fail-closed path. This real
+    each diagnosis branch, the fresh AppImage re-exec, the optional `pkexec` install, unsupported
+    locations, edited-profile rejection, and the fail-closed path. This real
     profile-loaded launch and the next updater check are release gates that the scripted fake
     launcher cannot replace: update an installation that previously started with `--no-sandbox`
     through the packaged updater and confirm the restarted application shows the profile

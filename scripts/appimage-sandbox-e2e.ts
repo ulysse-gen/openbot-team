@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { type SpawnSyncReturns, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, lstatSync, readFileSync, statSync, symlinkSync } from "node:fs";
-import { chmod, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { chmod, copyFile, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
@@ -116,14 +116,16 @@ for (const directory of [
   join(root, "extract"),
   join(root, "home", ".config"),
   join(root, "home", ".local/share"),
+  join(root, "home", "Applications"),
   join(root, "cache"),
   join(root, "runtime"),
   join(root, "tmp"),
 ]) {
   await mkdir(directory, { recursive: true });
 }
+const supportedImage = join(root, "home", "Applications", "OpenBot-test.AppImage");
 await writeFile(
-  join(root, "fake.AppImage"),
+  supportedImage,
   `#!/bin/sh
 printf '%s\\n' "$@" > '${join(root, "appimage-args.txt")}'
 printf '%s\\n' "\${OPENBOT_SANDBOX_RETRY:-}" > '${join(root, "appimage-retry.txt")}'
@@ -192,6 +194,12 @@ try {
     assert.match(appRun, /sudo \/bin\/sh -c '\$PROFILE_INSTALL_SCRIPT'/u);
     assert.doesNotMatch(appRun, /sudo install -m 0644/u);
   });
+  await check("unsupported locations are told to move, not edit the verified profile", () => {
+    assert.match(appRun, /PROFILE_LOCATION_OK=1/u);
+    assert.match(appRun, /Move it into ~\/Applications/u);
+    assert.match(appRun, /edited bytes are rejected/u);
+    assert.doesNotMatch(appRun, /edit the profile's attachment path/u);
+  });
   await check("the launcher re-executes the AppImage after installing the profile", () => {
     assert.match(appRun, /OPENBOT_SANDBOX_RETRY=1/u);
     assert.match(appRun, /exec "\$APPIMAGE"/u);
@@ -235,7 +243,7 @@ try {
   const runFake = (args: string[], overrides: NodeJS.ProcessEnv = {}): SpawnSyncReturns<string> => {
     const env = cleanEnvironment({
       APPDIR: fake,
-      APPIMAGE: join(root, "fake.AppImage"),
+      APPIMAGE: supportedImage,
       PATH: `${fake}:/usr/local/bin:/usr/bin:/bin`,
       ...overrides,
     });
@@ -351,6 +359,73 @@ exit 1
     );
   });
 
+  await fakeUnshare("deny");
+  const outsideDir = join(root, "outside");
+  const outsideImage = join(outsideDir, "OpenBot-test.AppImage");
+  const outsidePkexec = join(fake, "outside-pkexec");
+  await mkdir(outsideDir, { recursive: true });
+  await writeFile(outsideImage, "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+  await writeFile(join(fake, "pkexec"), `#!/bin/sh\ntouch '${outsidePkexec}'\nexit 0\n`, { mode: 0o755 });
+  await rm(outsidePkexec, { force: true });
+  const outside = runFake([], {
+    APPIMAGE: outsideImage,
+    DISPLAY: ":test",
+    FAKE_APPARMOR: "1",
+    FAKE_CLONE: "1",
+    FAKE_MAX: "1",
+  });
+  await check("an AppImage outside the profile paths is moved, never edited", () => {
+    assert.equal(outside.status, 1, outside.stderr);
+    assert.match(outside.stderr ?? "", /path is not covered by the bundled AppArmor profile/u);
+    assert.match(outside.stderr ?? "", /Move it into ~\/Applications/u);
+    assert.match(outside.stderr ?? "", /edited bytes are rejected/u);
+    assert.doesNotMatch(outside.stderr ?? "", /sudo \/bin\/sh -c/u);
+    assert.equal(existsSync(outsidePkexec), false, "An unsupported path must not prompt for root.");
+  });
+  await rm(join(fake, "pkexec"), { force: true });
+
+  assert.ok(manualCommand, "The manual recovery command must be available for the tamper test.");
+  const tamperRoot = join(root, "tamper-root");
+  const tamperApparmorDir = join(tamperRoot, "etc", "apparmor.d");
+  const tamperTmp = join(tamperRoot, "tmp");
+  const tamperReload = join(tamperRoot, "reloaded");
+  const tamperSentinel = join(root, "tamper-sentinel");
+  await mkdir(tamperApparmorDir, { recursive: true });
+  await mkdir(tamperTmp, { recursive: true });
+  await writeFile(tamperSentinel, "unchanged");
+  symlinkSync(tamperSentinel, join(tamperApparmorDir, "openbot"));
+  await writeFile(join(tamperRoot, "systemctl"), `#!/bin/sh\ntouch '${tamperReload}'\n`, { mode: 0o755 });
+  const tamperSourcePath = manualCommand[2];
+  const tamperHash = manualCommand[3];
+  const tamperBaseScript = manualCommand[1];
+  assert.ok(tamperSourcePath && tamperHash && tamperBaseScript);
+  const tamperedSource = join(root, "tampered.apparmor");
+  await writeFile(tamperedSource, `${await readFile(tamperSourcePath, "utf8")}\n# edited\n`);
+  const tamperScript = tamperBaseScript
+    .replaceAll("/etc/apparmor.d", tamperApparmorDir)
+    .replaceAll("/tmp/openbot-apparmor", join(tamperTmp, "openbot-apparmor"))
+    .replaceAll("/usr/bin/systemctl", join(tamperRoot, "systemctl"));
+  const tampered = spawnSync("bash", ["-c", tamperScript, "sh", tamperedSource, tamperHash], {
+    env: cleanEnvironment(),
+    encoding: "utf8",
+    timeout: 20_000,
+  });
+  await check("edited profile bytes are rejected before root installs them", async () => {
+    assert.notEqual(tampered.status, 0, tampered.stderr);
+    assert.match(tampered.stderr ?? "", /bundled profile changed before installation|staged profile does not match/u);
+    assert.equal(lstatSync(join(tamperApparmorDir, "openbot")).isSymbolicLink(), true);
+    assert.equal(readFileSync(tamperSentinel, "utf8"), "unchanged");
+    assert.equal(existsSync(tamperReload), false);
+    assert.deepEqual(
+      (await readdir(tamperTmp)).filter((name) => name.startsWith("openbot-apparmor.")),
+      [],
+    );
+    assert.deepEqual(
+      (await readdir(tamperApparmorDir)).filter((name) => name.startsWith(".openbot.")),
+      [],
+    );
+  });
+
   const notifyBin = join(root, "notify-bin");
   const notifyMarker = join(root, "notified");
   const notifyRan = join(root, "notify-ran");
@@ -425,7 +500,7 @@ exit 0
   await check("a failed profile copy extracts from the AppImage file, not the mount", () => {
     assert.equal(noCopy.status, 1, noCopy.stderr);
     assert.match(noCopy.stderr ?? "", /In an empty writable directory, run:/u);
-    assert.match(noCopy.stderr ?? "", new RegExp(join(root, "fake.AppImage").replaceAll("/", "\\/"), "u"));
+    assert.match(noCopy.stderr ?? "", new RegExp(supportedImage.replaceAll("/", "\\/"), "u"));
     assert.doesNotMatch(noCopy.stderr ?? "", /\$APPDIR\/resources/u);
   });
 
@@ -470,7 +545,7 @@ exit 0
     cwd: missing,
     env: cleanEnvironment({
       APPDIR: missing,
-      APPIMAGE: join(root, "fake.AppImage"),
+      APPIMAGE: supportedImage,
       PATH: toolbin,
     }),
     encoding: "utf8",
@@ -490,7 +565,7 @@ exit 0
     cwd: vanished,
     env: cleanEnvironment({
       APPDIR: vanished,
-      APPIMAGE: join(root, "fake.AppImage"),
+      APPIMAGE: supportedImage,
       FAKE_APPARMOR: "1",
       FAKE_CLONE: "1",
       FAKE_MAX: "1",
@@ -503,7 +578,7 @@ exit 0
     assert.equal(vanishedRun.status, 1, vanishedRun.stderr);
     assert.match(vanishedRun.stderr ?? "", /mount is gone and its profile could not be verified/u);
     assert.match(vanishedRun.stderr ?? "", /Relaunch/u);
-    assert.match(vanishedRun.stderr ?? "", /fake\.AppImage/u);
+    assert.match(vanishedRun.stderr ?? "", /OpenBot-test\.AppImage/u);
     assert.doesNotMatch(vanishedRun.stderr ?? "", /--appimage-extract/u);
     assert.doesNotMatch(vanishedRun.stderr ?? "", /sudo \/bin\/sh -c/u);
   });
@@ -511,10 +586,12 @@ exit 0
   await fakeUnshare("deny");
   await rm(argsFile, { force: true });
   const extractedLaunch = runFake([], { APPIMAGE: undefined, FAKE_APPARMOR: "1", FAKE_CLONE: "1", FAKE_MAX: "1" });
-  await check("an extracted launch without APPIMAGE uses the verified copy", () => {
+  await check("an extracted launch without APPIMAGE is directed to a supported AppImage", () => {
     assert.equal(extractedLaunch.status, 1, extractedLaunch.stderr);
-    assert.match(extractedLaunch.stderr ?? "", /sudo \/bin\/sh -c/u);
-    assert.match(extractedLaunch.stderr ?? "", /openbot\.apparmor/u);
+    assert.match(extractedLaunch.stderr ?? "", /path is not covered by the bundled AppArmor profile/u);
+    assert.match(extractedLaunch.stderr ?? "", /Move it into ~\/Applications/u);
+    assert.match(extractedLaunch.stderr ?? "", /edited bytes are rejected/u);
+    assert.doesNotMatch(extractedLaunch.stderr ?? "", /sudo \/bin\/sh -c/u);
     assert.equal(existsSync(argsFile), false);
   });
 
@@ -568,14 +645,12 @@ exit 1
     FAKE_MAX: "1",
     DISPLAY: ":test",
   });
-  await check("an install without an AppImage to re-exec explains the path mismatch", () => {
+  await check("an extracted launch without APPIMAGE is told to use a supported AppImage", () => {
     assert.equal(stillBlocked.status, 1, stillBlocked.stderr);
     assert.equal(existsSync(argsFile), false);
-    assert.match(
-      stillBlocked.stderr ?? "",
-      /The AppArmor profile was installed, but unprivileged user namespaces are still blocked\./u,
-    );
-    assert.match(stillBlocked.stderr ?? "", /Confirm this AppImage is in/u);
+    assert.match(stillBlocked.stderr ?? "", /path is not covered by the bundled AppArmor profile/u);
+    assert.match(stillBlocked.stderr ?? "", /Move it into ~\/Applications/u);
+    assert.doesNotMatch(stillBlocked.stderr ?? "", /sudo \/bin\/sh -c/u);
   });
 
   await fakeUnshare("deny");
@@ -722,10 +797,13 @@ exec /bin/sh -c "$script" sh "$5" "$6"
 
   const deniedBin = join(root, "denied-bin");
   const packagedTmp = join(root, "packaged-tmp");
+  const supportedPackaged = join(root, "home", "Applications", appImageName);
   await mkdir(deniedBin, { recursive: true });
   await mkdir(packagedTmp, { recursive: true });
+  await copyFile(appImage, supportedPackaged);
+  await chmod(supportedPackaged, 0o755);
   await writeFile(join(deniedBin, "unshare"), "#!/bin/sh\nexit 1\n", { mode: 0o755 });
-  const packagedDenied = spawnSync(appImage, ["--appimage-extract-and-run"], {
+  const packagedDenied = spawnSync(supportedPackaged, ["--appimage-extract-and-run"], {
     cwd: join(root, "extract"),
     env: cleanEnvironment({
       PATH: `${deniedBin}:/usr/local/bin:/usr/bin:/bin`,

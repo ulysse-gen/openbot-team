@@ -43,9 +43,10 @@ reintroduces a replacement race. If the launcher offers the copy or extraction s
 the order shown, then launch the AppImage again so AppArmor attaches the profile.
 
 The profile attaches to `~/Applications`, `~/Desktop`, `~/Downloads`, `~/.local/bin`, and
-`/opt/OpenBot`; if yours is somewhere else, edit the attachment path in the profile before you
-install it. Read the first line of the launcher's message before installing, because the profile is
-not a remedy for every failure:
+`/opt/OpenBot`; if yours is somewhere else, move it into one of those folders and keep an
+`OpenBot*.AppImage` name before installing. The verified installer accepts only the bundled profile,
+so editing it to add another path is rejected. Read the first line of the launcher's message before
+installing, because the profile is not a remedy for every failure:
 
 - `The unshare command is missing.` Install `util-linux`; the AppArmor profile does not help.
 - `The kernel disables unprivileged user namespaces.` Ask an administrator to enable them, or use a

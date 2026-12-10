@@ -47,7 +47,7 @@ index 7d08e55f5ddf70e51ebd965803d001561bca6d71..f0ed98090bb10db33ad07e815819241e
  
  atexit()
  {
-@@ -237,18 +231,185 @@
+@@ -237,18 +231,196 @@
  
  error()
  {
@@ -110,6 +110,13 @@ index 7d08e55f5ddf70e51ebd965803d001561bca6d71..f0ed98090bb10db33ad07e815819241e
 +  if [ -r /proc/sys/user/max_user_namespaces ]; then
 +    MAX_USERNS=$(cat /proc/sys/user/max_user_namespaces)
 +  fi
++  PROFILE_LOCATION_OK=0
++  if [ -n "$APPIMAGE" ] && [ -f "$APPIMAGE" ]; then
++    PROFILE_IMAGE=$(readlink -f "$APPIMAGE" 2>/dev/null || printf '%s' "$APPIMAGE")
++    case "$PROFILE_IMAGE" in
++      "$HOME"/Applications/OpenBot*.AppImage|"$HOME"/Desktop/OpenBot*.AppImage|"$HOME"/Downloads/OpenBot*.AppImage|"$HOME"/.local/bin/OpenBot*.AppImage|/opt/OpenBot/OpenBot*.AppImage) PROFILE_LOCATION_OK=1 ;;
++    esac
++  fi
 +  PROFILE_SOURCE="$APPDIR/resources/linux/openbot.apparmor"
 +  PROFILE_RELEVANT=1
 +  PROFILE_INSTALLABLE=0
@@ -135,9 +142,13 @@ index 7d08e55f5ddf70e51ebd965803d001561bca6d71..f0ed98090bb10db33ad07e815819241e
 +    DIAGNOSIS="The kernel disables unprivileged user namespaces."
 +    REMEDY="Ask your administrator to enable unprivileged user namespaces, or use a distribution package that installs the Electron setuid sandbox helper. The AppArmor profile does not change this kernel setting."
 +    PROFILE_RELEVANT=0
++  elif [ "$APPARMOR_RESTRICT" = "1" ] && [ "$PROFILE_LOCATION_OK" -eq 0 ]; then
++    DIAGNOSIS="This AppImage's path is not covered by the bundled AppArmor profile."
++    REMEDY="Move it into ~/Applications, ~/Desktop, ~/Downloads, ~/.local/bin, or /opt/OpenBot and keep an OpenBot*.AppImage name, then launch it again. The verified installer accepts only the bundled profile, so edited bytes are rejected."
++    PROFILE_RELEVANT=0
 +  elif [ "$APPARMOR_RESTRICT" = "1" ] && [ "$SANDBOX_RETRY" -eq 1 ]; then
 +    DIAGNOSIS="The AppArmor profile is installed, but this AppImage did not apply it after a restart."
-+    REMEDY="Confirm this AppImage is in ~/Applications, ~/Desktop, ~/Downloads, ~/.local/bin, or /opt/OpenBot. If it is elsewhere, edit the profile attachment path, then run: sudo systemctl reload apparmor"
++    REMEDY="Confirm this AppImage is still in ~/Applications, ~/Desktop, ~/Downloads, ~/.local/bin, or /opt/OpenBot with an OpenBot*.AppImage name, run: sudo systemctl reload apparmor, then launch it again. The installed profile cannot be edited to add another path."
 +    PROFILE_RELEVANT=0
 +  elif [ "$APPARMOR_RESTRICT" = "1" ]; then
 +    DIAGNOSIS="Ubuntu/Debian AppArmor blocks unprivileged user namespaces."
@@ -180,7 +191,7 @@ index 7d08e55f5ddf70e51ebd965803d001561bca6d71..f0ed98090bb10db33ad07e815819241e
 +    fi
 +  fi
 +
-+  if [ "$PROFILE_RELEVANT" -eq 1 ] && [ "$PROFILE_INSTALLABLE" -eq 1 ] && [ "$SANDBOX_RETRY" -eq 0 ] && [ -r "$PROFILE_SOURCE" ] &&
++  if [ "$PROFILE_RELEVANT" -eq 1 ] && [ "$PROFILE_INSTALLABLE" -eq 1 ] && [ "$PROFILE_LOCATION_OK" -eq 1 ] && [ "$SANDBOX_RETRY" -eq 0 ] && [ -r "$PROFILE_SOURCE" ] &&
 +     [ -n "$DISPLAY$WAYLAND_DISPLAY" ] && command -v pkexec >/dev/null 2>&1 && command -v zenity >/dev/null 2>&1; then
 +    if timeout 120 zenity --question --title="OpenBot sandbox" --text "OpenBot cannot start its Chromium sandbox because Ubuntu/Debian AppArmor blocks unprivileged user namespaces.
 +
@@ -198,7 +209,7 @@ index 7d08e55f5ddf70e51ebd965803d001561bca6d71..f0ed98090bb10db33ad07e815819241e
 +          exec "$BIN" "\${args[@]}"
 +        fi
 +        DIAGNOSIS="The AppArmor profile was installed, but unprivileged user namespaces are still blocked."
-+        REMEDY="Confirm this AppImage is in ~/Applications, ~/Desktop, ~/Downloads, ~/.local/bin, or /opt/OpenBot. If it is elsewhere, edit the profile attachment path. Then run: sudo systemctl reload apparmor"
++        REMEDY="Confirm the AppImage is still in ~/Applications, ~/Desktop, ~/Downloads, ~/.local/bin, or /opt/OpenBot with an OpenBot*.AppImage name, run: sudo systemctl reload apparmor, then launch it again. The installed profile cannot be edited to add another path."
 +      fi
 +    fi
 +  fi
@@ -206,7 +217,7 @@ index 7d08e55f5ddf70e51ebd965803d001561bca6d71..f0ed98090bb10db33ad07e815819241e
 +  PROFILE_STEP=""
 +  PROFILE_TAIL=""
 +  if [ "$PROFILE_RELEVANT" -eq 1 ]; then
-+    PROFILE_TAIL="Keep the AppImage in ~/Applications, ~/Desktop, ~/Downloads, ~/.local/bin, or /opt/OpenBot. If it is elsewhere, edit the profile's attachment path before installing it. After the command succeeds, launch the AppImage again so AppArmor attaches the profile."
++    PROFILE_TAIL="Keep the AppImage in ~/Applications, ~/Desktop, ~/Downloads, ~/.local/bin, or /opt/OpenBot with an OpenBot*.AppImage name. The verified installer accepts only the bundled profile, so edited bytes are rejected. After the command succeeds, launch the AppImage again so AppArmor attaches the profile."
 +    PROFILE_INSTALL_CMD="sudo /bin/sh -c '$PROFILE_INSTALL_SCRIPT' sh"
 +    if [ -n "$PROFILE_COPY_Q" ]; then
 +      PROFILE_STEP="  $PROFILE_INSTALL_CMD $PROFILE_COPY_Q '$PROFILE_HASH'"
