@@ -292,6 +292,17 @@ done`,
     assert.doesNotMatch(appRun, /mktemp "\$ERROR_DIR/u);
     assert.doesNotMatch(appRun, /launch-error\.log/u);
   });
+  await check("the GUI failure path is plain, selectable, and falls back to notifications", () => {
+    assert.match(
+      appRun,
+      /zenity --text-info --title="OpenBot cannot start" --filename="\$ERROR_LOG" --ok-label="Close"/u,
+    );
+    assert.match(appRun, /zenity --error --no-markup --title="OpenBot cannot start"/u);
+    assert.match(appRun, /SHOWN=0/u);
+    assert.match(appRun, /\[ "\$SHOWN" -eq 0 \] && command -v notify-send/u);
+    assert.match(appRun, /Log file: %s/u);
+    assert.doesNotMatch(appRun, /zenity --error --text=/u);
+  });
   await check("the packaged profile grants userns to the AppImage", () => {
     assert.match(profile, /userns,/u);
     assert.match(profile, /OpenBot\*\.AppImage/u);
@@ -309,6 +320,9 @@ done`,
   const fake = join(root, "fake");
   const argsFile = join(fake, "args.txt");
   await writeFakeApp(fake, appRun, profile);
+  const fakePath = join(root, "fake-path");
+  await mkdir(fakePath, { recursive: true });
+  await writeFile(join(fakePath, "notify-send"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
   const fakeUnshare = async (mode: "deny" | "allow" | "stateful", marker = join(fake, "installed")): Promise<void> => {
     const script =
       mode === "allow"
@@ -324,7 +338,7 @@ done`,
     const env = cleanEnvironment({
       APPDIR: fake,
       APPIMAGE: supportedImage,
-      PATH: `${fake}:/usr/local/bin:/usr/bin:/bin`,
+      PATH: `${fakePath}:/usr/local/bin:/usr/bin:/bin`,
       ...overrides,
     });
     return spawnSync(join(fake, "AppRun"), args, {
@@ -554,6 +568,113 @@ exit 0
     );
     assert.match(notified.stderr ?? "", /Ubuntu\/Debian AppArmor blocks unprivileged user namespaces/u);
   });
+
+  const dialogBin = join(root, "dialog-bin");
+  const dialogArgs = join(root, "zenity-args.txt");
+  const dialogNotifyArgs = join(root, "dialog-notify-args.txt");
+  const dialogNotifyMarker = join(root, "dialog-notified");
+  await mkdir(dialogBin, { recursive: true });
+  for (const tool of [
+    "bash",
+    "env",
+    "cp",
+    "mktemp",
+    "sha256sum",
+    "cut",
+    "chmod",
+    "rm",
+    "mkdir",
+    "dirname",
+    "timeout",
+    "touch",
+    "readlink",
+  ]) {
+    symlinkSync(`/usr/bin/${tool}`, join(dialogBin, tool));
+  }
+  symlinkSync(join(fake, "cat"), join(dialogBin, "cat"));
+  await writeFile(join(dialogBin, "unshare"), "#!/bin/sh\nexit 1\n", { mode: 0o755 });
+  await writeFile(
+    join(dialogBin, "zenity"),
+    `#!/bin/sh
+printf '%s\\n' "$*" > '${dialogArgs}'
+exit "\${ZENITY_EXIT:-0}"
+`,
+    { mode: 0o755 },
+  );
+  await writeFile(
+    join(dialogBin, "notify-send"),
+    `#!/bin/sh
+printf '%s\\n' "$*" > '${dialogNotifyArgs}'
+touch '${dialogNotifyMarker}'
+exit 0
+`,
+    { mode: 0o755 },
+  );
+
+  await fakeUnshare("deny");
+  await rm(dialogNotifyMarker, { force: true });
+  const dialogShown = runFake([], {
+    PATH: dialogBin,
+    DISPLAY: ":test",
+    ZENITY_EXIT: "0",
+    FAKE_APPARMOR: "1",
+    FAKE_CLONE: "1",
+    FAKE_MAX: "1",
+  });
+  await check("the GUI failure dialog is a plain-text selectable log", async () => {
+    assert.equal(dialogShown.status, 1, dialogShown.stderr);
+    const args = await readFile(dialogArgs, "utf8");
+    assert.match(args, /--text-info/u);
+    assert.match(args, /--title=OpenBot cannot start/u);
+    const logPath = args.match(/--filename=(\S+)/u)?.[1];
+    assert.ok(logPath, args);
+    const text = await readFile(logPath, "utf8");
+    assert.match(text, />&2/u);
+    assert.match(text, /sudo \/bin\/sh -c/u);
+    assert.match(text, /Log file: /u);
+    assert.equal(existsSync(dialogNotifyMarker), false);
+  });
+
+  await fakeUnshare("deny");
+  await rm(dialogNotifyMarker, { force: true });
+  const dialogFailed = runFake([], {
+    PATH: dialogBin,
+    DISPLAY: ":test",
+    ZENITY_EXIT: "1",
+    FAKE_APPARMOR: "1",
+    FAKE_CLONE: "1",
+    FAKE_MAX: "1",
+  });
+  await check("a failed Zenity dialog invokes the notification fallback", async () => {
+    assert.equal(dialogFailed.status, 1, dialogFailed.stderr);
+    assert.equal(existsSync(dialogNotifyMarker), true);
+    const args = await readFile(dialogNotifyArgs, "utf8");
+    assert.match(args, /OpenBot cannot start/u);
+    assert.match(args, /Details: .*launch-error/u);
+  });
+
+  const badState = join(root, "bad-state");
+  await writeFile(badState, "not a directory");
+  await fakeUnshare("deny");
+  await rm(dialogNotifyMarker, { force: true });
+  const plainFallback = runFake([], {
+    PATH: dialogBin,
+    DISPLAY: ":test",
+    XDG_STATE_HOME: badState,
+    ZENITY_EXIT: "0",
+    FAKE_APPARMOR: "1",
+    FAKE_CLONE: "1",
+    FAKE_MAX: "1",
+  });
+  await check("without a log file Zenity gets --no-markup plain text", async () => {
+    assert.equal(plainFallback.status, 1, plainFallback.stderr);
+    const args = await readFile(dialogArgs, "utf8");
+    assert.match(args, /--error/u);
+    assert.match(args, /--no-markup/u);
+    assert.doesNotMatch(args, /--text-info/u);
+    assert.equal(existsSync(dialogNotifyMarker), false);
+  });
+  await writeFile(join(fake, "zenity"), "#!/bin/sh\nexit 1\n", { mode: 0o755 });
 
   await fakeUnshare("deny");
   const apostropheDir = join(root, "tmp'quote");

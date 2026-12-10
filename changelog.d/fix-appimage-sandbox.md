@@ -14,7 +14,9 @@
 - A failed launch is recorded in a new `~/.local/state/openbot/launch-error.*` file (or under
   `$XDG_STATE_HOME`) and falls back to a desktop notification when no dialog tool is available, so
   an updater relaunch with discarded stderr is not silent. The log is created once with `O_EXCL` and
-  is not reopened by path, so a fixed-name symlink cannot redirect it.
+  is not reopened by path, so a fixed-name symlink cannot redirect it. On a desktop, the GUI failure
+  dialog opens the log in a selectable plain-text view, not a Pango-markup label; if Zenity exits
+  without showing it, the launcher sends a notification with the log path.
 - Namespace diagnosis checks kernel-disabled settings before AppArmor, so an AppArmor profile is
   never offered when the kernel setting is the blocker. Path matching mirrors the shipped profile:
   the AppImage must sit directly in `/home/<user>/Applications`, `Desktop`, `Downloads`, or

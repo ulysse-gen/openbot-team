@@ -1084,13 +1084,14 @@ Before creating the first tag or any later release:
     AppImage; it checks the packaged launcher, the AppArmor profile, the desktop entry, the randomized
     and hash-verified profile copy, root-staged installation and printed recovery command, quoting,
     each diagnosis branch, the fresh AppImage re-exec, the optional `pkexec` install, exact
-    direct-child path matching, unsupported locations, edited-profile rejection, and the fail-closed
-    path. This real
+    direct-child path matching, unsupported locations, edited-profile rejection, the selectable
+    plain-text dialog, the Zenity-failure notification, and the fail-closed path. This real
     profile-loaded launch and the next updater check are release gates that the scripted fake
     launcher cannot replace: update an installation that previously started with `--no-sandbox`
     through the packaged updater and confirm the restarted application shows the profile
     instructions or dialog and exits or installs instead of failing silently; if no dialog appears,
-    inspect the newest `~/.local/state/openbot/launch-error.*`;
+    inspect the newest `~/.local/state/openbot/launch-error.*`. In the real dialog, select and copy
+    the recovery command; force Zenity to fail and confirm the notification carries the log path;
 14. confirm `CHANGELOG.md` and `.github/release-announcement.json` describe the version and the
     working tree is clean;
 15. create and push the version commit, and create the tag locally, only after CI passes on `main`;

@@ -47,7 +47,7 @@ index 7d08e55f5ddf70e51ebd965803d001561bca6d71..f0ed98090bb10db33ad07e815819241e
  
  atexit()
  {
-@@ -237,18 +231,241 @@
+@@ -237,18 +231,247 @@
  
  error()
  {
@@ -66,21 +66,27 @@ index 7d08e55f5ddf70e51ebd965803d001561bca6d71..f0ed98090bb10db33ad07e815819241e
 +    ERROR_TRY=0
 +    while [ "$ERROR_TRY" -lt 5 ]; do
 +      ERROR_LOG="$ERROR_DIR/launch-error.$$.\${RANDOM:-0}\${RANDOM:-0}"
-+      if ( umask 077 ; set -C ; printf '%s\n\n' "\${1}" > "$ERROR_LOG" ) 2>/dev/null ; then
++      if ( umask 077 ; set -C ; printf '%s\n\nLog file: %s\n\n' "\${1}" "$ERROR_LOG" > "$ERROR_LOG" ) 2>/dev/null ; then
 +        break
 +      fi
 +      ERROR_LOG=""
 +      ERROR_TRY=$((ERROR_TRY + 1))
 +    done
 +  fi
++  SHOWN=0
 +  if [ -n "$DISPLAY$WAYLAND_DISPLAY" ] ; then
 +    if command -v zenity >/dev/null 2>&1 ; then
-+      LD_LIBRARY_PATH="" timeout 120 zenity --error --text "\${1}" 2>/dev/null
++      if [ -n "$ERROR_LOG" ]; then
++        LD_LIBRARY_PATH="" timeout 120 zenity --text-info --title="OpenBot cannot start" --filename="$ERROR_LOG" --ok-label="Close" 2>/dev/null && SHOWN=1
++      else
++        LD_LIBRARY_PATH="" timeout 120 zenity --error --no-markup --title="OpenBot cannot start" --text="\${1}" 2>/dev/null && SHOWN=1
++      fi
 +    elif command -v kdialog >/dev/null 2>&1 ; then
-+      LD_LIBRARY_PATH="" timeout 120 kdialog --msgbox "\${1}" 2>/dev/null
++      LD_LIBRARY_PATH="" timeout 120 kdialog --title "OpenBot cannot start" --msgbox "\${1}" 2>/dev/null && SHOWN=1
 +    elif command -v Xdialog >/dev/null 2>&1 ; then
-+      LD_LIBRARY_PATH="" timeout 120 Xdialog --msgbox "\${1}" 2>/dev/null
-+    elif command -v notify-send >/dev/null 2>&1 ; then
++      LD_LIBRARY_PATH="" timeout 120 Xdialog --title "OpenBot cannot start" --msgbox "\${1}" 10 80 2>/dev/null && SHOWN=1
++    fi
++    if [ "$SHOWN" -eq 0 ] && command -v notify-send >/dev/null 2>&1 ; then
 +      if [ -n "$ERROR_LOG" ]; then
 +        LD_LIBRARY_PATH="" notify-send --app-name=OpenBot --urgency=critical "OpenBot cannot start" "The sandbox is unavailable. Details: $ERROR_LOG. Do not use --no-sandbox." 2>/dev/null || true
 +      else
