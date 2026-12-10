@@ -2,12 +2,25 @@ import assert from "node:assert/strict";
 import { type SpawnSyncReturns, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, lstatSync, readFileSync, statSync, symlinkSync } from "node:fs";
-import { chmod, copyFile, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { chmod, copyFile, mkdir, mkdtemp, readdir, readFile, rm, rmdir, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
 const OUT = resolve(import.meta.dirname, "../.openbot-build/appimage-sandbox-e2e");
 const root = await mkdtemp(join(tmpdir(), "openbot-appimage-sandbox-e2e-"));
+const XDG_HOME = join(root, "home");
+const TEST_HOME = (process.env.HOME ?? "").replace(/\/$/u, "");
+assert.match(
+  TEST_HOME,
+  /^\/home\/[^/]+$/u,
+  "The packaged checks need a home directory directly under /home for the shipped profile.",
+);
+const supportedDir = join(TEST_HOME, "Applications");
+const createdSupportedDir = !existsSync(supportedDir);
+const testStamp = `${process.pid}-${Date.now()}`;
+const supportedImage = join(supportedDir, `OpenBot-e2e-${testStamp}.AppImage`);
+const supportedPackaged = join(supportedDir, `OpenBot-e2e-${testStamp}-packaged.AppImage`);
+if (createdSupportedDir) await mkdir(supportedDir, { recursive: true });
 const checks: { name: string; passed: boolean; detail?: string }[] = [];
 const report: { passed: boolean; appImage?: string; checks: typeof checks; failure?: string } = {
   passed: false,
@@ -40,10 +53,10 @@ function cleanEnvironment(overrides: NodeJS.ProcessEnv = {}): NodeJS.ProcessEnv 
   ]) {
     delete env[key];
   }
-  env.HOME = join(root, "home");
-  env.XDG_STATE_HOME = join(env.HOME, ".local/state");
-  env.XDG_CONFIG_HOME = join(env.HOME, ".config");
-  env.XDG_DATA_HOME = join(env.HOME, ".local/share");
+  env.HOME = TEST_HOME;
+  env.XDG_STATE_HOME = join(XDG_HOME, ".local/state");
+  env.XDG_CONFIG_HOME = join(XDG_HOME, ".config");
+  env.XDG_DATA_HOME = join(XDG_HOME, ".local/share");
   env.XDG_CACHE_HOME = join(root, "cache");
   env.XDG_RUNTIME_DIR = join(root, "runtime");
   env.TMPDIR = join(root, "tmp");
@@ -116,14 +129,12 @@ for (const directory of [
   join(root, "extract"),
   join(root, "home", ".config"),
   join(root, "home", ".local/share"),
-  join(root, "home", "Applications"),
   join(root, "cache"),
   join(root, "runtime"),
   join(root, "tmp"),
 ]) {
   await mkdir(directory, { recursive: true });
 }
-const supportedImage = join(root, "home", "Applications", "OpenBot-test.AppImage");
 await writeFile(
   supportedImage,
   `#!/bin/sh
@@ -196,9 +207,78 @@ try {
   });
   await check("unsupported locations are told to move, not edit the verified profile", () => {
     assert.match(appRun, /PROFILE_LOCATION_OK=1/u);
-    assert.match(appRun, /Move it into ~\/Applications/u);
+    assert.match(appRun, /Move it to \$PROFILE_LOCATIONS/u);
     assert.match(appRun, /edited bytes are rejected/u);
     assert.doesNotMatch(appRun, /edit the profile's attachment path/u);
+  });
+  const functionStart = appRun.indexOf("profile_path_supported()");
+  const functionEnd = appRun.indexOf("\n}\n", functionStart);
+  assert.ok(functionStart >= 0 && functionEnd > functionStart, "The path matcher function must be present.");
+  const functionText = appRun.slice(functionStart, functionEnd + 3);
+  const pathCases = [
+    { path: "/srv/alice/Applications/OpenBot-test.AppImage", expected: false },
+    { path: "/home/alice/Downloads/OpenBot-subdir/payload.AppImage", expected: false },
+    { path: "/home/alice/Downloads/OpenBot-test.AppImage", expected: true },
+    { path: "/home/alice/Applications/OpenBot.AppImage", expected: true },
+    { path: "/home/bob/Applications/OpenBot-test.AppImage", expected: true },
+    { path: "/home/alice/.local/bin/OpenBot-test.AppImage", expected: true },
+    { path: "/opt/OpenBot/OpenBot-test.AppImage", expected: true },
+    { path: "/home/alice/Applications/nested/OpenBot-test.AppImage", expected: false },
+    { path: "/home/alice/sub/Applications/OpenBot-test.AppImage", expected: false },
+    { path: "/home/alice/sub/.local/bin/OpenBot-test.AppImage", expected: false },
+    { path: "/home/alice/.local/bin/nested/OpenBot-test.AppImage", expected: false },
+    { path: "/home//Applications/OpenBot-test.AppImage", expected: false },
+    { path: "/home/alice/Applications/NotOpenBot.AppImage", expected: false },
+    { path: "/home/alice/Applications/OpenBot-test.AppImage.bak", expected: false },
+  ];
+  const pathProbe = spawnSync(
+    "bash",
+    [
+      "-c",
+      `${functionText}
+PROFILE_HOME_OK=1
+while [ "$#" -gt 0 ]; do
+  if profile_path_supported "$1"; then printf 'yes %s\\n' "$1"; else printf 'no %s\\n' "$1"; fi
+  shift
+done`,
+      "sh",
+      ...pathCases.map((entry) => entry.path),
+    ],
+    { env: cleanEnvironment({ HOME: "/home/alice" }), encoding: "utf8", timeout: 15_000 },
+  );
+  const nonstandardHomeProbe = spawnSync(
+    "bash",
+    [
+      "-c",
+      `${functionText}
+PROFILE_HOME_OK=0
+while [ "$#" -gt 0 ]; do
+  if profile_path_supported "$1"; then printf 'yes %s\\n' "$1"; else printf 'no %s\\n' "$1"; fi
+  shift
+done`,
+      "sh",
+      "/srv/alice/Applications/OpenBot-test.AppImage",
+      "/opt/OpenBot/OpenBot-test.AppImage",
+    ],
+    { env: cleanEnvironment({ HOME: "/srv/alice" }), encoding: "utf8", timeout: 15_000 },
+  );
+  await check("path detection matches the AppArmor attachment exactly", () => {
+    assert.equal(pathProbe.error, undefined, String(pathProbe.error));
+    assert.equal(pathProbe.status, 0, pathProbe.stderr);
+    const actual = (pathProbe.stdout ?? "")
+      .trim()
+      .split("\n")
+      .filter(Boolean)
+      .map((line) => {
+        const verdict = line.startsWith("yes ");
+        return { path: line.replace(/^(?:yes|no) /u, ""), expected: verdict };
+      });
+    assert.deepEqual(actual, pathCases);
+    assert.equal(nonstandardHomeProbe.status, 0, nonstandardHomeProbe.stderr);
+    assert.equal(
+      (nonstandardHomeProbe.stdout ?? "").trim(),
+      "no /srv/alice/Applications/OpenBot-test.AppImage\nyes /opt/OpenBot/OpenBot-test.AppImage",
+    );
   });
   await check("the launcher re-executes the AppImage after installing the profile", () => {
     assert.match(appRun, /OPENBOT_SANDBOX_RETRY=1/u);
@@ -377,7 +457,7 @@ exit 1
   await check("an AppImage outside the profile paths is moved, never edited", () => {
     assert.equal(outside.status, 1, outside.stderr);
     assert.match(outside.stderr ?? "", /path is not covered by the bundled AppArmor profile/u);
-    assert.match(outside.stderr ?? "", /Move it into ~\/Applications/u);
+    assert.match(outside.stderr ?? "", /Move it to .+/u);
     assert.match(outside.stderr ?? "", /edited bytes are rejected/u);
     assert.doesNotMatch(outside.stderr ?? "", /sudo \/bin\/sh -c/u);
     assert.equal(existsSync(outsidePkexec), false, "An unsupported path must not prompt for root.");
@@ -578,7 +658,7 @@ exit 0
     assert.equal(vanishedRun.status, 1, vanishedRun.stderr);
     assert.match(vanishedRun.stderr ?? "", /mount is gone and its profile could not be verified/u);
     assert.match(vanishedRun.stderr ?? "", /Relaunch/u);
-    assert.match(vanishedRun.stderr ?? "", /OpenBot-test\.AppImage/u);
+    assert.match(vanishedRun.stderr ?? "", /OpenBot-e2e-[^/]+\.AppImage/u);
     assert.doesNotMatch(vanishedRun.stderr ?? "", /--appimage-extract/u);
     assert.doesNotMatch(vanishedRun.stderr ?? "", /sudo \/bin\/sh -c/u);
   });
@@ -589,7 +669,7 @@ exit 0
   await check("an extracted launch without APPIMAGE is directed to a supported AppImage", () => {
     assert.equal(extractedLaunch.status, 1, extractedLaunch.stderr);
     assert.match(extractedLaunch.stderr ?? "", /path is not covered by the bundled AppArmor profile/u);
-    assert.match(extractedLaunch.stderr ?? "", /Move it into ~\/Applications/u);
+    assert.match(extractedLaunch.stderr ?? "", /Move it to .+/u);
     assert.match(extractedLaunch.stderr ?? "", /edited bytes are rejected/u);
     assert.doesNotMatch(extractedLaunch.stderr ?? "", /sudo \/bin\/sh -c/u);
     assert.equal(existsSync(argsFile), false);
@@ -649,7 +729,7 @@ exit 1
     assert.equal(stillBlocked.status, 1, stillBlocked.stderr);
     assert.equal(existsSync(argsFile), false);
     assert.match(stillBlocked.stderr ?? "", /path is not covered by the bundled AppArmor profile/u);
-    assert.match(stillBlocked.stderr ?? "", /Move it into ~\/Applications/u);
+    assert.match(stillBlocked.stderr ?? "", /Move it to .+/u);
     assert.doesNotMatch(stillBlocked.stderr ?? "", /sudo \/bin\/sh -c/u);
   });
 
@@ -797,7 +877,6 @@ exec /bin/sh -c "$script" sh "$5" "$6"
 
   const deniedBin = join(root, "denied-bin");
   const packagedTmp = join(root, "packaged-tmp");
-  const supportedPackaged = join(root, "home", "Applications", appImageName);
   await mkdir(deniedBin, { recursive: true });
   await mkdir(packagedTmp, { recursive: true });
   await copyFile(appImage, supportedPackaged);
@@ -828,6 +907,9 @@ exec /bin/sh -c "$script" sh "$5" "$6"
 } catch (error) {
   report.failure = error instanceof Error ? (error.stack ?? error.message) : String(error);
 } finally {
+  await rm(supportedImage, { force: true });
+  await rm(supportedPackaged, { force: true });
+  if (createdSupportedDir) await rmdir(supportedDir).catch(() => undefined);
   await rm(root, { recursive: true, force: true });
   await mkdir(OUT, { recursive: true });
   await writeFile(join(OUT, "report.json"), JSON.stringify(report, null, 2));

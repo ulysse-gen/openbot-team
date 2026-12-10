@@ -47,7 +47,7 @@ index 7d08e55f5ddf70e51ebd965803d001561bca6d71..f0ed98090bb10db33ad07e815819241e
  
  atexit()
  {
-@@ -237,18 +231,196 @@
+@@ -237,18 +231,241 @@
  
  error()
  {
@@ -91,6 +91,37 @@ index 7d08e55f5ddf70e51ebd965803d001561bca6d71..f0ed98090bb10db33ad07e815819241e
    exit 1
  }
  
++profile_path_supported()
++{
++  PROFILE_PATH=$1
++  PROFILE_DIRNAME=\${PROFILE_PATH%/*}
++  PROFILE_BASENAME=\${PROFILE_PATH##*/}
++  PROFILE_MATCH=0
++  if [ -n "$PROFILE_DIRNAME" ] && [ -n "$PROFILE_BASENAME" ]; then
++    case "$PROFILE_DIRNAME" in
++      /home/*/Applications|/home/*/Desktop|/home/*/Downloads|/home/*/.local/bin|/opt/OpenBot) PROFILE_MATCH=1 ;;
++    esac
++    case "$PROFILE_DIRNAME" in
++      /home/*)
++        PROFILE_HOME_PART=\${PROFILE_DIRNAME#/home/}
++        PROFILE_HOME_NAME=\${PROFILE_HOME_PART%%/*}
++        PROFILE_FOLDER=\${PROFILE_HOME_PART#*/}
++        case "$PROFILE_HOME_NAME" in
++          "") PROFILE_MATCH=0 ;;
++        esac
++        case "$PROFILE_FOLDER" in
++          Applications|Desktop|Downloads|.local/bin) ;;
++          *) PROFILE_MATCH=0 ;;
++        esac ;;
++    esac
++    case "$PROFILE_BASENAME" in
++      OpenBot*.AppImage) ;;
++      *) PROFILE_MATCH=0 ;;
++    esac
++  fi
++  [ "$PROFILE_MATCH" -eq 1 ]
++}
++
 +if [ "$HAVE_NO_SANDBOX" -eq 0 ] && { [ "$UNSHARE_AVAILABLE" -eq 0 ] || ! unshare -Ur true 2>/dev/null; }; then
 +  trap - EXIT
 +  SANDBOX_RETRY=0
@@ -110,12 +141,26 @@ index 7d08e55f5ddf70e51ebd965803d001561bca6d71..f0ed98090bb10db33ad07e815819241e
 +  if [ -r /proc/sys/user/max_user_namespaces ]; then
 +    MAX_USERNS=$(cat /proc/sys/user/max_user_namespaces)
 +  fi
++  PROFILE_HOME_OK=0
++  case "$HOME" in
++    /home/[!/]*)
++      PROFILE_HOME_TAIL=\${HOME#/home/}
++      case "$PROFILE_HOME_TAIL" in
++        */*) ;;
++        *) PROFILE_HOME_OK=1 ;;
++      esac ;;
++  esac
++  if [ "$PROFILE_HOME_OK" -eq 1 ]; then
++    PROFILE_LOCATIONS="$HOME/Applications, $HOME/Desktop, $HOME/Downloads, $HOME/.local/bin, or /opt/OpenBot"
++  else
++    PROFILE_LOCATIONS="/opt/OpenBot (the bundled profile covers only home directories directly under /home)"
++  fi
 +  PROFILE_LOCATION_OK=0
 +  if [ -n "$APPIMAGE" ] && [ -f "$APPIMAGE" ]; then
 +    PROFILE_IMAGE=$(readlink -f "$APPIMAGE" 2>/dev/null || printf '%s' "$APPIMAGE")
-+    case "$PROFILE_IMAGE" in
-+      "$HOME"/Applications/OpenBot*.AppImage|"$HOME"/Desktop/OpenBot*.AppImage|"$HOME"/Downloads/OpenBot*.AppImage|"$HOME"/.local/bin/OpenBot*.AppImage|/opt/OpenBot/OpenBot*.AppImage) PROFILE_LOCATION_OK=1 ;;
-+    esac
++    if profile_path_supported "$PROFILE_IMAGE"; then
++      PROFILE_LOCATION_OK=1
++    fi
 +  fi
 +  PROFILE_SOURCE="$APPDIR/resources/linux/openbot.apparmor"
 +  PROFILE_RELEVANT=1
@@ -144,11 +189,11 @@ index 7d08e55f5ddf70e51ebd965803d001561bca6d71..f0ed98090bb10db33ad07e815819241e
 +    PROFILE_RELEVANT=0
 +  elif [ "$APPARMOR_RESTRICT" = "1" ] && [ "$PROFILE_LOCATION_OK" -eq 0 ]; then
 +    DIAGNOSIS="This AppImage's path is not covered by the bundled AppArmor profile."
-+    REMEDY="Move it into ~/Applications, ~/Desktop, ~/Downloads, ~/.local/bin, or /opt/OpenBot and keep an OpenBot*.AppImage name, then launch it again. The verified installer accepts only the bundled profile, so edited bytes are rejected."
++    REMEDY="Move it to $PROFILE_LOCATIONS and keep an OpenBot*.AppImage name, then launch it again. The verified installer accepts only the bundled profile, so edited bytes are rejected."
 +    PROFILE_RELEVANT=0
 +  elif [ "$APPARMOR_RESTRICT" = "1" ] && [ "$SANDBOX_RETRY" -eq 1 ]; then
 +    DIAGNOSIS="The AppArmor profile is installed, but this AppImage did not apply it after a restart."
-+    REMEDY="Confirm this AppImage is still in ~/Applications, ~/Desktop, ~/Downloads, ~/.local/bin, or /opt/OpenBot with an OpenBot*.AppImage name, run: sudo systemctl reload apparmor, then launch it again. The installed profile cannot be edited to add another path."
++    REMEDY="Confirm this AppImage is still directly in one of these supported places: $PROFILE_LOCATIONS, with an OpenBot*.AppImage name, run: sudo systemctl reload apparmor, then launch it again. The installed profile cannot be edited to add another path."
 +    PROFILE_RELEVANT=0
 +  elif [ "$APPARMOR_RESTRICT" = "1" ]; then
 +    DIAGNOSIS="Ubuntu/Debian AppArmor blocks unprivileged user namespaces."
@@ -209,7 +254,7 @@ index 7d08e55f5ddf70e51ebd965803d001561bca6d71..f0ed98090bb10db33ad07e815819241e
 +          exec "$BIN" "\${args[@]}"
 +        fi
 +        DIAGNOSIS="The AppArmor profile was installed, but unprivileged user namespaces are still blocked."
-+        REMEDY="Confirm the AppImage is still in ~/Applications, ~/Desktop, ~/Downloads, ~/.local/bin, or /opt/OpenBot with an OpenBot*.AppImage name, run: sudo systemctl reload apparmor, then launch it again. The installed profile cannot be edited to add another path."
++        REMEDY="Confirm the AppImage is still directly in one of these supported places: $PROFILE_LOCATIONS, with an OpenBot*.AppImage name, run: sudo systemctl reload apparmor, then launch it again. The installed profile cannot be edited to add another path."
 +      fi
 +    fi
 +  fi
@@ -217,7 +262,7 @@ index 7d08e55f5ddf70e51ebd965803d001561bca6d71..f0ed98090bb10db33ad07e815819241e
 +  PROFILE_STEP=""
 +  PROFILE_TAIL=""
 +  if [ "$PROFILE_RELEVANT" -eq 1 ]; then
-+    PROFILE_TAIL="Keep the AppImage in ~/Applications, ~/Desktop, ~/Downloads, ~/.local/bin, or /opt/OpenBot with an OpenBot*.AppImage name. The verified installer accepts only the bundled profile, so edited bytes are rejected. After the command succeeds, launch the AppImage again so AppArmor attaches the profile."
++    PROFILE_TAIL="Keep the AppImage directly in one of these supported places: $PROFILE_LOCATIONS, with an OpenBot*.AppImage name. The verified installer accepts only the bundled profile, so edited bytes are rejected. After the command succeeds, launch the AppImage again so AppArmor attaches the profile."
 +    PROFILE_INSTALL_CMD="sudo /bin/sh -c '$PROFILE_INSTALL_SCRIPT' sh"
 +    if [ -n "$PROFILE_COPY_Q" ]; then
 +      PROFILE_STEP="  $PROFILE_INSTALL_CMD $PROFILE_COPY_Q '$PROFILE_HASH'"

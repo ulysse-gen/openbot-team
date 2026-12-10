@@ -1073,16 +1073,19 @@ Before creating the first tag or any later release:
     `%USERPROFILE%\OpenBot\OpenBot` and that uninstall keeps the workspace. As a second account,
     make an empty `D:\OpenBot`. As the first account, choose it, and confirm that OpenBot installs to
     `D:\OpenBot\OpenBot` and that the second account cannot write there;
-13. on Ubuntu 24.04 x64, start the AppImage without the AppArmor profile and confirm it exits with
-    the profile install command and does not start with `--no-sandbox`; use the launcher's one-time
+13. on Ubuntu 24.04 x64 as a user whose home is directly under `/home` (the shipped profile and the
+    packaged checks require it), start the AppImage without the AppArmor profile and confirm it exits
+    with the profile install command and does not start with `--no-sandbox`; use the launcher's
+    one-time
     `pkexec` install and exercise the printed `sudo` recovery command, confirm it re-executes the
     AppImage and starts with the sandbox on, that `xdg-open 'openbot://join?...'` focuses the running
     application, that a provider downloads in-app, that the page rail is drawn, and that the
     microphone control is absent. Run `bun scripts/appimage-sandbox-e2e.ts` against the built
     AppImage; it checks the packaged launcher, the AppArmor profile, the desktop entry, the randomized
     and hash-verified profile copy, root-staged installation and printed recovery command, quoting,
-    each diagnosis branch, the fresh AppImage re-exec, the optional `pkexec` install, unsupported
-    locations, edited-profile rejection, and the fail-closed path. This real
+    each diagnosis branch, the fresh AppImage re-exec, the optional `pkexec` install, exact
+    direct-child path matching, unsupported locations, edited-profile rejection, and the fail-closed
+    path. This real
     profile-loaded launch and the next updater check are release gates that the scripted fake
     launcher cannot replace: update an installation that previously started with `--no-sandbox`
     through the packaged updater and confirm the restarted application shows the profile
