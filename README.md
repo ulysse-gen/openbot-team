@@ -62,21 +62,28 @@ or arm64 Linux as an AppImage.
 The AppImage does not need libfuse2, so it also runs on Arch Linux and Omarchy. It mounts itself
 with `fusermount3` from the `fuse3` package.
 
-On Ubuntu 23.10 or newer and on Debian 13, unprivileged user namespaces are restricted by AppArmor
-and OpenBot exits during launch until you install an AppArmor profile:
+On Ubuntu 23.10 or newer and on Debian 13, AppArmor restricts unprivileged user namespaces. The
+Electron sandbox needs one, so OpenBot fails closed instead of starting with `--no-sandbox`. In a
+desktop session with `pkexec` and `zenity`, the launcher offers a one-time install of the bundled
+profile. It also prints these commands:
 
 ```bash
-sudo install -m 0644 build/linux/openbot.apparmor /etc/apparmor.d/openbot
+cd "$(mktemp -d)"
+/path/to/OpenBot-*.AppImage --appimage-extract resources/linux/openbot.apparmor
+sudo install -m 0644 squashfs-root/resources/linux/openbot.apparmor /etc/apparmor.d/openbot
 sudo systemctl reload apparmor
 ```
 
-The same file ships inside the AppImage at `resources/linux/openbot.apparmor`. Edit the attachment
-path in the profile if you keep the AppImage outside the usual locations. Do not start OpenBot with
-`--no-sandbox`: that removes the boundary between a renderer and the rest of the computer.
+The profile attaches to `~/Applications`, `~/Desktop`, `~/Downloads`, `~/.local/bin`, and
+`/opt/OpenBot`. If the AppImage is elsewhere, edit its attachment path before installing. Read the
+first line of the launcher's message before installing: a missing `unshare` means install
+`util-linux`, and a kernel with user namespaces disabled needs an administrator change that the
+profile cannot make.
 
-The AppImage fails closed: when user namespaces are unavailable and the profile is not installed, it
-shows the install command and exits instead of starting with `--no-sandbox`. Existing installations
-that ran without the profile must install it before the first launch after this update.
+Existing installations must install the profile before the first launch after this update; the
+launcher shows the same instructions and exits instead of starting with `--no-sandbox`. Your local
+data is not changed. Do not start OpenBot with `--no-sandbox`: it removes the boundary between a
+renderer and the rest of the computer.
 
 At each start of a release build (the AppImage, or an extracted AppImage), OpenBot writes
 `~/.local/share/applications/openbot.desktop` and

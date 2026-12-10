@@ -1079,7 +1079,10 @@ Before creating the first tag or any later release:
     microphone control is absent; without the profile, confirm the AppImage exits with the profile
     install command and does not start with `--no-sandbox`. Run
     `bun scripts/appimage-sandbox-e2e.ts` against the built AppImage; it checks the packaged launcher,
-    the AppArmor profile, the desktop entry, and the fail-closed path;
+    the AppArmor profile, the desktop entry, the randomized and hash-verified profile copy, quoting,
+    each diagnosis branch, the optional `pkexec` install, and the fail-closed path. Then update an
+    installation that previously started with `--no-sandbox` through the packaged updater and confirm
+    the restarted application shows the profile instructions and exits instead of failing silently;
 14. confirm `CHANGELOG.md` and `.github/release-announcement.json` describe the version and the
     working tree is clean;
 15. create and push the version commit, and create the tag locally, only after CI passes on `main`;

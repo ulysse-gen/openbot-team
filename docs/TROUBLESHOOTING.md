@@ -33,28 +33,41 @@ For a non-standard Claude location, set `OPENBOT_CLAUDE_PATH` to the absolute Cl
 
 ## The Linux AppImage exits immediately
 
-On Ubuntu 23.10 or newer and on Debian 13, unprivileged user namespaces are restricted by AppArmor.
-The Electron sandbox is built on one, so OpenBot exits during launch and writes a message about the
-SUID sandbox or a user namespace to the terminal.
-
-Install the AppArmor profile that ships with OpenBot, then reload AppArmor:
+On Ubuntu 23.10 or newer and on Debian 13, AppArmor restricts unprivileged user namespaces. The
+Electron sandbox is built on one, so OpenBot fails closed instead of starting with `--no-sandbox`.
+In a desktop session with `pkexec` and `zenity`, the launcher offers a one-time install of the
+bundled profile. It always prints the equivalent commands:
 
 ```bash
-sudo install -m 0644 build/linux/openbot.apparmor /etc/apparmor.d/openbot
+cd "$(mktemp -d)"
+/path/to/OpenBot-*.AppImage --appimage-extract resources/linux/openbot.apparmor
+sudo install -m 0644 squashfs-root/resources/linux/openbot.apparmor /etc/apparmor.d/openbot
 sudo systemctl reload apparmor
 ```
 
-The same file is inside the AppImage at `resources/linux/openbot.apparmor`. The profile attaches to
-the usual places to keep an AppImage; if yours is somewhere else, edit the path in the profile before
-you install it.
+The profile attaches to `~/Applications`, `~/Desktop`, `~/Downloads`, `~/.local/bin`, and
+`/opt/OpenBot`; if yours is somewhere else, edit the attachment path in the profile before you
+install it. Read the first line of the launcher's message before installing, because the profile is
+not a remedy for every failure:
+
+- `The unshare command is missing.` Install `util-linux`; the AppArmor profile does not help.
+- `The kernel disables unprivileged user namespaces.` Ask an administrator to enable them, or use a
+  distribution package that installs the Electron setuid sandbox helper.
+- `This system or container blocks unprivileged user namespaces.` On Ubuntu or Debian, install the
+  profile; in a container, ask the administrator.
+- `Ubuntu/Debian AppArmor blocks unprivileged user namespaces.` Install the profile.
+
+The launcher copies the profile to a fresh private temporary directory and verifies its SHA-256
+before showing the install command. It never writes to a predictable cache path. It exits instead of
+starting with `--no-sandbox` when the probe fails. If OpenBot disappears after an update and no
+dialog appears, read `~/.local/state/openbot/launch-error.log` (or the path in
+`$XDG_STATE_HOME`); the launcher records the same instructions there. Existing installations that
+ran without the profile must install it before the first launch after this update; your local data
+is not changed.
 
 Do not start OpenBot with `--no-sandbox`. It is not a supported workaround. The sandbox is the
 boundary between a web renderer and the rest of your computer, and OpenBot gives its agents full
 local access on the other side of it.
-
-The launcher fails closed: if user namespaces are unavailable and the profile is not installed, it
-shows the install command and exits instead of starting with `--no-sandbox`. Existing installations
-that ran without the profile must install it before the first launch after this update.
 
 ## The Linux AppImage says that no fusermount binary was found
 
