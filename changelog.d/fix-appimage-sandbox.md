@@ -5,16 +5,16 @@
   or `util-linux`, a kernel setting, or another container restriction, and never adds
   `--no-sandbox`.
 - On a desktop with `pkexec` and `zenity`, the launcher offers a one-time install of the bundled
-  profile. It stages a root-owned copy, verifies the staged and installed bytes, then re-executes the
-  AppImage so AppArmor attaches the new profile. Otherwise it prints commands that extract the
-  profile from the AppImage file itself, with shell-quoted paths.
+  profile. `pkexec` and the printed `sudo` recovery command use one privileged script: it stages a
+  root-owned copy, verifies the staged and installed bytes, and re-executes the AppImage so AppArmor
+  attaches the new profile. Otherwise the launcher prints extraction steps with shell-quoted paths.
 - The launcher copies the profile into a fresh private temporary directory and verifies the copy's
   SHA-256 before publishing the install command. It no longer writes to a predictable user cache
   path.
 - A failed launch is recorded in a new `~/.local/state/openbot/launch-error.*` file (or under
   `$XDG_STATE_HOME`) and falls back to a desktop notification when no dialog tool is available, so
-  an updater relaunch with discarded stderr is not silent. A fixed log path is not opened, so a
-  planted symlink is not followed.
+  an updater relaunch with discarded stderr is not silent. The log is created once with `O_EXCL` and
+  is not reopened by path, so a fixed-name symlink cannot redirect it.
 - Namespace diagnosis checks kernel-disabled settings before AppArmor, so an AppArmor profile is
   never offered when the kernel setting is the blocker.
 - Existing installations on Ubuntu 23.10+ or Debian 13 must install the profile before the first

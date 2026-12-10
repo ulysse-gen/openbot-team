@@ -62,11 +62,16 @@ index 7d08e55f5ddf70e51ebd965803d001561bca6d71..f0ed98090bb10db33ad07e815819241e
 +  echo "\${1}" >&2
 +  ERROR_DIR="\${XDG_STATE_HOME:-$HOME/.local/state}/openbot"
 +  ERROR_LOG=""
-+  if mkdir -p "$ERROR_DIR" 2>/dev/null && command -v mktemp >/dev/null 2>&1 ; then
-+    ERROR_LOG=$(mktemp "$ERROR_DIR/launch-error.XXXXXX" 2>/dev/null || true)
-+    if [ -n "$ERROR_LOG" ]; then
-+      printf '%s\n\n' "\${1}" > "$ERROR_LOG" 2>/dev/null || true
-+    fi
++  if mkdir -p "$ERROR_DIR" 2>/dev/null ; then
++    ERROR_TRY=0
++    while [ "$ERROR_TRY" -lt 5 ]; do
++      ERROR_LOG="$ERROR_DIR/launch-error.$$.\${RANDOM:-0}\${RANDOM:-0}"
++      if ( umask 077 ; set -C ; printf '%s\n\n' "\${1}" > "$ERROR_LOG" ) 2>/dev/null ; then
++        break
++      fi
++      ERROR_LOG=""
++      ERROR_TRY=$((ERROR_TRY + 1))
++    done
 +  fi
 +  if [ -n "$DISPLAY$WAYLAND_DISPLAY" ] ; then
 +    if command -v zenity >/dev/null 2>&1 ; then
@@ -108,6 +113,20 @@ index 7d08e55f5ddf70e51ebd965803d001561bca6d71..f0ed98090bb10db33ad07e815819241e
 +  PROFILE_SOURCE="$APPDIR/resources/linux/openbot.apparmor"
 +  PROFILE_RELEVANT=1
 +  PROFILE_INSTALLABLE=0
++  PROFILE_INSTALL_SCRIPT='set -e
++umask 077
++stage=$(mktemp /tmp/openbot-apparmor.XXXXXX)
++trap "rm -f $stage" EXIT
++new=$(mktemp /etc/apparmor.d/.openbot.XXXXXX)
++trap "rm -f $stage $new" EXIT
++install -m 0600 "$1" "$stage"
++[ "$(sha256sum "$stage" | cut -d" " -f1)" = "$2" ] || { echo "The bundled profile changed before installation." >&2; exit 1; }
++cat "$stage" > "$new"
++chmod 0644 "$new"
++[ "$(sha256sum "$new" | cut -d" " -f1)" = "$2" ] || { echo "The staged profile does not match." >&2; exit 1; }
++mv -f "$new" /etc/apparmor.d/openbot
++[ "$(sha256sum /etc/apparmor.d/openbot | cut -d" " -f1)" = "$2" ] || { rm -f /etc/apparmor.d/openbot; echo "The installed profile does not match." >&2; exit 1; }
++/usr/bin/systemctl reload apparmor'
 +  if [ "$UNSHARE_AVAILABLE" -eq 0 ]; then
 +    DIAGNOSIS="The unshare command is missing."
 +    REMEDY="Install util-linux (which provides unshare), then launch OpenBot again. The AppArmor profile does not fix a missing unshare command."
@@ -166,22 +185,7 @@ index 7d08e55f5ddf70e51ebd965803d001561bca6d71..f0ed98090bb10db33ad07e815819241e
 +    if timeout 120 zenity --question --title="OpenBot sandbox" --text "OpenBot cannot start its Chromium sandbox because Ubuntu/Debian AppArmor blocks unprivileged user namespaces.
 +
 +Install the bundled AppArmor profile to /etc/apparmor.d/openbot now? This needs administrator approval and adds a sandbox exception only for OpenBot AppImages."; then
-+      if pkexec /bin/sh -c '
-+set -e
-+umask 077
-+stage=$(mktemp /tmp/openbot-apparmor.XXXXXX)
-+trap "rm -f $stage" EXIT
-+new=$(mktemp /etc/apparmor.d/.openbot.XXXXXX)
-+trap "rm -f $stage $new" EXIT
-+install -m 0600 "$1" "$stage"
-+[ "$(sha256sum "$stage" | cut -d" " -f1)" = "$2" ] || { echo "The bundled profile changed before installation." >&2; exit 1; }
-+cat "$stage" > "$new"
-+chmod 0644 "$new"
-+[ "$(sha256sum "$new" | cut -d" " -f1)" = "$2" ] || { echo "The staged profile does not match." >&2; exit 1; }
-+mv -f "$new" /etc/apparmor.d/openbot
-+[ "$(sha256sum /etc/apparmor.d/openbot | cut -d" " -f1)" = "$2" ] || { rm -f /etc/apparmor.d/openbot; echo "The installed profile does not match." >&2; exit 1; }
-+/usr/bin/systemctl reload apparmor
-+' sh "$PROFILE_SOURCE" "$PROFILE_HASH"; then
++      if pkexec /bin/sh -c "$PROFILE_INSTALL_SCRIPT" sh "$PROFILE_SOURCE" "$PROFILE_HASH"; then
 +        if [ -n "$APPIMAGE" ] && [ -f "$APPIMAGE" ] && [ -x "$APPIMAGE" ]; then
 +          export OPENBOT_SANDBOX_RETRY=1
 +          if [ -n "$APPIMAGE_EXTRACT_AND_RUN" ]; then
@@ -202,28 +206,24 @@ index 7d08e55f5ddf70e51ebd965803d001561bca6d71..f0ed98090bb10db33ad07e815819241e
 +  PROFILE_STEP=""
 +  PROFILE_TAIL=""
 +  if [ "$PROFILE_RELEVANT" -eq 1 ]; then
-+    PROFILE_TAIL="Keep the AppImage in ~/Applications, ~/Desktop, ~/Downloads, ~/.local/bin, or /opt/OpenBot. If it is elsewhere, edit the profile's attachment path before installing it."
++    PROFILE_TAIL="Keep the AppImage in ~/Applications, ~/Desktop, ~/Downloads, ~/.local/bin, or /opt/OpenBot. If it is elsewhere, edit the profile's attachment path before installing it. After the command succeeds, launch the AppImage again so AppArmor attaches the profile."
++    PROFILE_INSTALL_CMD="sudo /bin/sh -c '$PROFILE_INSTALL_SCRIPT' sh"
 +    if [ -n "$PROFILE_COPY_Q" ]; then
-+      PROFILE_STEP="  printf '%s  %s\\012' '$PROFILE_HASH' $PROFILE_COPY_Q | sha256sum -c -
-+  sudo install -m 0644 $PROFILE_COPY_Q /etc/apparmor.d/openbot
-+  sudo systemctl reload apparmor"
-+    elif [ -n "$PROFILE_DIR" ] && [ -n "$APPIMAGE_Q" ]; then
++      PROFILE_STEP="  $PROFILE_INSTALL_CMD $PROFILE_COPY_Q '$PROFILE_HASH'"
++    elif [ -n "$PROFILE_DIR" ] && [ -n "$APPIMAGE_Q" ] && [ -n "$PROFILE_HASH" ]; then
 +      PROFILE_STEP="  cd $(printf '%q' "$PROFILE_DIR")
 +  $APPIMAGE_Q --appimage-extract resources/linux/openbot.apparmor
-+  printf '%s  %s\\012' '$PROFILE_HASH' $(printf '%q' "$PROFILE_DIR")/squashfs-root/resources/linux/openbot.apparmor | sha256sum -c -
-+  sudo install -m 0644 $(printf '%q' "$PROFILE_DIR")/squashfs-root/resources/linux/openbot.apparmor /etc/apparmor.d/openbot
-+  sudo systemctl reload apparmor"
-+    elif [ -n "$APPIMAGE_Q" ]; then
++  $PROFILE_INSTALL_CMD squashfs-root/resources/linux/openbot.apparmor '$PROFILE_HASH'"
++    elif [ -n "$APPIMAGE_Q" ] && [ -n "$PROFILE_HASH" ]; then
 +      PROFILE_STEP="  In an empty writable directory, run:
 +  $APPIMAGE_Q --appimage-extract resources/linux/openbot.apparmor
-+  sudo install -m 0644 squashfs-root/resources/linux/openbot.apparmor /etc/apparmor.d/openbot
-+  sudo systemctl reload apparmor"
-+    elif [ -n "$PROFILE_SOURCE_Q" ]; then
-+      PROFILE_STEP="  printf '%s  %s\\012' '$PROFILE_HASH' $PROFILE_SOURCE_Q | sha256sum -c -
-+  sudo install -m 0644 $PROFILE_SOURCE_Q /etc/apparmor.d/openbot
-+  sudo systemctl reload apparmor"
++  $PROFILE_INSTALL_CMD squashfs-root/resources/linux/openbot.apparmor '$PROFILE_HASH'"
++    elif [ -n "$PROFILE_SOURCE_Q" ] && [ -n "$PROFILE_HASH" ]; then
++      PROFILE_STEP="  $PROFILE_INSTALL_CMD $PROFILE_SOURCE_Q '$PROFILE_HASH'"
++    elif [ -n "$APPIMAGE_Q" ]; then
++      PROFILE_STEP="  The running AppImage's mount is gone and its profile could not be verified. Relaunch $APPIMAGE_Q so the bundled profile can be verified, then install it from the new mount."
 +    else
-+      PROFILE_STEP="  Extract resources/linux/openbot.apparmor from the AppImage and install it to /etc/apparmor.d/openbot, then run: sudo systemctl reload apparmor"
++      PROFILE_STEP="  Relaunch the AppImage so the bundled profile can be verified, then install it from the new mount."
 +    fi
 +  fi
 +

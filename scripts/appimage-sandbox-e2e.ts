@@ -173,13 +173,13 @@ try {
   });
   await check("the launcher verifies and quotes profile installation paths", () => {
     assert.match(appRun, /mktemp -d/u);
-    assert.match(appRun, /sha256sum -c -/u);
     assert.match(appRun, /printf '%q'/u);
     assert.match(appRun, /--appimage-extract resources\/linux\/openbot\.apparmor/u);
     assert.match(appRun, /Do not use --no-sandbox/u);
     assert.doesNotMatch(appRun, /XDG_CACHE_HOME/u);
   });
   await check("the privileged install stages root-owned bytes and verifies the installed file", () => {
+    assert.match(appRun, /PROFILE_INSTALL_SCRIPT='/u);
     assert.match(appRun, /stage=\$\(mktemp \/tmp\/openbot-apparmor\.XXXXXX\)/u);
     assert.match(appRun, /new=\$\(mktemp \/etc\/apparmor\.d\/\.openbot\.XXXXXX\)/u);
     assert.match(appRun, /install -m 0600 "\$1" "\$stage"/u);
@@ -187,15 +187,21 @@ try {
     assert.match(appRun, /sha256sum \/etc\/apparmor\.d\/openbot/u);
     assert.match(appRun, /mv -f "\$new" \/etc\/apparmor\.d\/openbot/u);
   });
+  await check("pkexec and printed sudo recovery share the privileged install script", () => {
+    assert.match(appRun, /pkexec \/bin\/sh -c "\$PROFILE_INSTALL_SCRIPT"/u);
+    assert.match(appRun, /sudo \/bin\/sh -c '\$PROFILE_INSTALL_SCRIPT'/u);
+    assert.doesNotMatch(appRun, /sudo install -m 0644/u);
+  });
   await check("the launcher re-executes the AppImage after installing the profile", () => {
     assert.match(appRun, /OPENBOT_SANDBOX_RETRY=1/u);
     assert.match(appRun, /exec "\$APPIMAGE"/u);
     assert.match(appRun, /--appimage-extract-and-run/u);
     assert.match(appRun, /did not apply it after a restart/u);
   });
-  await check("the launch log is created with a random name instead of following a fixed path", () => {
-    assert.match(appRun, /mktemp "\$ERROR_DIR\/launch-error\.XXXXXX"/u);
-    assert.match(appRun, /> "\$ERROR_LOG"/u);
+  await check("the launch log is created once with O_EXCL instead of being reopened", () => {
+    assert.match(appRun, /ERROR_LOG="\$ERROR_DIR\/launch-error\.\$\$\./u);
+    assert.match(appRun, /set -C ; printf/u);
+    assert.doesNotMatch(appRun, /mktemp "\$ERROR_DIR/u);
     assert.doesNotMatch(appRun, /launch-error\.log/u);
   });
   await check("the packaged profile grants userns to the AppImage", () => {
@@ -270,8 +276,8 @@ exit 1
     assert.equal(denied.signal, null, `The launcher was killed: ${denied.signal ?? "timeout"}`);
     assert.equal(denied.status, 1, denied.stdout || denied.stderr);
     assert.match(denied.stderr ?? "", /Ubuntu\/Debian AppArmor blocks unprivileged user namespaces/u);
-    assert.match(denied.stderr ?? "", /sha256sum -c -/u);
-    assert.match(denied.stderr ?? "", /sudo install -m 0644/u);
+    assert.match(denied.stderr ?? "", /sudo \/bin\/sh -c/u);
+    assert.match(denied.stderr ?? "", /sha256sum "\$stage"/u);
     assert.match(denied.stderr ?? "", /Do not use --no-sandbox/u);
     assert.equal(existsSync(argsFile), false, "The app executable must not run when the sandbox probe fails.");
   });
@@ -284,7 +290,7 @@ exit 1
     const texts = await Promise.all(logs.map((name) => readFile(stateDir + "/" + name, "utf8")));
     const log = texts.find((text) => /Ubuntu\/Debian AppArmor blocks unprivileged user namespaces/u.test(text));
     assert.ok(log, "The launch log must contain the diagnosis.");
-    assert.match(log, /sha256sum -c -/u);
+    assert.match(log, /sudo \/bin\/sh -c/u);
   });
   await check("the launch log does not follow a pre-existing symlink", () => {
     assert.equal(readFileSync(logSentinel, "utf8"), "unchanged");
@@ -298,6 +304,51 @@ exit 1
     assert.equal(statSync(join(root, "tmp", copy.split("/").at(-2) ?? "")).mode & 0o777, 0o700);
     assert.equal(readFileSync(sentinel, "utf8"), "unchanged");
     assert.match(denied.stderr ?? "", new RegExp(copy.replaceAll("/", "\\/"), "u"));
+  });
+
+  const manualCommand = (denied.stderr ?? "").match(/sudo \/bin\/sh -c '([\s\S]*?)' sh (\S+) '([0-9a-f]{64})'/u);
+  await check("the printed sudo recovery stages and verifies the installed bytes", async () => {
+    assert.ok(manualCommand, "The failure output must contain one privileged recovery command.");
+    const script = manualCommand[1];
+    const source = manualCommand[2];
+    const hash = manualCommand[3];
+    assert.ok(script && source && hash);
+    assert.equal(sha256(source), hash);
+
+    const manualRoot = join(root, "manual-root");
+    const manualApparmorDir = join(manualRoot, "etc", "apparmor.d");
+    const manualTmp = join(manualRoot, "tmp");
+    const manualReload = join(manualRoot, "reloaded");
+    const manualSentinel = join(root, "manual-sentinel");
+    await mkdir(manualApparmorDir, { recursive: true });
+    await mkdir(manualTmp, { recursive: true });
+    await writeFile(manualSentinel, "unchanged");
+    symlinkSync(manualSentinel, join(manualApparmorDir, "openbot"));
+    await writeFile(join(manualRoot, "systemctl"), `#!/bin/sh\ntouch '${manualReload}'\n`, { mode: 0o755 });
+    const rewritten = script
+      .replaceAll("/etc/apparmor.d", manualApparmorDir)
+      .replaceAll("/tmp/openbot-apparmor", join(manualTmp, "openbot-apparmor"))
+      .replaceAll("/usr/bin/systemctl", join(manualRoot, "systemctl"));
+    const result = spawnSync("bash", ["-c", rewritten, "sh", source, hash], {
+      env: cleanEnvironment(),
+      encoding: "utf8",
+      timeout: 20_000,
+    });
+    assert.equal(result.status, 0, result.stderr);
+    const installed = join(manualApparmorDir, "openbot");
+    assert.equal(lstatSync(installed).isFile(), true, "The install must replace the symlink, not write through it.");
+    assert.equal(sha256(installed), sourceHash);
+    assert.equal(statSync(installed).mode & 0o777, 0o644);
+    assert.equal(readFileSync(manualSentinel, "utf8"), "unchanged");
+    assert.equal(existsSync(manualReload), true, "The script must reload AppArmor.");
+    assert.deepEqual(
+      (await readdir(manualTmp)).filter((name) => name.startsWith("openbot-apparmor.")),
+      [],
+    );
+    assert.deepEqual(
+      (await readdir(manualApparmorDir)).filter((name) => name.startsWith(".openbot.")),
+      [],
+    );
   });
 
   const notifyBin = join(root, "notify-bin");
@@ -361,7 +412,7 @@ exit 0
   await check("apostrophes in the profile path are shell-quoted", () => {
     assert.equal(apostrophe.status, 1, apostrophe.stderr);
     assert.match(apostrophe.stderr ?? "", /\\'/u);
-    assert.match(apostrophe.stderr ?? "", /sha256sum -c -/u);
+    assert.match(apostrophe.stderr ?? "", /sudo \/bin\/sh -c/u);
   });
 
   await fakeUnshare("deny");
@@ -384,7 +435,7 @@ exit 0
     assert.equal(kernelDisabled.status, 1, kernelDisabled.stderr);
     assert.match(kernelDisabled.stderr ?? "", /kernel disables unprivileged user namespaces/u);
     assert.match(kernelDisabled.stderr ?? "", /AppArmor profile does not change this kernel setting/u);
-    assert.doesNotMatch(kernelDisabled.stderr ?? "", /sha256sum -c -/u);
+    assert.doesNotMatch(kernelDisabled.stderr ?? "", /sudo \/bin\/sh -c/u);
   });
 
   await fakeUnshare("deny");
@@ -392,7 +443,7 @@ exit 0
   await check("a kernel-disabled namespace wins over an AppArmor restriction", () => {
     assert.equal(kernelWithApparmor.status, 1, kernelWithApparmor.stderr);
     assert.match(kernelWithApparmor.stderr ?? "", /kernel disables unprivileged user namespaces/u);
-    assert.doesNotMatch(kernelWithApparmor.stderr ?? "", /sha256sum -c -/u);
+    assert.doesNotMatch(kernelWithApparmor.stderr ?? "", /sudo \/bin\/sh -c/u);
   });
 
   const missing = join(root, "missing-unshare");
@@ -429,7 +480,7 @@ exit 0
     assert.equal(missingUnshare.status, 1, missingUnshare.stderr);
     assert.match(missingUnshare.stderr ?? "", /unshare command is missing/u);
     assert.match(missingUnshare.stderr ?? "", /util-linux/u);
-    assert.doesNotMatch(missingUnshare.stderr ?? "", /sha256sum -c -/u);
+    assert.doesNotMatch(missingUnshare.stderr ?? "", /sudo \/bin\/sh -c/u);
   });
 
   await fakeUnshare("deny");
@@ -448,11 +499,13 @@ exit 0
     encoding: "utf8",
     timeout: 20_000,
   });
-  await check("a vanished profile mount still points at the AppImage file", () => {
+  await check("a vanished profile mount asks for a relaunch instead of an unverified install", () => {
     assert.equal(vanishedRun.status, 1, vanishedRun.stderr);
-    assert.match(vanishedRun.stderr ?? "", /In an empty writable directory, run:/u);
-    assert.match(vanishedRun.stderr ?? "", /--appimage-extract resources\/linux\/openbot\.apparmor/u);
-    assert.doesNotMatch(vanishedRun.stderr ?? "", /sha256sum -c -/u);
+    assert.match(vanishedRun.stderr ?? "", /mount is gone and its profile could not be verified/u);
+    assert.match(vanishedRun.stderr ?? "", /Relaunch/u);
+    assert.match(vanishedRun.stderr ?? "", /fake\.AppImage/u);
+    assert.doesNotMatch(vanishedRun.stderr ?? "", /--appimage-extract/u);
+    assert.doesNotMatch(vanishedRun.stderr ?? "", /sudo \/bin\/sh -c/u);
   });
 
   await fakeUnshare("deny");
@@ -460,7 +513,7 @@ exit 0
   const extractedLaunch = runFake([], { APPIMAGE: undefined, FAKE_APPARMOR: "1", FAKE_CLONE: "1", FAKE_MAX: "1" });
   await check("an extracted launch without APPIMAGE uses the verified copy", () => {
     assert.equal(extractedLaunch.status, 1, extractedLaunch.stderr);
-    assert.match(extractedLaunch.stderr ?? "", /sha256sum -c -/u);
+    assert.match(extractedLaunch.stderr ?? "", /sudo \/bin\/sh -c/u);
     assert.match(extractedLaunch.stderr ?? "", /openbot\.apparmor/u);
     assert.equal(existsSync(argsFile), false);
   });
@@ -481,7 +534,7 @@ exit 0
     assert.equal(cancelled.status, 1, cancelled.stderr);
     assert.equal(existsSync(pkexecRan), false, "pkexec must not run without consent.");
     assert.equal(existsSync(argsFile), false);
-    assert.match(cancelled.stderr ?? "", /sha256sum -c -/u);
+    assert.match(cancelled.stderr ?? "", /sudo \/bin\/sh -c/u);
   });
 
   await writeFile(
@@ -503,7 +556,7 @@ exit 1
   await check("a failed or declined administrator install still fails closed", () => {
     assert.equal(failedInstall.status, 1, failedInstall.stderr);
     assert.equal(existsSync(argsFile), false);
-    assert.match(failedInstall.stderr ?? "", /sha256sum -c -/u);
+    assert.match(failedInstall.stderr ?? "", /sudo \/bin\/sh -c/u);
   });
 
   await writeFile(join(fake, "pkexec"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
@@ -543,7 +596,7 @@ exit 1
     assert.equal(retried.status, 1, retried.stderr);
     assert.equal(existsSync(pkexecRan), false, "A retried launch must not ask for root again.");
     assert.match(retried.stderr ?? "", /did not apply it after a restart/u);
-    assert.doesNotMatch(retried.stderr ?? "", /sha256sum -c -/u);
+    assert.doesNotMatch(retried.stderr ?? "", /sudo \/bin\/sh -c/u);
   });
 
   await fakeUnshare("stateful");
@@ -685,7 +738,7 @@ exec /bin/sh -c "$script" sh "$5" "$6"
     assert.equal(packagedDenied.signal, null, `The AppImage was killed: ${packagedDenied.signal ?? "timeout"}`);
     assert.equal(packagedDenied.status, 1, packagedDenied.stderr || packagedDenied.stdout);
     assert.match(packagedDenied.stderr ?? "", /Ubuntu\/Debian AppArmor blocks unprivileged user namespaces/u);
-    assert.match(packagedDenied.stderr ?? "", /sha256sum -c -/u);
+    assert.match(packagedDenied.stderr ?? "", /sudo \/bin\/sh -c/u);
     const copies = await profileCopies(packagedTmp);
     assert.equal(copies.length, 1, `Expected one packaged profile copy, found ${copies.length}.`);
     const copy = copies[0];

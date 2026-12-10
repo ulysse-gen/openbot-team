@@ -36,14 +36,11 @@ For a non-standard Claude location, set `OPENBOT_CLAUDE_PATH` to the absolute Cl
 On Ubuntu 23.10 or newer and on Debian 13, AppArmor restricts unprivileged user namespaces. The
 Electron sandbox is built on one, so OpenBot fails closed instead of starting with `--no-sandbox`.
 In a desktop session with `pkexec` and `zenity`, the launcher offers a one-time install of the
-bundled profile. It always prints the equivalent commands:
-
-```bash
-cd "$(mktemp -d)"
-/path/to/OpenBot-*.AppImage --appimage-extract resources/linux/openbot.apparmor
-sudo install -m 0644 squashfs-root/resources/linux/openbot.apparmor /etc/apparmor.d/openbot
-sudo systemctl reload apparmor
-```
+bundled profile. It always prints a privileged recovery command that runs one root shell: it stages a
+root-owned copy, verifies the staged and installed SHA-256, and reloads AppArmor. Run that command
+exactly as printed; do not replace it with a separate checksum and `sudo install`, which
+reintroduces a replacement race. If the launcher offers the copy or extraction steps, run them in
+the order shown, then launch the AppImage again so AppArmor attaches the profile.
 
 The profile attaches to `~/Applications`, `~/Desktop`, `~/Downloads`, `~/.local/bin`, and
 `/opt/OpenBot`; if yours is somewhere else, edit the attachment path in the profile before you
