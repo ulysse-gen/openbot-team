@@ -7,7 +7,9 @@
 - On a desktop with `pkexec` and `zenity`, the launcher offers a one-time install of the bundled
   profile. `pkexec` and the printed `sudo` recovery command use one privileged script: it stages a
   root-owned copy, verifies the staged and installed bytes, and re-executes the AppImage so AppArmor
-  attaches the new profile. Otherwise the launcher prints extraction steps with shell-quoted paths.
+  attaches the new profile. `pkexec` receives the verified private copy, not the user's FUSE mount,
+  so root does not need access to the mount. Otherwise the launcher prints extraction steps with
+  shell-quoted paths.
 - The launcher copies the profile into a fresh private temporary directory and verifies the copy's
   SHA-256 before publishing the install command. It no longer writes to a predictable user cache
   path.

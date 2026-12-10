@@ -202,6 +202,9 @@ try {
   });
   await check("pkexec and printed sudo recovery share the privileged install script", () => {
     assert.match(appRun, /pkexec \/bin\/sh -c "\$PROFILE_INSTALL_SCRIPT"/u);
+    assert.match(appRun, /\[ -n "\$PROFILE_COPY" \] && \[ -r "\$PROFILE_COPY" \]/u);
+    assert.match(appRun, /pkexec \/bin\/sh -c "\$PROFILE_INSTALL_SCRIPT" sh "\$PROFILE_COPY" "\$PROFILE_HASH"/u);
+    assert.doesNotMatch(appRun, /pkexec .*"\$PROFILE_SOURCE"/u);
     assert.match(appRun, /sudo \/bin\/sh -c '\$PROFILE_INSTALL_SCRIPT'/u);
     assert.doesNotMatch(appRun, /sudo install -m 0644/u);
   });
@@ -797,6 +800,7 @@ exit 0
   });
 
   const pkexecRan = join(fake, "pkexec-ran");
+  const pkexecSource = join(root, "pkexec-source.txt");
   await fakeUnshare("deny");
   await writeFile(join(fake, "zenity"), "#!/bin/sh\nexit 1\n", { mode: 0o755 });
   await writeFile(join(fake, "pkexec"), `#!/bin/sh\ntouch '${pkexecRan}'\nexit 0\n`, { mode: 0o755 });
@@ -889,6 +893,11 @@ exit 1
     `#!/bin/sh
 source=$5
 hash=$6
+printf '%s\n' "$source" > '${pkexecSource}'
+case "$source" in
+  */resources/linux/openbot.apparmor) echo "pkexec used the FUSE mount source" >&2; exit 1 ;;
+esac
+[ -r "$source" ] || exit 1
 [ "$(sha256sum "$source" | cut -d' ' -f1)" = "$hash" ] || exit 1
 touch '${join(fake, "installed")}'
 exit 0
@@ -896,6 +905,7 @@ exit 0
     { mode: 0o755 },
   );
   await rm(argsFile, { force: true });
+  await rm(pkexecSource, { force: true });
   await rm(join(root, "appimage-args.txt"), { force: true });
   await rm(join(root, "appimage-retry.txt"), { force: true });
   const migrated = runFake(["--user-data-dir=/tmp/pkexec-migration"], {
@@ -904,9 +914,13 @@ exit 0
     FAKE_MAX: "1",
     DISPLAY: ":test",
   });
-  await check("the one-time pkexec install re-executes the AppImage with the retry guard", () => {
+  await check("the one-time pkexec install passes the verified copy and re-executes the AppImage", () => {
     assert.equal(migrated.status, 0, migrated.stderr);
     assert.equal(existsSync(argsFile), false, "The installed AppImage must be started, not the old mount binary.");
+    const source = readFileSync(pkexecSource, "utf8").trim();
+    assert.ok(source.startsWith(join(root, "tmp", "tmp.")), source);
+    assert.ok(source.endsWith("/openbot.apparmor"), source);
+    assert.notEqual(source, join(fake, "resources/linux/openbot.apparmor"));
     const args = readFileSync(join(root, "appimage-args.txt"), "utf8");
     assert.match(args, /--user-data-dir=\/tmp\/pkexec-migration/u);
     assert.doesNotMatch(args, /--no-sandbox/u);
@@ -971,6 +985,22 @@ exec /bin/sh -c "$script" sh "$5" "$6"
     assert.equal(existsSync(reloadMarker), true, "The script must reload AppArmor.");
     const leftovers = (await readdir(fakeTmp)).filter((name) => name.startsWith("openbot-apparmor."));
     assert.deepEqual(leftovers, []);
+  });
+  const noCopyPkexec = join(fake, "no-copy-pkexec");
+  await writeFile(join(fake, "pkexec"), `#!/bin/sh\ntouch '${noCopyPkexec}'\nexit 0\n`, { mode: 0o755 });
+  await rm(noCopyPkexec, { force: true });
+  await fakeUnshare("deny");
+  const noCopyPrompt = runFake([], {
+    TMPDIR: join(root, "missing-tmp"),
+    DISPLAY: ":test",
+    FAKE_APPARMOR: "1",
+    FAKE_CLONE: "1",
+    FAKE_MAX: "1",
+  });
+  await check("a failed private copy is never passed to pkexec", () => {
+    assert.equal(noCopyPrompt.status, 1, noCopyPrompt.stderr);
+    assert.equal(existsSync(noCopyPkexec), false, "pkexec must not run without a verified private copy.");
+    assert.match(noCopyPrompt.stderr ?? "", /In an empty writable directory, run:/u);
   });
   await rm(join(fake, "zenity"), { force: true });
   await rm(join(fake, "pkexec"), { force: true });

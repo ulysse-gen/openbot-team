@@ -242,12 +242,12 @@ index 7d08e55f5ddf70e51ebd965803d001561bca6d71..f0ed98090bb10db33ad07e815819241e
 +    fi
 +  fi
 +
-+  if [ "$PROFILE_RELEVANT" -eq 1 ] && [ "$PROFILE_INSTALLABLE" -eq 1 ] && [ "$PROFILE_LOCATION_OK" -eq 1 ] && [ "$SANDBOX_RETRY" -eq 0 ] && [ -r "$PROFILE_SOURCE" ] &&
++  if [ "$PROFILE_RELEVANT" -eq 1 ] && [ "$PROFILE_INSTALLABLE" -eq 1 ] && [ "$PROFILE_LOCATION_OK" -eq 1 ] && [ "$SANDBOX_RETRY" -eq 0 ] && [ -n "$PROFILE_COPY" ] && [ -r "$PROFILE_COPY" ] &&
 +     [ -n "$DISPLAY$WAYLAND_DISPLAY" ] && command -v pkexec >/dev/null 2>&1 && command -v zenity >/dev/null 2>&1; then
 +    if timeout 120 zenity --question --title="OpenBot sandbox" --text "OpenBot cannot start its Chromium sandbox because Ubuntu/Debian AppArmor blocks unprivileged user namespaces.
 +
 +Install the bundled AppArmor profile to /etc/apparmor.d/openbot now? This needs administrator approval and adds a sandbox exception only for OpenBot AppImages."; then
-+      if pkexec /bin/sh -c "$PROFILE_INSTALL_SCRIPT" sh "$PROFILE_SOURCE" "$PROFILE_HASH"; then
++      if pkexec /bin/sh -c "$PROFILE_INSTALL_SCRIPT" sh "$PROFILE_COPY" "$PROFILE_HASH"; then
 +        if [ -n "$APPIMAGE" ] && [ -f "$APPIMAGE" ] && [ -x "$APPIMAGE" ]; then
 +          export OPENBOT_SANDBOX_RETRY=1
 +          if [ -n "$APPIMAGE_EXTRACT_AND_RUN" ]; then

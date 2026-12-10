@@ -1078,7 +1078,8 @@ Before creating the first tag or any later release:
     with the profile install command and does not start with `--no-sandbox`; use the launcher's
     one-time
     `pkexec` install and exercise the printed `sudo` recovery command, confirm it re-executes the
-    AppImage and starts with the sandbox on, that `xdg-open 'openbot://join?...'` focuses the running
+    AppImage and starts with the sandbox on, that the pkexec install reads the verified private copy
+    without a FUSE permission error, that `xdg-open 'openbot://join?...'` focuses the running
     application, that a provider downloads in-app, that the page rail is drawn, and that the
     microphone control is absent. Run `bun scripts/appimage-sandbox-e2e.ts` against the built
     AppImage; it checks the packaged launcher, the AppArmor profile, the desktop entry, the randomized
