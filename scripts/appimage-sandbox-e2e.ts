@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { type SpawnSyncReturns, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync, statSync, symlinkSync } from "node:fs";
+import { existsSync, lstatSync, readFileSync, statSync, symlinkSync } from "node:fs";
 import { chmod, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -35,6 +35,7 @@ function cleanEnvironment(overrides: NodeJS.ProcessEnv = {}): NodeJS.ProcessEnv 
     "FAKE_APPARMOR",
     "FAKE_CLONE",
     "FAKE_MAX",
+    "OPENBOT_SANDBOX_RETRY",
     "XDG_STATE_HOME",
   ]) {
     delete env[key];
@@ -121,7 +122,14 @@ for (const directory of [
 ]) {
   await mkdir(directory, { recursive: true });
 }
-await writeFile(join(root, "fake.AppImage"), "");
+await writeFile(
+  join(root, "fake.AppImage"),
+  `#!/bin/sh
+printf '%s\\n' "$@" > '${join(root, "appimage-args.txt")}'
+printf '%s\\n' "\${OPENBOT_SANDBOX_RETRY:-}" > '${join(root, "appimage-retry.txt")}'
+`,
+  { mode: 0o755 },
+);
 
 try {
   extract(appImage, "AppRun");
@@ -170,6 +178,25 @@ try {
     assert.match(appRun, /--appimage-extract resources\/linux\/openbot\.apparmor/u);
     assert.match(appRun, /Do not use --no-sandbox/u);
     assert.doesNotMatch(appRun, /XDG_CACHE_HOME/u);
+  });
+  await check("the privileged install stages root-owned bytes and verifies the installed file", () => {
+    assert.match(appRun, /stage=\$\(mktemp \/tmp\/openbot-apparmor\.XXXXXX\)/u);
+    assert.match(appRun, /new=\$\(mktemp \/etc\/apparmor\.d\/\.openbot\.XXXXXX\)/u);
+    assert.match(appRun, /install -m 0600 "\$1" "\$stage"/u);
+    assert.match(appRun, /sha256sum "\$stage"/u);
+    assert.match(appRun, /sha256sum \/etc\/apparmor\.d\/openbot/u);
+    assert.match(appRun, /mv -f "\$new" \/etc\/apparmor\.d\/openbot/u);
+  });
+  await check("the launcher re-executes the AppImage after installing the profile", () => {
+    assert.match(appRun, /OPENBOT_SANDBOX_RETRY=1/u);
+    assert.match(appRun, /exec "\$APPIMAGE"/u);
+    assert.match(appRun, /--appimage-extract-and-run/u);
+    assert.match(appRun, /did not apply it after a restart/u);
+  });
+  await check("the launch log is created with a random name instead of following a fixed path", () => {
+    assert.match(appRun, /mktemp "\$ERROR_DIR\/launch-error\.XXXXXX"/u);
+    assert.match(appRun, /> "\$ERROR_LOG"/u);
+    assert.doesNotMatch(appRun, /launch-error\.log/u);
   });
   await check("the packaged profile grants userns to the AppImage", () => {
     assert.match(profile, /userns,/u);
@@ -220,6 +247,11 @@ try {
   await mkdir(predictableCache, { recursive: true });
   await rm(join(predictableCache, "openbot.apparmor"), { force: true });
   symlinkSync(sentinel, join(predictableCache, "openbot.apparmor"));
+  const stateDir = join(root, "home", ".local/state/openbot");
+  const logSentinel = join(root, "log-sentinel");
+  await mkdir(stateDir, { recursive: true });
+  await writeFile(logSentinel, "unchanged");
+  symlinkSync(logSentinel, join(stateDir, "launch-error.log"));
 
   const dialogMarker = join(root, "dialog-shown");
   await writeFile(
@@ -246,12 +278,16 @@ exit 1
   await check("an unattended launch without a display shows no dialog", () => {
     assert.equal(existsSync(dialogMarker), false, "The launcher must not try to show a dialog without a display.");
   });
-  await check("a failed launch records the instructions even when stderr is discarded", () => {
-    const launchLog = join(root, "home", ".local/state/openbot/launch-error.log");
-    assert.equal(existsSync(launchLog), true, "The launcher must persist the failure for the updater relaunch.");
-    const log = readFileSync(launchLog, "utf8");
-    assert.match(log, /Ubuntu\/Debian AppArmor blocks unprivileged user namespaces/u);
+  await check("a failed launch records the instructions even when stderr is discarded", async () => {
+    const logs = (await readdir(stateDir)).filter((name) => name.startsWith("launch-error."));
+    assert.ok(logs.length > 0, "The launcher must persist the failure for the updater relaunch.");
+    const texts = await Promise.all(logs.map((name) => readFile(stateDir + "/" + name, "utf8")));
+    const log = texts.find((text) => /Ubuntu\/Debian AppArmor blocks unprivileged user namespaces/u.test(text));
+    assert.ok(log, "The launch log must contain the diagnosis.");
     assert.match(log, /sha256sum -c -/u);
+  });
+  await check("the launch log does not follow a pre-existing symlink", () => {
+    assert.equal(readFileSync(logSentinel, "utf8"), "unchanged");
   });
   await check("the profile copy is randomized, private, verified, and ignores the old cache symlink", async () => {
     const copies = await profileCopies(join(root, "tmp"));
@@ -349,6 +385,14 @@ exit 0
     assert.match(kernelDisabled.stderr ?? "", /kernel disables unprivileged user namespaces/u);
     assert.match(kernelDisabled.stderr ?? "", /AppArmor profile does not change this kernel setting/u);
     assert.doesNotMatch(kernelDisabled.stderr ?? "", /sha256sum -c -/u);
+  });
+
+  await fakeUnshare("deny");
+  const kernelWithApparmor = runFake([], { FAKE_APPARMOR: "1", FAKE_CLONE: "0", FAKE_MAX: "1" });
+  await check("a kernel-disabled namespace wins over an AppArmor restriction", () => {
+    assert.equal(kernelWithApparmor.status, 1, kernelWithApparmor.stderr);
+    assert.match(kernelWithApparmor.stderr ?? "", /kernel disables unprivileged user namespaces/u);
+    assert.doesNotMatch(kernelWithApparmor.stderr ?? "", /sha256sum -c -/u);
   });
 
   const missing = join(root, "missing-unshare");
@@ -465,12 +509,13 @@ exit 1
   await writeFile(join(fake, "pkexec"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
   await rm(argsFile, { force: true });
   const stillBlocked = runFake([], {
+    APPIMAGE: undefined,
     FAKE_APPARMOR: "1",
     FAKE_CLONE: "1",
     FAKE_MAX: "1",
     DISPLAY: ":test",
   });
-  await check("an install that does not unblock namespaces explains the path mismatch", () => {
+  await check("an install without an AppImage to re-exec explains the path mismatch", () => {
     assert.equal(stillBlocked.status, 1, stillBlocked.stderr);
     assert.equal(existsSync(argsFile), false);
     assert.match(
@@ -478,6 +523,27 @@ exit 1
       /The AppArmor profile was installed, but unprivileged user namespaces are still blocked\./u,
     );
     assert.match(stillBlocked.stderr ?? "", /Confirm this AppImage is in/u);
+  });
+
+  await fakeUnshare("deny");
+  await writeFile(join(fake, "zenity"), '#!/bin/sh\nif [ "$1" = "--question" ]; then exit 0; fi\nexit 1\n', {
+    mode: 0o755,
+  });
+  await writeFile(join(fake, "pkexec"), `#!/bin/sh\ntouch '${pkexecRan}'\nexit 0\n`, { mode: 0o755 });
+  await rm(pkexecRan, { force: true });
+  await rm(argsFile, { force: true });
+  const retried = runFake([], {
+    FAKE_APPARMOR: "1",
+    FAKE_CLONE: "1",
+    FAKE_MAX: "1",
+    DISPLAY: ":test",
+    OPENBOT_SANDBOX_RETRY: "1",
+  });
+  await check("a retried launch does not reinstall and reports the attachment failure", () => {
+    assert.equal(retried.status, 1, retried.stderr);
+    assert.equal(existsSync(pkexecRan), false, "A retried launch must not ask for root again.");
+    assert.match(retried.stderr ?? "", /did not apply it after a restart/u);
+    assert.doesNotMatch(retried.stderr ?? "", /sha256sum -c -/u);
   });
 
   await fakeUnshare("stateful");
@@ -501,17 +567,81 @@ exit 0
     { mode: 0o755 },
   );
   await rm(argsFile, { force: true });
+  await rm(join(root, "appimage-args.txt"), { force: true });
+  await rm(join(root, "appimage-retry.txt"), { force: true });
   const migrated = runFake(["--user-data-dir=/tmp/pkexec-migration"], {
     FAKE_APPARMOR: "1",
     FAKE_CLONE: "1",
     FAKE_MAX: "1",
     DISPLAY: ":test",
   });
-  await check("the one-time pkexec profile install can migrate an existing user", () => {
+  await check("the one-time pkexec install re-executes the AppImage with the retry guard", () => {
     assert.equal(migrated.status, 0, migrated.stderr);
-    const args = readFileSync(argsFile, "utf8");
+    assert.equal(existsSync(argsFile), false, "The installed AppImage must be started, not the old mount binary.");
+    const args = readFileSync(join(root, "appimage-args.txt"), "utf8");
     assert.match(args, /--user-data-dir=\/tmp\/pkexec-migration/u);
     assert.doesNotMatch(args, /--no-sandbox/u);
+    assert.equal(readFileSync(join(root, "appimage-retry.txt"), "utf8").trim(), "1");
+  });
+
+  await rm(join(fake, "installed"), { force: true });
+  await rm(join(root, "appimage-args.txt"), { force: true });
+  await rm(join(root, "appimage-retry.txt"), { force: true });
+  const extractMode = runFake(["--user-data-dir=/tmp/extract-mode"], {
+    APPIMAGE_EXTRACT_AND_RUN: "1",
+    FAKE_APPARMOR: "1",
+    FAKE_CLONE: "1",
+    FAKE_MAX: "1",
+    DISPLAY: ":test",
+  });
+  await check("the fresh AppImage exec preserves extract-and-run mode", () => {
+    assert.equal(extractMode.status, 0, extractMode.stderr);
+    const args = readFileSync(join(root, "appimage-args.txt"), "utf8").trim().split("\n");
+    assert.deepEqual(args, ["--appimage-extract-and-run", "--user-data-dir=/tmp/extract-mode"]);
+    assert.equal(readFileSync(join(root, "appimage-retry.txt"), "utf8").trim(), "1");
+    assert.equal(existsSync(argsFile), false);
+  });
+
+  await fakeUnshare("deny");
+  const fakeRoot = join(root, "fake-root");
+  const fakeApparmorDir = join(fakeRoot, "etc", "apparmor.d");
+  const fakeTmp = join(fakeRoot, "tmp");
+  const reloadMarker = join(fakeRoot, "reloaded");
+  const destinationSentinel = join(root, "destination-sentinel");
+  await mkdir(fakeApparmorDir, { recursive: true });
+  await mkdir(fakeTmp, { recursive: true });
+  await writeFile(destinationSentinel, "unchanged");
+  symlinkSync(destinationSentinel, join(fakeApparmorDir, "openbot"));
+  await writeFile(join(fakeRoot, "systemctl"), `#!/bin/sh\ntouch '${reloadMarker}'\n`, { mode: 0o755 });
+  await writeFile(
+    join(fake, "pkexec"),
+    `#!/bin/sh
+script=$3
+script=$(printf '%s\\n' "$script" | sed "s#/etc/apparmor.d#$TEST_ROOT/etc/apparmor.d#g; s#/tmp/openbot-apparmor#$TEST_ROOT/tmp/openbot-apparmor#g; s#/usr/bin/systemctl#$TEST_ROOT/systemctl#g")
+exec /bin/sh -c "$script" sh "$5" "$6"
+`,
+    { mode: 0o755 },
+  );
+  await rm(join(root, "appimage-args.txt"), { force: true });
+  await rm(join(root, "appimage-retry.txt"), { force: true });
+  await rm(argsFile, { force: true });
+  const staged = runFake(["--user-data-dir=/tmp/staged-install"], {
+    FAKE_APPARMOR: "1",
+    FAKE_CLONE: "1",
+    FAKE_MAX: "1",
+    DISPLAY: ":test",
+    TEST_ROOT: fakeRoot,
+  });
+  await check("the privileged script installs staged bytes over a destination symlink", async () => {
+    assert.equal(staged.status, 0, staged.stderr);
+    const installed = join(fakeApparmorDir, "openbot");
+    assert.equal(lstatSync(installed).isFile(), true, "The install must replace the symlink, not write through it.");
+    assert.equal(sha256(installed), sourceHash);
+    assert.equal(statSync(installed).mode & 0o777, 0o644);
+    assert.equal(readFileSync(destinationSentinel, "utf8"), "unchanged");
+    assert.equal(existsSync(reloadMarker), true, "The script must reload AppArmor.");
+    const leftovers = (await readdir(fakeTmp)).filter((name) => name.startsWith("openbot-apparmor."));
+    assert.deepEqual(leftovers, []);
   });
   await rm(join(fake, "zenity"), { force: true });
   await rm(join(fake, "pkexec"), { force: true });

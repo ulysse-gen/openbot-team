@@ -1073,16 +1073,20 @@ Before creating the first tag or any later release:
     `%USERPROFILE%\OpenBot\OpenBot` and that uninstall keeps the workspace. As a second account,
     make an empty `D:\OpenBot`. As the first account, choose it, and confirm that OpenBot installs to
     `D:\OpenBot\OpenBot` and that the second account cannot write there;
-13. on Ubuntu 24.04 x64 with the AppArmor profile from `build/linux/openbot.apparmor` installed,
-    confirm the AppImage starts with the sandbox on, that `xdg-open 'openbot://join?...'` focuses the
-    running application, that a provider downloads in-app, that the page rail is drawn, and that the
-    microphone control is absent; without the profile, confirm the AppImage exits with the profile
-    install command and does not start with `--no-sandbox`. Run
-    `bun scripts/appimage-sandbox-e2e.ts` against the built AppImage; it checks the packaged launcher,
-    the AppArmor profile, the desktop entry, the randomized and hash-verified profile copy, quoting,
-    each diagnosis branch, the optional `pkexec` install, and the fail-closed path. Then update an
-    installation that previously started with `--no-sandbox` through the packaged updater and confirm
-    the restarted application shows the profile instructions and exits instead of failing silently;
+13. on Ubuntu 24.04 x64, start the AppImage without the AppArmor profile and confirm it exits with
+    the profile install command and does not start with `--no-sandbox`; use the launcher's one-time
+    `pkexec` install (or install `build/linux/openbot.apparmor` manually), confirm it re-executes the
+    AppImage and starts with the sandbox on, that `xdg-open 'openbot://join?...'` focuses the running
+    application, that a provider downloads in-app, that the page rail is drawn, and that the
+    microphone control is absent. Run `bun scripts/appimage-sandbox-e2e.ts` against the built
+    AppImage; it checks the packaged launcher, the AppArmor profile, the desktop entry, the randomized
+    and hash-verified profile copy, root-staged installation, quoting, each diagnosis branch, the
+    fresh AppImage re-exec, the optional `pkexec` install, and the fail-closed path. This real
+    profile-loaded launch and the next updater check are release gates that the scripted fake
+    launcher cannot replace: update an installation that previously started with `--no-sandbox`
+    through the packaged updater and confirm the restarted application shows the profile
+    instructions or dialog and exits or installs instead of failing silently; if no dialog appears,
+    inspect the newest `~/.local/state/openbot/launch-error.*`;
 14. confirm `CHANGELOG.md` and `.github/release-announcement.json` describe the version and the
     working tree is clean;
 15. create and push the version commit, and create the tag locally, only after CI passes on `main`;

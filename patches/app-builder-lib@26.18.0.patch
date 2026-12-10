@@ -47,7 +47,7 @@ index 7d08e55f5ddf70e51ebd965803d001561bca6d71..f0ed98090bb10db33ad07e815819241e
  
  atexit()
  {
-@@ -237,18 +231,144 @@
+@@ -237,18 +231,185 @@
  
  error()
  {
@@ -60,9 +60,14 @@ index 7d08e55f5ddf70e51ebd965803d001561bca6d71..f0ed98090bb10db33ad07e815819241e
 -  else
 -    echo "\${1}"
 +  echo "\${1}" >&2
-+  ERROR_LOG="\${XDG_STATE_HOME:-$HOME/.local/state}/openbot/launch-error.log"
-+  mkdir -p "$(dirname "$ERROR_LOG")" 2>/dev/null || true
-+  printf '%s\n\n' "\${1}" >> "$ERROR_LOG" 2>/dev/null || true
++  ERROR_DIR="\${XDG_STATE_HOME:-$HOME/.local/state}/openbot"
++  ERROR_LOG=""
++  if mkdir -p "$ERROR_DIR" 2>/dev/null && command -v mktemp >/dev/null 2>&1 ; then
++    ERROR_LOG=$(mktemp "$ERROR_DIR/launch-error.XXXXXX" 2>/dev/null || true)
++    if [ -n "$ERROR_LOG" ]; then
++      printf '%s\n\n' "\${1}" > "$ERROR_LOG" 2>/dev/null || true
++    fi
++  fi
 +  if [ -n "$DISPLAY$WAYLAND_DISPLAY" ] ; then
 +    if command -v zenity >/dev/null 2>&1 ; then
 +      LD_LIBRARY_PATH="" timeout 120 zenity --error --text "\${1}" 2>/dev/null
@@ -71,7 +76,11 @@ index 7d08e55f5ddf70e51ebd965803d001561bca6d71..f0ed98090bb10db33ad07e815819241e
 +    elif command -v Xdialog >/dev/null 2>&1 ; then
 +      LD_LIBRARY_PATH="" timeout 120 Xdialog --msgbox "\${1}" 2>/dev/null
 +    elif command -v notify-send >/dev/null 2>&1 ; then
-+      LD_LIBRARY_PATH="" notify-send --app-name=OpenBot --urgency=critical "OpenBot cannot start" "The sandbox is unavailable. Open the terminal output or $ERROR_LOG for instructions. Do not use --no-sandbox." 2>/dev/null || true
++      if [ -n "$ERROR_LOG" ]; then
++        LD_LIBRARY_PATH="" notify-send --app-name=OpenBot --urgency=critical "OpenBot cannot start" "The sandbox is unavailable. Details: $ERROR_LOG. Do not use --no-sandbox." 2>/dev/null || true
++      else
++        LD_LIBRARY_PATH="" notify-send --app-name=OpenBot --urgency=critical "OpenBot cannot start" "The sandbox is unavailable. Do not use --no-sandbox." 2>/dev/null || true
++      fi
 +    fi
    fi
    exit 1
@@ -79,6 +88,11 @@ index 7d08e55f5ddf70e51ebd965803d001561bca6d71..f0ed98090bb10db33ad07e815819241e
  
 +if [ "$HAVE_NO_SANDBOX" -eq 0 ] && { [ "$UNSHARE_AVAILABLE" -eq 0 ] || ! unshare -Ur true 2>/dev/null; }; then
 +  trap - EXIT
++  SANDBOX_RETRY=0
++  if [ -n "$OPENBOT_SANDBOX_RETRY" ]; then
++    SANDBOX_RETRY=1
++    unset OPENBOT_SANDBOX_RETRY
++  fi
 +  APPARMOR_RESTRICT=0
 +  if [ -r /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
 +    APPARMOR_RESTRICT=$(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns)
@@ -98,15 +112,19 @@ index 7d08e55f5ddf70e51ebd965803d001561bca6d71..f0ed98090bb10db33ad07e815819241e
 +    DIAGNOSIS="The unshare command is missing."
 +    REMEDY="Install util-linux (which provides unshare), then launch OpenBot again. The AppArmor profile does not fix a missing unshare command."
 +    PROFILE_RELEVANT=0
++  elif [ "$USERNS_CLONE" = "0" ] || [ "$MAX_USERNS" = "0" ]; then
++    DIAGNOSIS="The kernel disables unprivileged user namespaces."
++    REMEDY="Ask your administrator to enable unprivileged user namespaces, or use a distribution package that installs the Electron setuid sandbox helper. The AppArmor profile does not change this kernel setting."
++    PROFILE_RELEVANT=0
++  elif [ "$APPARMOR_RESTRICT" = "1" ] && [ "$SANDBOX_RETRY" -eq 1 ]; then
++    DIAGNOSIS="The AppArmor profile is installed, but this AppImage did not apply it after a restart."
++    REMEDY="Confirm this AppImage is in ~/Applications, ~/Desktop, ~/Downloads, ~/.local/bin, or /opt/OpenBot. If it is elsewhere, edit the profile attachment path, then run: sudo systemctl reload apparmor"
++    PROFILE_RELEVANT=0
 +  elif [ "$APPARMOR_RESTRICT" = "1" ]; then
 +    DIAGNOSIS="Ubuntu/Debian AppArmor blocks unprivileged user namespaces."
 +    REMEDY="Install the AppArmor profile that ships with this AppImage."
 +    PROFILE_RELEVANT=1
 +    PROFILE_INSTALLABLE=1
-+  elif [ "$USERNS_CLONE" = "0" ] || [ "$MAX_USERNS" = "0" ]; then
-+    DIAGNOSIS="The kernel disables unprivileged user namespaces."
-+    REMEDY="Ask your administrator to enable unprivileged user namespaces, or use a distribution package that installs the Electron setuid sandbox helper. The AppArmor profile does not change this kernel setting."
-+    PROFILE_RELEVANT=0
 +  else
 +    DIAGNOSIS="This system or container blocks unprivileged user namespaces."
 +    REMEDY="If this is Ubuntu or Debian, install the AppArmor profile below; otherwise ask your administrator or use a distribution package with the setuid sandbox helper."
@@ -143,12 +161,35 @@ index 7d08e55f5ddf70e51ebd965803d001561bca6d71..f0ed98090bb10db33ad07e815819241e
 +    fi
 +  fi
 +
-+  if [ "$PROFILE_RELEVANT" -eq 1 ] && [ "$PROFILE_INSTALLABLE" -eq 1 ] && [ -r "$PROFILE_SOURCE" ] &&
++  if [ "$PROFILE_RELEVANT" -eq 1 ] && [ "$PROFILE_INSTALLABLE" -eq 1 ] && [ "$SANDBOX_RETRY" -eq 0 ] && [ -r "$PROFILE_SOURCE" ] &&
 +     [ -n "$DISPLAY$WAYLAND_DISPLAY" ] && command -v pkexec >/dev/null 2>&1 && command -v zenity >/dev/null 2>&1; then
 +    if timeout 120 zenity --question --title="OpenBot sandbox" --text "OpenBot cannot start its Chromium sandbox because Ubuntu/Debian AppArmor blocks unprivileged user namespaces.
 +
 +Install the bundled AppArmor profile to /etc/apparmor.d/openbot now? This needs administrator approval and adds a sandbox exception only for OpenBot AppImages."; then
-+      if pkexec /bin/sh -c 'set -e; [ "$(sha256sum "$1" | cut -d" " -f1)" = "$2" ] || { echo "The bundled profile changed before installation." >&2; exit 1; }; install -m 0644 "$1" /etc/apparmor.d/openbot; /usr/bin/systemctl reload apparmor' sh "$PROFILE_SOURCE" "$PROFILE_HASH"; then
++      if pkexec /bin/sh -c '
++set -e
++umask 077
++stage=$(mktemp /tmp/openbot-apparmor.XXXXXX)
++trap "rm -f $stage" EXIT
++new=$(mktemp /etc/apparmor.d/.openbot.XXXXXX)
++trap "rm -f $stage $new" EXIT
++install -m 0600 "$1" "$stage"
++[ "$(sha256sum "$stage" | cut -d" " -f1)" = "$2" ] || { echo "The bundled profile changed before installation." >&2; exit 1; }
++cat "$stage" > "$new"
++chmod 0644 "$new"
++[ "$(sha256sum "$new" | cut -d" " -f1)" = "$2" ] || { echo "The staged profile does not match." >&2; exit 1; }
++mv -f "$new" /etc/apparmor.d/openbot
++[ "$(sha256sum /etc/apparmor.d/openbot | cut -d" " -f1)" = "$2" ] || { rm -f /etc/apparmor.d/openbot; echo "The installed profile does not match." >&2; exit 1; }
++/usr/bin/systemctl reload apparmor
++' sh "$PROFILE_SOURCE" "$PROFILE_HASH"; then
++        if [ -n "$APPIMAGE" ] && [ -f "$APPIMAGE" ] && [ -x "$APPIMAGE" ]; then
++          export OPENBOT_SANDBOX_RETRY=1
++          if [ -n "$APPIMAGE_EXTRACT_AND_RUN" ]; then
++            exec "$APPIMAGE" --appimage-extract-and-run "\${args[@]}"
++          else
++            exec "$APPIMAGE" "\${args[@]}"
++          fi
++        fi
 +        if unshare -Ur true 2>/dev/null; then
 +          exec "$BIN" "\${args[@]}"
 +        fi

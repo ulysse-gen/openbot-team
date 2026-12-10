@@ -65,7 +65,7 @@ with `fusermount3` from the `fuse3` package.
 On Ubuntu 23.10 or newer and on Debian 13, AppArmor restricts unprivileged user namespaces. The
 Electron sandbox needs one, so OpenBot fails closed instead of starting with `--no-sandbox`. In a
 desktop session with `pkexec` and `zenity`, the launcher offers a one-time install of the bundled
-profile. It also prints these commands:
+profile and restarts the AppImage so the profile takes effect. It also prints these commands:
 
 ```bash
 cd "$(mktemp -d)"

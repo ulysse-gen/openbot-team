@@ -60,10 +60,10 @@ not a remedy for every failure:
 The launcher copies the profile to a fresh private temporary directory and verifies its SHA-256
 before showing the install command. It never writes to a predictable cache path. It exits instead of
 starting with `--no-sandbox` when the probe fails. If OpenBot disappears after an update and no
-dialog appears, read `~/.local/state/openbot/launch-error.log` (or the path in
-`$XDG_STATE_HOME`); the launcher records the same instructions there. Existing installations that
-ran without the profile must install it before the first launch after this update; your local data
-is not changed.
+dialog appears, read the newest `launch-error.*` in `~/.local/state/openbot` (or under
+`$XDG_STATE_HOME`); each failure gets a new file, so a planted symlink is never followed. Existing
+installations that ran without the profile must install it before the first launch after this
+update; your local data is not changed.
 
 Do not start OpenBot with `--no-sandbox`. It is not a supported workaround. The sandbox is the
 boundary between a web renderer and the rest of your computer, and OpenBot gives its agents full
