@@ -11,3 +11,64 @@ index 7d08e55f5ddf70e51ebd965803d001561bca6d71..f0ed98090bb10db33ad07e815819241e
      Pop ${_RETURN}
    ${else}
      !ifdef INSTALL_MODE_PER_ALL_USERS
+--- a/out/targets/appimage/appImageUtil.js
++++ b/out/targets/appimage/appImageUtil.js
+@@ -210,19 +210,8 @@
+   fi
+ done
+ NO_SANDBOX=()
+-# Use 'unshare -Ur true' as a heuristic to detect whether user namespaces are available.
+-# Notes:
+-#   - When running as root, this check will always succeed even if the sandbox configuration
+-#     actually relies on unprivileged user namespaces. In practice, Chrome/Electron usually
+-#     disables or adjusts the sandbox separately when running as root, so this probe is mostly
+-#     a no-op in that scenario.
+-#   - On minimal systems (e.g. Alpine or stripped-down containers) 'unshare' may not exist.
+-#     In that case the shell will return exit code 127 ("command not found"), which will cause
+-#     us to add '--no-sandbox'. This is an intentional fail-safe: we prefer the app to start
+-#     without sandboxing rather than crash on startup.
+-if [ $HAVE_NO_SANDBOX -eq 0 ] && ! unshare -Ur true 2>/dev/null ; then
+-  NO_SANDBOX=(--no-sandbox)
+-fi
++# Automatic --no-sandbox is intentionally never added. Systems that block
++# unprivileged user namespaces must install the AppArmor profile below.
+ 
+ atexit()
+ {
+@@ -237,6 +226,7 @@
+ 
+ error()
+ {
++  echo "\${1}" >&2
+   if [ -x /usr/bin/zenity ] ; then
+     LD_LIBRARY_PATH="" zenity --error --text "\${1}" 2>/dev/null
+   elif [ -x /usr/bin/kdialog ] ; then
+@@ -249,6 +239,28 @@
+   exit 1
+ }
+ 
++if [ $HAVE_NO_SANDBOX -eq 0 ] && ! unshare -Ur true 2>/dev/null ; then
++  PROFILE_COPY="\${XDG_CACHE_HOME:-\${HOME:-/tmp}/.cache}/openbot/openbot.apparmor"
++  if mkdir -p "\${PROFILE_COPY%/*}" && cp "$APPDIR/resources/linux/openbot.apparmor" "$PROFILE_COPY"; then
++    PROFILE_PATH="$PROFILE_COPY"
++  else
++    PROFILE_PATH="$APPDIR/resources/linux/openbot.apparmor"
++  fi
++  trap - EXIT
++  error "OpenBot cannot start its Chromium sandbox because this system blocks unprivileged user namespaces.
++
++Install the AppArmor profile that ships with this AppImage:
++  sudo install -m 0644 '$PROFILE_PATH' /etc/apparmor.d/openbot
++  sudo systemctl reload apparmor
++
++Keep the AppImage in ~/Applications, ~/Desktop, ~/Downloads, ~/.local/bin, or /opt/OpenBot. If it is elsewhere, edit the profile's attachment path before installing it.
++
++If the profile file is missing, extract it first:
++  '$APPIMAGE' --appimage-extract resources/linux/openbot.apparmor
++
++Do not use --no-sandbox: it removes the boundary between web content and the rest of the computer."
++fi
++
+ yesno()
+ {
+   TITLE=$1

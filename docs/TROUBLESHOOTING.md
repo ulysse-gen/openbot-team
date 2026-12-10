@@ -52,6 +52,10 @@ Do not start OpenBot with `--no-sandbox`. It is not a supported workaround. The 
 boundary between a web renderer and the rest of your computer, and OpenBot gives its agents full
 local access on the other side of it.
 
+The launcher fails closed: if user namespaces are unavailable and the profile is not installed, it
+shows the install command and exits instead of starting with `--no-sandbox`. Existing installations
+that ran without the profile must install it before the first launch after this update.
+
 ## The Linux AppImage says that no fusermount binary was found
 
 The AppImage mounts itself with FUSE. It does not need libfuse2, but it needs the `fusermount3`

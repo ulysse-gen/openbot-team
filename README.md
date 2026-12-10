@@ -74,6 +74,10 @@ The same file ships inside the AppImage at `resources/linux/openbot.apparmor`. E
 path in the profile if you keep the AppImage outside the usual locations. Do not start OpenBot with
 `--no-sandbox`: that removes the boundary between a renderer and the rest of the computer.
 
+The AppImage fails closed: when user namespaces are unavailable and the profile is not installed, it
+shows the install command and exits instead of starting with `--no-sandbox`. Existing installations
+that ran without the profile must install it before the first launch after this update.
+
 At each start of a release build (the AppImage, or an extracted AppImage), OpenBot writes
 `~/.local/share/applications/openbot.desktop` and
 `~/.local/share/icons/hicolor/256x256/apps/openbot.png`, and makes the entry the `openbot://` handler with `xdg-mime` (the `x-scheme-handler/openbot` line in

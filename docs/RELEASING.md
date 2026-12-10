@@ -1076,7 +1076,10 @@ Before creating the first tag or any later release:
 13. on Ubuntu 24.04 x64 with the AppArmor profile from `build/linux/openbot.apparmor` installed,
     confirm the AppImage starts with the sandbox on, that `xdg-open 'openbot://join?...'` focuses the
     running application, that a provider downloads in-app, that the page rail is drawn, and that the
-    microphone control is absent;
+    microphone control is absent; without the profile, confirm the AppImage exits with the profile
+    install command and does not start with `--no-sandbox`. Run
+    `bun scripts/appimage-sandbox-e2e.ts` against the built AppImage; it checks the packaged launcher,
+    the AppArmor profile, the desktop entry, and the fail-closed path;
 14. confirm `CHANGELOG.md` and `.github/release-announcement.json` describe the version and the
     working tree is clean;
 15. create and push the version commit, and create the tag locally, only after CI passes on `main`;
